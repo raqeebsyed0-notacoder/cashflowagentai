@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@APP_TITLE@</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='12' font-weight='700'>CF</text></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div class="masthead__brand">
+      <span class="masthead__logo" aria-hidden="true">CF</span>
+      <div class="masthead__title">
+        <h1>CashFlowEngine <span class="masthead__brand-name">AI</span></h1>
+        <p class="masthead__tagline">GCC receivables &middot; approval screen</p>
+      </div>
+    </div>
+    <p class="masthead__status">
+      <span class="badge badge--@STATUS@">@STATUS@</span>
+      <span class="muted">&middot; saved decision: <strong>@DECISION@</strong></span>
+    </p>
+  </header>
+
+  <main class="wrap">
+    <!-- sample invoice ------------------------------------------------- -->
+    <section class="card" aria-labelledby="card-title">
+      <div class="card__head">
+        <p class="label">Sample invoice</p>
+        <h2 id="card-title">@INVOICE_ID@</h2>
+      </div>
+      <dl class="meta">
+        <div><dt>Supplier</dt><dd>@SUPPLIER@</dd></div>
+        <div><dt>Client</dt><dd>@CLIENT@</dd></div>
+        <div><dt>Currency / amount</dt><dd>@CURRENCY@ @AMOUNT@</dd></div>
+        <div><dt>Due</dt><dd>@DUE_DATE@</dd></div>
+        <div><dt>Days overdue</dt><dd>@DAYS_OVERDUE@</dd></div>
+      </dl>
+    </section>
+
+    <!-- dynamic discount --------------------------------------------- -->
+    <section class="card card--discount" aria-labelledby="discount-title">
+      <div class="card__head">
+        <p class="label">Dynamic discount</p>
+        <h2 id="discount-title">@DISCOUNT_RATE@</h2>
+      </div>
+      <ul class="stat-row">
+        <li><span class="stat">Discount <b>@DISCOUNT_AMOUNT@</b> off</span></li>
+        <li><span class="stat">Net payable <b>@NET_AMOUNT@</b></span></li>
+      </ul>
+    </section>
+
+    <!-- Gulf-Arabic draft -------------------------------------------- -->
+    <section class="card" aria-labelledby="draft-title">
+      <div class="card__head"><p class="label">Gulf-Arabic draft</p><h2 id="draft-title">Draft</h2></div>
+      <div class="draft" dir="rtl" lang="ar">
+        @DRAFT@
+      </div>
+    </section>
+
+    <!-- manager decision --------------------------------------------- -->
+    <section class="card card--decision" aria-labelledby="decision-title">
+      <div class="card__head">
+        <p class="label">Manager decision</p>
+        <h2 id="decision-title">@DECISION@</h2>
+      </div>
+
+      @DECISION_BODY@
+
+      @AUDIT@
+    </section>
+
+  <footer>
+    <p>CashFlowEngine demo core &middot; stdlib-only &middot; decisions persisted to <code>data/approvals.json</code></p>
+  </footer>
+</div>
+</body>
+</html>

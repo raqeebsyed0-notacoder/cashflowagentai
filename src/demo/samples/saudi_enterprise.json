@@ -1,0 +1,16 @@
+{
+  "label": "SAUDI ENTERPRISE — Riyadh",
+  "client_name": "Al-Riyadh Trading Co.",
+  "amount": 120000.00,
+  "currency": "SAR",
+  "issue_date": "2026-07-01",
+  "due_date": "2026-01-15",
+  "base_rate": 8.0,
+  "erp_invoice_id": "INV-2026-0142",
+  "invoice_number": "SAU-0142",
+  "payload": {
+    "erp_type": "ZID",
+    "dialect": "gulf",
+    "channel": "whatsapp"
+  }
+}

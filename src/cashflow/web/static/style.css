@@ -1,0 +1,242 @@
+/* CashFlowEngine approval screen — stdlib-only demo surface.
+   Palette (GCC fintech vibe): deep teal primary, warm gold accent, cream canvas. */
+
+:root {
+  --bg: #F4F6F5;
+  --paper: #FFFFFF;
+  --ink: #14211F;
+  --muted: #4B554D;
+  --line: #E3E8E7;
+  --brand: #0F766E;
+  --brand-dark: #115E59;
+  --brand-soft: #E6F2F0;
+  --gold: #B45309;
+  --gold-soft: #FCF1E3;
+  --ok: #15803D;
+  --ok-soft: #E6F2E4;
+  --danger: #B91C1C;
+  --danger-soft: #FBEAE9;
+  --shadow: 0 1px 3px rgba(20, 33, 31, 0.08), 0 1px 2px rgba(20, 33, 31, 0.04);
+  --radius: 10px;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Segoe UI", "Helvetica Neue", Arial, "Noto Sans Arabic", sans-serif;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- layout ---------------------------------------------------- */
+.page {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
+
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.masthead__brand { display: flex; align-items: center; gap: 12px; }
+.masthead__logo {
+  display: grid;
+  place-items: center;
+  width: 42px; height: 42px;
+  border-radius: 8px;
+  background: var(--brand);
+  color: #FFFFFF;
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.5px;
+}
+.masthead__brand-name { font-style: italic; color: var(--brand-dark); }
+.masthead__tagline { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+
+.masthead__status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
+
+/* ---------- cards ----------------------------------------------------- */
+.wrap { display: grid; gap: 18px; }
+
+.card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px 20px;
+}
+.card__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1.4px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.card h2 { margin: 2px 0 0; font-size: 20px; color: var(--brand-dark); }
+
+/* ---------- metadata -------------------------------------------------- */
+.meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.meta div { padding: 8px 10px; border-radius: 6px; background: var(--bg); }
+.meta dt { font-size: 12px; color: var(--muted); font-weight: 700; }
+.meta dd { margin: 2px 0 0; font-size: 15px; }
+
+/* ---------- discount band --------------------------------------------- */
+.discount-row { display: contents; }
+.stat-row {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+.stat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  font-size: 14px;
+}
+.stat b { font-size: 17px; }
+
+/* ---------- Gulf-Arabic draft ----------------------------------------- */
+.draft {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--gold);
+  background: var(--gold-soft);
+  border-radius: 0 8px 8px 0;
+  font-family: "Segoe UI", Tahoma, Arial, "Noto Sans Arabic", sans-serif;
+  font-size: 15px;
+  white-space: pre-line;
+}
+.draft-list {
+  margin: 10px 0 0;
+  padding-left: 22px;
+}
+.draft-list li { margin: 6px 0; }
+
+/* ---------- decision form --------------------------------------------- */
+.decision-form { margin-top: 14px; }
+.form-text { margin: 0 0 14px; }
+.decision-group { display: flex; gap: 14px; flex-wrap: wrap; }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+}
+.pill:hover { border-color: var(--brand); }
+.pill input { display: none; }
+.pill[for] { cursor: pointer; }
+.pill small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.pill:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15); }
+
+.form-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 14px; }
+.btn {
+  font-size: 15px;
+  font-weight: 700;
+  padding: 12px 20px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+}
+.btn:active { transform: translateY(1px); }
+.btn--primary {
+  background: var(--brand);
+  color: #FFFFFF;
+  border-color: var(--brand-dark);
+}
+.btn--primary:hover { background: var(--brand-dark); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.form-hint { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+.saved-note { margin: 0 0 14px; padding: 12px 14px; background: var(--ok-soft); border: 1px solid var(--ok); border-radius: 8px; color: var(--ok); font-size: 14px; }
+
+/* ---------- saved decision banner ------------------------------------ */
+.card--decision { border-color: var(--brand); background: var(--brand-soft); }
+.card--decision .card__head { border-bottom: 1px solid rgba(15, 118, 110, 0.25); }
+.card--decision .form-text { color: var(--brand-dark); }
+
+/* ---------- audit log ------------------------------------------------- */
+.audit-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.audit-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 13px;
+}
+.audit-list li + li { border-top: 1px dashed var(--line); }
+
+.muted { color: var(--muted); }
+footer {
+  margin-top: 28px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+footer code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+
+/* ---------- status badges ------------------------------------------- */
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+.badge--PENDING_APPROVAL { background: var(--gold-soft); color: var(--gold); }
+.badge--APPROVED { background: var(--ok-soft); color: var(--ok); }
+.badge--REJECTED { background: var(--danger-soft); color: var(--danger); }
+.badge--DISPATCHED,
+.badge--PARTIALLY_PAID,
+.badge--RECONCILED,
+.badge--DRAFTED,
+.badge--RISK_SCORED,
+.badge--INGESTED { background: var(--brand-soft); color: var(--brand-dark); }
+
+@media (max-width: 560px) {
+  .masthead { flex-direction: column; align-items: flex-start; }
+  .meta { grid-template-columns: 1fr; }
+  .decision-group { flex-direction: column; }
+}

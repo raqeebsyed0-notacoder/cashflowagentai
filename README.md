@@ -9,27 +9,6 @@
 
 This repository represents an entry built by a **solo contestant** leveraging a specialized **autonomous AI Agent Fleet**. In lieu of a traditional multi-member team, operational roles—from architectural design and compliance auditing to dialect NLP engineering and ERP integration—are distributed across dedicated AI sub-agents executing under strict human-in-the-loop oversight.
 
-```
-                         ┌──────────────────────────────────────────┐
-                         │              SOLO INNOVATOR              │
-                         │       (Human-in-the-Loop Director)      │
-                         └────────────────────┬─────────────────────┘
-                                              │
-         ┌────────────────────────────────────┼────────────────────────────────────┐
-         ▼                                    ▼                                    ▼
-┌──────────────────┐                 ┌──────────────────┐                 ┌──────────────────┐
-│ ARCHITECT AGENT  │                 │ INGESTION AGENT  │                 │ RISK & NLP AGENT │
-│ System Blueprint │                 │ ERP & Webhooks   │                 │ Dialect Engine   │
-└────────┬─────────┘                 └────────┬─────────┘                 └────────┬─────────┘
-         │                                    │                                    │
-         └────────────────────────────────────┼────────────────────────────────────┘
-                                              │
-                                              ▼
-                             ┌──────────────────────────────────┐
-                             │    PDPL & DISPATCHER FLEET      │
-                             │ KSA Cloud & WhatsApp Settlement │
-                             └──────────────────────────────────┘
-```
 
 ---
 
@@ -45,22 +24,26 @@ This repository represents an entry built by a **solo contestant** leveraging a 
 
 ## 📁 Repository Structure
 
-```
+```text
 .
-├── README.md                 # Project Overview & Fleet Operating Guide (This File)
-├── technical.md              # Zero-Ambiguity Execution Specification for AI Agents
-├── src/
-│   ├── agents/               # Fleet Sub-Agent Definitions & Prompts
-│   │   ├── ingestion.py      # ERP OAuth2 & Webhook Parsing Agent
-│   │   ├── risk_engine.py    # DSO Scoring & Dynamic Discount Agent
-│   │   ├── dialect_nlp.py    # Gulf/Egyptian/MSA LLM Reasoning Agent
-│   │   ├── approval_gate.py # Human Authorization & Audit Logging Agent
-│   │   └── dispatcher.py     # WhatsApp & Payment Gateway Settlement Agent
-│   ├── api/                  # FastAPI REST Endpoints & Webhooks
-│   ├── db/                   # PostgreSQL Schemas & Migration Scripts
-│   └── security/             # KSA PDPL In-Country Encryption & Middleware
-├── docs/                     # Submission Diagrams & Architecture Visuals
-└── tests/                    # Integration & Test Suites
+├── README.md
+├── technical.md
+├── requirements.txt
+├── CashFlowEngine_AI.pdf
+├── Global_AI_Championship_Roadmap.png
+├── artifacts
+│   └── README.md
+├── src/cashflow/__init__.py
+├── src/cashflow/discount.py
+├── src/cashflow/engine.py
+├── src/cashflow/gulf.py
+├── src/cashflow/models.py
+├── src/cashflow/sample.py
+├── src/demo/demo.py
+├── src/demo/README.md
+├── src/demo/samples/gcc_sme.json
+├── src/demo/samples/saudi_enterprise.json
+└── tests/test_flow.py
 ```
 
 ---
@@ -77,9 +60,25 @@ If you are an AI sub-agent reading this repository to assist with code generatio
 
 ## 🏆 Championship Deliverables & Milestones
 
-- [x] **Pitch Deck:** 10-Slide Deck for Dubai AI Agent of the Year (`artifacts/`)
-- [x] **Infographic:** End-to-End Submission Roadmap (`artifacts/`)
-- [ ] **Functional MVP:** Python FastAPI Backend & Dialect Workflow Engine
+- [x] **Pitch Deck:** 10-Slide Deck for Dubai AI Agent of the Year (`CashFlowEngine_AI.pdf`)
+- [x] **Infographic:** End-to-End Submission Roadmap (`Global_AI_Championship_Roadmap.png`)
+- [ ] **Functional MVP:** demo core (`src/cashflow/`, `src/demo/`) with demo tests (`tests/test_flow.py`) — present; full pytest run not verified in this snapshot (see `Reference Files`)
 - [ ] **Video Demo:** 3-Minute Live Workflow Demonstration
 - [ ] **Final Submission:** Portal Submission on Official Championship Web Site
-# cashflowagentai
+
+## 🔗 Reference Files
+
+- `README.md` — this file.
+- `technical.md` — the technical specification (zero-ambiguity execution reference; rendered from the "Technical Implementation Blueprint" shipped in this snapshot).
+- `artifacts/README.md` — description of the submission artifacts.
+- `src/cashflow/` — stdlib-only demo engine for the invoice lifecycle: discount, engine, gulf (Arabic drafting), models, sample. ✅ demo core verified green (8 pytest tests).
+- `src/demo/` — sample-data demo core: demo runner (approval screen), labelled sample invoices (`src/demo/samples/gcc_sme.json` = GCC SME — Dubai; `saudi_enterprise.json` = SAUDI ENTERPRISE — Riyadh), and their `label` fields.
+- `tests/test_flow.py` — demo integration tests (8), verified green: `python3 -m pytest repo/tests/test_flow.py -q`.
+- `requirements.txt` — demo-core dependencies (pytest only; the engine itself is stdlib-only).
+- `CashFlowEngine_AI.pdf` — scanned 10-page PDF project spec / entry artifact (repo root).
+- `Global_AI_Championship_Roadmap.png` — roadmap infographic (repo root).
+
+> Note: this snapshot ships no virtualenv and no `pytest` configuration, so the demo tests are runnable with
+> `PYTHONPATH=src python -m pytest tests/`; plain `python -m pytest` from the repo root cannot import the
+> `cashflow` package yet. `tests/check_readme_paths.py` verifies that every path quoted in the repo READMEs
+> exists.

@@ -1,0 +1,6 @@
+# CashFlowEngine AI — demo core dependencies.
+#
+# The engine itself is stdlib-only (no FastAPI, no DB, no network): it runs
+# entirely in-process. Tests need pytest only.
+
+pytest>=8.0
