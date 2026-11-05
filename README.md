@@ -39,6 +39,10 @@ This repository represents an entry built by a **solo contestant** leveraging a 
 ├── src/cashflow/gulf.py
 ├── src/cashflow/models.py
 ├── src/cashflow/sample.py
+├── src/cashflow/web/README.md
+├── src/cashflow/web/app.py
+├── src/cashflow/web/static/style.css
+├── src/cashflow/web/templates/approval.html
 ├── src/demo/demo.py
 ├── src/demo/README.md
 ├── src/demo/samples/gcc_sme.json
