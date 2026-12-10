@@ -1,28 +1,121 @@
-# CashFlowEngine AI: Autonomous GCC B2B Receivables Agent Fleet
+# CashFlowEngine AI — An Autonomous AI CFO Fleet
 
-> **Official Entry for the Global AI Championship / Create AI Agents Competition**  
-> **Target Categories:** Best Business AI Agent ($150,000) | **Dubai AI Agent of the Year** ($270,000+ Grand Prize)
+> **Global AI Championship / Create AI Agents Competition prototype**  
+> **Focus:** CFO intelligence · **Deployment:** Standalone · **Required agent framework:** Hermes
 
----
+CashFlowEngine AI is a standalone prototype for an autonomous AI Chief Financial Officer. It is being developed for the Global AI Championship to demonstrate how a human director can guide a coordinated fleet of AI agents to understand a business's finances, investigate problems, evaluate decisions and carry out approved workflows.
 
-## 🤖 The Solo Innovator's Autonomous AI Fleet Statement
+**The product is the agent fleet—not a conventional finance dashboard or a single chatbot.**
 
-This repository represents an entry built by a **solo contestant** leveraging a specialized **autonomous AI Agent Fleet**. In lieu of a traditional multi-member team, operational roles—from architectural design and compliance auditing to dialect NLP engineering and ERP integration—are distributed across dedicated AI sub-agents executing under strict human-in-the-loop oversight.
+A human director sets the objective and remains responsible for direction and approvals. The Hermes agent framework provides the required agent environment and coordination foundation. Specialist agents contribute focused financial analysis, share findings, check one another's work and bring a joined-up recommendation back to the director.
 
-
----
-
-## 📑 Executive Overview
-
-**CashFlowEngine AI** is an accountable, multi-step workflow execution engine engineered to solve the **$600M liquidity trap** facing SMEs across the GCC and Egypt.
-
-- **The Problem:** Overdue invoices affect **58% of UAE B2B sales**, with standard 30-day payment terms stretching to **60–90+ days** in Egypt and Saudi Arabia.
-- **The Solution:** An autonomous agent fleet that ingests SME ERP invoices, calculates dynamic early-settlement discounts, drafts localized Arabic WhatsApp messages (Gulf, Egyptian, MSA), enforces human-in-the-loop approval, dispatches payment links (Paymob, STC Pay, Mada), and reconciles accounting ledgers.
-- **Strategic Vision:** *Launch in Dubai (The Launchpad) → Scale Across the GCC (The $600M TAM).*
+This repository is an evolving championship prototype. The sections below distinguish the intended CFO experience from the financial workflow that is already present in the code.
 
 ---
 
-## 📁 Repository Structure
+## The problem we are exploring
+
+Business owners and finance leaders need more than isolated reports. They need to understand what is happening across cash, receivables, payables, risk and future commitments—and decide what to do next.
+
+Answering a question such as **“Can this business afford to expand without creating a cash crisis?”** requires several kinds of financial work to come together. CashFlowEngine AI aims to coordinate that work through specialist agents, verify the resulting analysis and keep consequential decisions under human control.
+
+## How it works
+
+1. **The director sets an objective.** For example: assess whether the business can afford a planned expansion.
+2. **The CFO lead agent plans the work.** It breaks the objective into tasks and delegates them to relevant specialists.
+3. **Specialist agents investigate.** They analyse the available financial records, cash position, receivables, payables, risks and possible future scenarios.
+4. **Agents compare and verify findings.** Calculations, assumptions and supporting evidence are checked before conclusions are presented.
+5. **The CFO lead agent prepares a recommendation.** The director receives the findings, trade-offs, assumptions and proposed next steps.
+6. **The director decides.** Actions with financial or operational consequences require human approval.
+7. **Approved work is carried out and recorded.** In the championship prototype, execution can use clearly labelled simulated workflows and sample data.
+
+The aim is to demonstrate real agent delegation, tool use, collaboration and verification—not to present a scripted sequence as autonomous behaviour.
+
+## Specialist agent roles
+
+The fleet is organised around financial responsibilities. These are roles and capabilities coordinated through Hermes; they do not imply that every role must run as a separate model instance.
+
+| Agent role | Responsibility |
+|---|---|
+| **CFO Lead / Orchestrator** | Understands the director's objective, plans work, delegates tasks, reconciles findings and presents the recommendation. |
+| **Financial Analyst** | Reviews revenue, costs, margins and financial performance. |
+| **Cash Flow Analyst** | Examines available cash, expected inflows and outflows, and liquidity. |
+| **Receivables Agent** | Reviews unpaid invoices, overdue balances and collection opportunities. |
+| **Payables Agent** | Reviews supplier obligations, due dates and payment priorities. |
+| **Risk Analyst** | Identifies financial exposure, anomalies and potential cash constraints. |
+| **Forecasting Agent** | Builds and compares future financial scenarios. |
+| **Financial Strategy Agent** | Evaluates choices such as expansion, hiring, investment and cost reduction. |
+| **Verification Agent** | Checks calculations, evidence, assumptions and policy constraints. |
+| **Operations Agent** | Prepares and carries out permitted workflows only after the required approval. |
+
+The director should have one clear point of interaction with the CFO lead agent. The specialist agents work behind that point of contact and return coordinated results.
+
+## Human direction and control
+
+CashFlowEngine AI is designed around one human director guiding the AI workforce.
+
+- The director defines goals, priorities and constraints.
+- Agents can analyse, plan, delegate and prepare work within their assigned permissions.
+- Findings should be traceable to the data and assumptions used.
+- The verification role checks important calculations and conclusions.
+- Actions that commit the business, move money or contact external parties require explicit human approval.
+- The system records what was proposed, approved, rejected and executed.
+
+Autonomy does not mean removing human accountability.
+
+## Hermes is a core requirement
+
+The project must be built on the **Hermes agent framework**. Hermes is the agent environment for the specialist workforce, including its agent profiles, instructions, skills, tools, memory and coordination.
+
+CashFlowEngine AI supplies the CFO-specific roles, financial knowledge, workflows, tools and approval rules. The implementation should use actual Hermes capabilities and interfaces rather than inventing a separate orchestration framework or claiming integrations that have not been implemented.
+
+The intended operating model is:
+
+**Human Director → CFO Lead Agent → Specialist Agents → Verification → Human Approval → Approved Execution**
+
+## Championship demonstration scenario
+
+The primary demonstration is:
+
+> **“Can this business afford to expand without creating a cash crisis?”**
+
+Using a clearly identified sample business and financial records:
+
+- The CFO lead agent receives the expansion question.
+- Financial, cash flow, receivables and payables agents examine their respective areas.
+- The risk agent identifies potential pressure points.
+- The forecasting agent compares conservative, expected and optimistic scenarios.
+- The strategy agent evaluates the available options.
+- The verification agent checks the calculations and assumptions.
+- The CFO lead agent presents a consolidated recommendation and requests the director's decision.
+- Following approval, the operations agent runs the permitted simulated workflow and records the outcome.
+
+This scenario is intended to make delegation, collaboration, verification, human control and execution visible in a repeatable live demonstration.
+
+## Existing prototype foundation
+
+The repository already contains a working financial workflow prototype. It is the foundation for the broader CFO experience and should be extended rather than discarded.
+
+| Existing component | Current purpose |
+|---|---|
+| `CashFlowEngine` | Runs the in-memory invoice workflow and its state transitions. |
+| Invoice models | Represent invoice data and lifecycle state. |
+| Discount calculator | Calculates early-settlement discounts. |
+| Gulf Arabic drafting | Produces localized collection-message text. |
+| Approval and rejection | Demonstrates a human decision gate. |
+| Dispatch and reconciliation demo | Demonstrates the later stages of the invoice workflow. |
+| Sample datasets | Provide repeatable GCC SME and Saudi enterprise demo scenarios. |
+| Tests | Check the existing workflow and its key rules. |
+
+The receivables workflow is an initial financial operations capability within the CFO concept. It is not the entire product vision.
+
+### Sample data and simulated execution
+
+Sample companies, invoices, payment events and simulated integrations are intentional parts of this championship prototype. They make the demonstration repeatable without requiring access to real company accounts, banking systems or payment providers.
+
+They must be labelled as sample or simulated wherever they appear. The prototype should demonstrate sound agent behaviour and financial reasoning; it is not required to operate as a commercial payment product.
+
+## Current repository structure
 
 ```text
 .
@@ -31,58 +124,65 @@ This repository represents an entry built by a **solo contestant** leveraging a 
 ├── requirements.txt
 ├── CashFlowEngine_AI.pdf
 ├── Global_AI_Championship_Roadmap.png
-├── artifacts
-│   └── README.md
-├── src/cashflow/__init__.py
-├── src/cashflow/discount.py
-├── src/cashflow/engine.py
-├── src/cashflow/gulf.py
-├── src/cashflow/models.py
-├── src/cashflow/sample.py
-├── src/cashflow/web/README.md
-├── src/cashflow/web/app.py
-├── src/cashflow/web/static/style.css
-├── src/cashflow/web/templates/approval.html
-├── src/demo/demo.py
-├── src/demo/README.md
-├── src/demo/samples/gcc_sme.json
-├── src/demo/samples/saudi_enterprise.json
-└── tests/test_flow.py
+├── artifacts/
+├── src/
+│   ├── cashflow/
+│   │   ├── discount.py
+│   │   ├── engine.py
+│   │   ├── gulf.py
+│   │   ├── models.py
+│   │   ├── sample.py
+│   │   └── web/
+│   └── demo/
+│       ├── demo.py
+│       └── samples/
+└── tests/
+    └── test_flow.py
 ```
 
----
+## Running the existing prototype
 
-## ⚡ Instructions for AI Agent Fleet Execution
+The current invoice workflow is Python-based and its engine uses the Python standard library. From the repository root, install the test dependency if needed and run:
 
-If you are an AI sub-agent reading this repository to assist with code generation, testing, or execution:
+```bash
+python -m pip install -r requirements.txt
+PYTHONPATH=src python -m pytest tests/ -q
+```
 
-1. **Read `technical.md` first:** `technical.md` contains the exhaustive, non-ambiguous specification covering database schemas, FastAPI endpoints, prompt templates, state machines, and security rules.
-2. **Strict Adherence:** Do not alter the database schema or state machine logic without explicit directive from the Human Director.
-3. **Data Sovereignty Rule:** All data handling must strictly follow KSA PDPL in-country cloud residency rules defined in `technical.md`.
+Run the existing demo with:
 
----
+```bash
+PYTHONPATH=src python src/demo/demo.py
+```
 
-## 🏆 Championship Deliverables & Milestones
+The exact available demo options and any additional setup are documented in `src/demo/README.md` and `src/cashflow/web/README.md`.
 
-- [x] **Pitch Deck:** 10-Slide Deck for Dubai AI Agent of the Year (`CashFlowEngine_AI.pdf`)
-- [x] **Infographic:** End-to-End Submission Roadmap (`Global_AI_Championship_Roadmap.png`)
-- [ ] **Functional MVP:** demo core (`src/cashflow/`, `src/demo/`) with demo tests (`tests/test_flow.py`) — present; full pytest run not verified in this snapshot (see `Reference Files`)
-- [ ] **Video Demo:** 3-Minute Live Workflow Demonstration
-- [ ] **Final Submission:** Portal Submission on Official Championship Web Site
+## Guidance for AI agents working on this repository
 
-## 🔗 Reference Files
+1. Read this README and then read `technical.md` before making implementation changes.
+2. Treat the existing invoice models, lifecycle and working tests as functionality to preserve.
+3. Do not change the existing invoice state machine or data model without an explicit instruction from the Human Director.
+4. Build the CFO capabilities around the existing foundation; do not replace working functionality merely to fit a new architecture.
+5. Use the Hermes agent framework as the required agent environment. Verify actual Hermes interfaces and installed capabilities before implementing integrations.
+6. Do not claim an agent, integration, workflow or test is implemented unless it exists and has been verified in the repository.
+7. Keep sample records and simulated integrations clearly labelled. They are valid prototype fixtures, not production data.
+8. Keep consequential actions behind explicit human approval.
+9. Make agent work inspectable: show delegation, tool use, evidence, verification, decisions and execution results.
+10. Keep the scope focused on a standalone CFO championship demonstration. Do not turn the project into a multi-tenant SaaS or add real banking/payment infrastructure unless the Human Director explicitly changes the scope.
 
-- `README.md` — this file.
-- `technical.md` — the technical specification (zero-ambiguity execution reference; rendered from the "Technical Implementation Blueprint" shipped in this snapshot).
-- `artifacts/README.md` — description of the submission artifacts.
-- `src/cashflow/` — stdlib-only demo engine for the invoice lifecycle: discount, engine, gulf (Arabic drafting), models, sample. ✅ demo core verified green (8 pytest tests).
-- `src/demo/` — sample-data demo core: demo runner (approval screen), labelled sample invoices (`src/demo/samples/gcc_sme.json` = GCC SME — Dubai; `saudi_enterprise.json` = SAUDI ENTERPRISE — Riyadh), and their `label` fields.
-- `tests/test_flow.py` — demo integration tests (8), verified green: `python3 -m pytest repo/tests/test_flow.py -q`.
-- `requirements.txt` — demo-core dependencies (pytest only; the engine itself is stdlib-only).
-- `CashFlowEngine_AI.pdf` — scanned 10-page PDF project spec / entry artifact (repo root).
-- `Global_AI_Championship_Roadmap.png` — roadmap infographic (repo root).
+## Championship milestones
 
-> Note: this snapshot ships no virtualenv and no `pytest` configuration, so the demo tests are runnable with
-> `PYTHONPATH=src python -m pytest tests/`; plain `python -m pytest` from the repo root cannot import the
-> `cashflow` package yet. `tests/check_readme_paths.py` verifies that every path quoted in the repo READMEs
-> exists.
+- [x] Pitch deck: `CashFlowEngine_AI.pdf`
+- [x] Championship roadmap infographic: `Global_AI_Championship_Roadmap.png`
+- [x] Existing invoice workflow prototype and sample fixtures
+- [x] Existing invoice workflow tests (8 tests documented in the current repository snapshot)
+- [ ] Hermes-based CFO agent fleet and observable delegation
+- [ ] Integrated CFO analysis, forecasting, risk and strategy workflow
+- [ ] Human Director review and approval experience for the end-to-end CFO scenario
+- [ ] Repeatable live demonstration of the expansion decision scenario
+- [ ] Three-minute video demonstration
+- [ ] Final championship submission
+
+## Project principle
+
+**One human director. One coordinated AI CFO workforce. Clear evidence. Verified recommendations. Human-approved action.**
