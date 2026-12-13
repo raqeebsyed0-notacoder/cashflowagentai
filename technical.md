@@ -60,18 +60,18 @@ The repository is PDPL-aware in intent only: sample data is labelled, and the co
 
 ---
 
-## 4. Hermes Fleet Coordination
+## 4. Hermes Fleet Coordination (PLANNED)
 
-This CashFlowEngine AI prototype is built **on the Hermes agent framework**. The Hermes framework provides:
+This CashFlowEngine AI prototype WILL BE built **on the Hermes agent framework**. The Hermes framework WILL PROVIDE:
 
 - Agent profiles with instructions, skills, and tool permissions
 - DAG-based delegation via `omh_dag` nodes
 - Model-agnostic routing (Nous Portal, OpenRouter, OpenAI, custom endpoints)
 - `.omh/runtime/runs/<run-id>/` evidence trail for delegation, tool use, verification, and execution results
 
-**The ten specialist roles** (CFO Lead/Orchestrator, Financial Analyst, Cash Flow Analyst, Receivables, Payables, Risk Analyst, Forecasting, Financial Strategy, Verification, Operations) are defined as `SKILL.md` files installed via Hermes skills infrastructure. They do **not** imply separate model instances — roles are responsibility labels coordinated through Hermes (README line 36, rule 70).
+**The ten specialist roles** (CFO Lead/Orchestrator, Financial Analyst, Cash Flow Analyst, Receivables, Payables, Risk Analyst, Forecasting, Financial Strategy, Verification, Operations) WILL BE defined as `SKILL.md` files installed via Hermes skills infrastructure. They do **not** imply separate model instances — roles are responsibility labels coordinated through Hermes (README line 36, rule 70).
 
-**The project must use actual Hermes capabilities and interfaces** (README line 70). No separate orchestration framework is invented.
+**The project WILL USE actual Hermes capabilities and interfaces** (README line 70). No separate orchestration framework is invented.
 
 ---
 
