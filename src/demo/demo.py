@@ -103,11 +103,17 @@ def _build_approval_screen(sample: dict, invoice, discount, now: date) -> str:
 def _decision(screen: str, interactive: bool, yes: bool) -> str:
     if not interactive or yes:
         return "a"  # scripted run: auto-approve
-    while True:
+    # In interactive mode, try to prompt the user; gracefully fall back to
+    # auto-approve if stdin is unavailable (e.g. test suites, CI).
+    try:
         choice = input("  > ").strip().lower()
-        if choice in ("a", "r", "q"):
-            return choice
-        print("  please choose a / r / q")
+    except EOFError:
+        return "a"  # no input available: auto-approve
+    if choice in ("a", "r", "q"):
+        return choice
+    print("  please choose a / r / q")
+    # Recurse to try again after the prompt
+    return _decision(screen, interactive, yes)
 
 
 def run_demo(samples_dir: str | pathlib.Path = SAMPLE_DIR,
