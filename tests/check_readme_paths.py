@@ -101,9 +101,14 @@ def quoted_paths_from(readme_text):
         # Trim the directory stack to the current depth.
         del dir_stack[depth:]
         is_dir = token.endswith("/")
+        # C3 — Convention C3 (Tree upkeep): any lane that adds or deletes a
+        # tracked file must update README.md's structure tree in the same lane.
+        # Without this, the checker turns red for all downstream lanes.
         if is_dir:
             dir_stack.append(token.rstrip("/"))
-        resolved = "/".join(dir_stack + [token.rstrip("/")])
+            resolved = "/".join(dir_stack)
+        else:
+            resolved = "/".join(dir_stack + [token])
         quoted.append((resolved, line_no, is_dir))
     return quoted
 

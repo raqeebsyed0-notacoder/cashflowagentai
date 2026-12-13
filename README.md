@@ -117,6 +117,34 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 
 ## Current repository structure
 
+**Notes:** `technical.md` has been rewritten to describe the existing system plus the Hermes fleet, with unbuilt platform content moved to the `NOT IMPLEMENTED` appendix. `Technical Implementation Blueprint` has been removed via `git rm`.
+
+```text
+.
+├── README.md
+├── technical.md
+├── requirements.txt
+├── CashFlowEngine_AI.pdf
+├── Global_AI_Championship_Roadmap.png
+├── artifacts/
+├── src/
+│   ├── cashflow/
+│   │   ├── discount.py
+│   │   ├── engine.py
+│   │   ├── gulf.py
+│   │   ├── models.py
+│   │   ├── sample.py
+│   │   └── web/
+│   └── demo/
+│       ├── demo.py
+│       └── samples/
+├── docs/
+│   └── hermes-surface.md
+└── tests/
+   ├── test_flow.py
+   ├── test_readme_paths.py
+```
+
 ```text
 .
 ├── README.md
