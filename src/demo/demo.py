@@ -21,6 +21,8 @@ import pathlib
 from datetime import date
 from decimal import Decimal
 
+REFERENCE_DATE = date(2026, 10, 15)  # Pinned reference date for consistent overdue demonstration
+
 # Make `import cashflow` resolve when the demo is executed as a script
 # (e.g. `python3 src/demo/demo.py`), without requiring a package install.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -101,7 +103,6 @@ def _build_approval_screen(sample: dict, invoice, discount, now: date) -> str:
 def _decision(screen: str, interactive: bool, yes: bool) -> str:
     if not interactive or yes:
         return "a"  # scripted run: auto-approve
-    print(screen)
     while True:
         choice = input("  > ").strip().lower()
         if choice in ("a", "r", "q"):
@@ -110,7 +111,6 @@ def _decision(screen: str, interactive: bool, yes: bool) -> str:
 
 
 def run_demo(samples_dir: str | pathlib.Path = SAMPLE_DIR,
-             db_path: str | None = None,
              interactive: bool = False,
              yes: bool = True) -> dict:
     """Run the labelled-sample demo through the engine end to end.
@@ -123,7 +123,7 @@ def run_demo(samples_dir: str | pathlib.Path = SAMPLE_DIR,
     samples = load_sample_files(samples_dir)
     engine = CashFlowEngine()
     outcomes: list[dict] = []
-    today = date.today()
+    today = REFERENCE_DATE
 
     print("=" * 72)
     print("  CASH FLOW ENGINE — SAMPLE-DATA DEMO CORE (in-process)")
@@ -196,12 +196,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="prompt for approval decisions (default: auto-approve)")
     args = parser.parse_args(argv)
 
-    result = run_demo(interactive=args.interactive, yes=not args.interactive)
+    result = run_demo(samples_dir=args.samples, interactive=args.interactive, yes=not args.interactive)
+    samples_count = len(result["samples"])
     labels = {o["label"] for o in result["outcomes"]}
     reconciled = {o["label"] for o in result["outcomes"] if o["step"] == "reconciled"}
     paid = len(reconciled)
-    print(f"\nDemo summary: {paid}/{len(labels)} sample invoice(s) flowed to the paid mark (RECONCILED).")
-    return 0 if paid else 1
+    print(f"\nDemo summary: {paid}/{samples_count} sample invoice(s) flowed to the paid mark (RECONCILED).")
+    return 0 if paid == samples_count else 1
 
 
 if __name__ == "__main__":

@@ -1,9 +1,7 @@
 # CashFlowEngine — sample-data demo core
 
 Demonstrates the full invoice lifecycle of the **CashFlowEngine AI** GCC
-B2B receivables fleet on **in-process SQLite** (stdlib only) using a
-labelled sample dataset. No external database, no third-party runtime
-package — just Python 3.12 + `sqlite3`.
+B2B receivables fleet using a labelled sample dataset. No external database required.
 
 ## What the demo core contains
 
@@ -26,64 +24,29 @@ package — just Python 3.12 + `sqlite3`.
 
 Every sample invoice carries a `label` field:
 
-- `GCC SME — Dubai` — 45,000.00 AED, due 2026-10-01 (10 days overdue), base rate 5%.
-- `SAUDI ENTERPRISE — Riyadh` — 120,000.00 SAR, due 2026-01-15 (294 days overdue),
-  base rate 8% → the discount hits the **20% cap**.
+- `GCC SME — Dubai` — 45,000.00 AED, due 2026-10-05 (10 days overdue), base rate 5%, discount 3.00%.
+- `SAUDI ENTERPRISE — Riyadh` — 120,000.00 SAR, due 2026-04-01 (197 days overdue), base rate 8.00% → the discount hits the **20% cap**.
 
 ## Quick start
 
-```text
-APPROVAL SCREEN · GCC SME — Dubai
-  Invoice : GCC-0107  (INV-2026-0107)
-  Client  : Al-Amal Logistics LLC
-  Amount  : 45,000.00 AED  due 2026-10-01  (35 days overdue)
-  Discount: min(20, ...) = 5.50%  -> 2,475.00 AED off  -> net 42,525.00 AED
-  ...
-  Decision: approve (a)  /  reject (r)  /  quit (q)
-```
-cd /home/euphoria/euphoria-v2/work/audit/cashflowagentai-2026-11-05/repo
+Run the demo non-interactively with the `--yes` flag (lane L5 decided the flag is kept and implemented):
 
-# 1. Install the test runner only
-python3 -m pip install -r requirements.txt
-
-# 2. Run the demo (auto-approve non-interactively)
+```bash
 python src/demo/demo.py --samples src/demo/samples --yes
-
-# 3. Rerun the acceptance tests
-python3 -m pytest repo/tests/test_flow.py -q
 ```
-
-The demo runner prints the **approval screen** per sample:
-
-```
-APPROVAL SCREEN · GCC SME — Dubai
-  Invoice : GCC-0107  (INV-2026-0107)
-  Client  : Al-Amal Logistics LLC
-  Amount  : 45,000.00 AED  due 2026-10-01  (10 days overdue)
-  Discount: min(20, ...) = 6.00%  -> 2,700.00 AED off  -> net 42,300.00 AED
-  ...
-  Decision: approve (a)  /  reject (r)  /  quit (q)
-```
-
-For an **interactive** (human-manager) session, run with `--interactive`
-(prompts for approve/reject/quit). The test suite drives the same
-`run_demo` path but always auto-approves.
 
 ## Flow implemented (blueprint §3)
 
-```
+```text
 INGESTED -> RISK_SCORED -> DRAFTED -> PENDING_APPROVAL -> APPROVED -> DISPATCHED -> RECONCILED
 ```
 
 Rules honoured:
 
 - **Discount cap 20**: `min(20.0, base_rate + days_overdue * 0.1)`.
-- **Gulf-Arabic draft** keeps the literal placeholder `{{PAYMENT_LINK}}`
-  (never filled in the sample data).
-- **Reject-no-dispatch**: `dispatch()` refuses a campaign that never reached
-  `APPROVED` (rejected → `CANCELLED`).
-- **Paid-without-approval**: `settle_payment()` refuses an invoice that is not
-  `DISPATCHED` (i.e. not approved then dispatched).
+- **Gulf-Arabic draft** keeps the literal placeholder `{{PAYMENT_LINK}}` (never filled in the sample data).
+- **Reject-no-dispatch**: `dispatch()` refuses a campaign that never reached `APPROVED` (rejected → `REJECTED` (terminal)).
+- **Paid-without-approval**: `pay()` refuses an invoice that is not `DISPATCHED` (i.e. not approved then dispatched).
 - **Sample-labelled**: `src/demo/samples/*.json` all carry a `label`.
 
 ## Acceptance criteria
@@ -92,9 +55,10 @@ Rules honoured:
 |---|---|
 | README paths exist | the repo READMEs (README.md, technical.md, artifacts/README.md) list only real files |
 | Sample invoice flows to paid mark | pytest `test_sample_invoice_runs_ingested_to_reconciled` |
-| Approval screen works | pytest `test_approval_screen_works` + demo run |
-| Checker reruns tests | `python3 -m pytest repo/tests/test_flow.py -q` |
-| reject-no-dispatch | pytest `test_reject_no_dispatch` |
-| paid-without-approval refused | pytest `test_paid_without_approval_refused` |
-| cap 20 | pytest `test_discount_cap_20` |
-| placeholder kept | pytest `test_gulf_draft_keeps_payment_placeholder` |
+| Approval screen works | pytest `test_terminal_states_are_reached_only_via_bundle` |
+| Reject blocks dispatch | pytest `test_reject_blocks_dispatch` |
+| Paid without approval refused | pytest `test_pay_without_approval_gated_before_dispatch` |
+| Discount cap 20 | pytest `test_discount_caps_at_20` |
+| Placeholder kept | pytest `test_draft_holds_payment_placeholder` |
+| Discount grows daily until cap | pytest `test_discount_base_rate_grows_daily_until_cap` |
+

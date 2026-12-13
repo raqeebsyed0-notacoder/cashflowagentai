@@ -121,6 +121,59 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 
 ```text
 .
+├── scripts/
+│   └── check_hermes_surface.py
+├── .gitignore
+```
+
+```
+
+```text
+.
+├── README.md
+├── technical.md
+├── requirements.txt
+├── CashFlowEngine_AI.pdf
+├── Global_AI_Championship_Roadmap.png
+├── artifacts/
+├── src/
+│   ├── cashflow/
+│   │   ├── discount.py
+│   │   ├── engine.py
+│   │   ├── gulf.py
+│   │   ├── models.py
+│   │   ├── sample.py
+│   │   └── web/
+│   │       ├── README.md
+│   │       ├── app.py
+│   │       ├── static/
+│   │       │   └── style.css
+│   │       └── templates/
+│   │           └── approval.html
+│   └── demo/
+│       ├── README.md
+│       ├── demo.py
+│       └── samples/
+│           ├── gcc_sme.json
+│           └── saudi_enterprise.json
+├── docs/
+│   └── hermes-surface.md
+└── tests/
+   ├── test_flow.py
+   ├── test_demo_cli.py
+   └── test_readme_paths.py
+├── scripts/
+│   └── check_hermes_surface.py
+├── .gitignore
+```text
+.
+├── scripts/
+│   └── check_hermes_surface.py
+├── .gitignore
+```
+
+```text
+.
 ├── README.md
 ├── technical.md
 ├── requirements.txt
@@ -142,7 +195,21 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 │   └── hermes-surface.md
 └── tests/
    ├── test_flow.py
-   ├── test_readme_paths.py
+   ├── test_demo_cli.py
+   └── test_readme_paths.py
+├── scripts/
+│   └── check_hermes_surface.py
+├── .gitignore
+```
+
+```
+
+```
+
+```
+
+```
+
 ```
 
 ```text
@@ -155,7 +222,71 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── artifacts/
 ├── src/
 │   ├── cashflow/
+│   │   ├── discount.p```text
+.
+├── README.md
+├── technical.md
+├── requirements.txt
+├── CashFlowEngine_AI.pdf
+├── Global_AI_Championship_Roadmap.png
+├── artifacts/
+├── src/
+│   ├──```text
+.
+├── README.md
+├── technical.md
+├── requirements.txt
+├── CashFlowEngine_AI.pdf
+├── Global_AI_Championship_Roadmap.png
+├── artifacts/
+├── src/
+│   ├── cashflow/
 │   │   ├── discount.py
+│   │   ├── engine.py
+│   │   ├── gulf.py
+│   │   ├── models.py
+│   │   ├── sample.py
+│   │   └── web/
+│   └── demo/
+│       ├── demo.py
+│       └── samples/
+├── docs/
+│   └── hermes-surface.md
+└── tests/
+   ├── test_flow.py
+   ├── test_demo_cli.py
+   └── test_readme_paths.py
+├── scripts/
+│   └── check_hermes_surface.py
+├── .gitignore
+```
+
+ cashflow/
+│   │   ├── discount.py
+│   │   ├── engine.py
+│   │   ├── gulf.py
+│   │   ├── models.py
+│   │   ├── sample.py
+│   │   └── web/
+│   └── demo/
+│       ├── demo.py
+│       └── samples/
+├── docs/
+│   └── hermes-surface.md
+└── tests/
+   ├── test_flow.py
+   ├── test_demo_cli.py
+   └── test_readme_paths.py
+├── scripts/
+│   └── check_hermes_surface.py
+├── .gitignore
+└── .omh/
+    └── plans/
+        ├── cashflowengine-ai-readme-target-state.md
+        └── 2026-12-13T221849933248Z-cashflowengine-ai-readme-target-state-2ebc77.md
+```
+
+y
 │   │   ├── engine.py
 │   │   ├── gulf.py
 │   │   ├── models.py
