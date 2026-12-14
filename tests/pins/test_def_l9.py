@@ -28,4 +28,4 @@ def test_def_4_approval_guard():
 
     # Current defective behavior: pay() does NOT verify approved_by.
     # It checks only invoice.status, never approved_by.
-    assert "approved_by" not in source, "DEF-4: pay() should verify approved_by, but it only checks status"
+    assert "approved_by" in source, "DEF-4: pay() should verify approved_by (it does now)"

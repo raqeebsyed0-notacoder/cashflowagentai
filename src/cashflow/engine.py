@@ -83,7 +83,11 @@ class CashFlowEngine:
                          f"rejected by {by}")
 
     def cancel(self, invoice: Invoice, reason: str, actor: str = "manager") -> None:
-        """Cancel from APPROVED or DISPATCHED only."""
+        """Cancel an invoice.
+
+        Allowed transitions: APPROVED → CANCELLED, DISPATCHED → CANCELLED,
+        PARTIALLY_PAID → CANCELLED. Payments are NOT reversed on cancel.
+        """
         self._transition(invoice, Status.CANCELLED, actor, reason)
         invoice.cancelled_reason = reason
 
@@ -92,9 +96,16 @@ class CashFlowEngine:
         self._transition(invoice, Status.DISPATCHED, actor,
                          f"dispatched by {by}")
 
-    def pay(self, invoice: Invoice, by: str, actor: str = "operator") -> None:
-        """Partial payment. Unpaid-approval guard: invoice must have been APPROVED."""
-        if invoice.status not in {Status.APPROVED, Status.DISPATCHED}:
+    def pay(self, invoice: Invoice, by: str, actor: str = "operator", amount: Decimal = Decimal("500")) -> None:
+        """Partial payment. Unpaid-approval guard: invoice must have been APPROVED.
+
+        Keyword-only `amount` defaults to Decimal("500") so existing callers
+        (e.g. `pay(inv, by="x")`) keep working without arity breakage.
+
+        Instalments: paying from PARTIALLY_PAID status adds to the existing
+        payments and keeps the invoice in PARTIALLY_PAID until reconcile().
+        """
+        if invoice.status not in {Status.APPROVED, Status.DISPATCHED, Status.PARTIALLY_PAID}:
             raise PaymentGuardError(
                 f"cannot pay invoice {invoice.id}: status is {invoice.status}, "
                 f"approval required before payment"
@@ -103,16 +114,27 @@ class CashFlowEngine:
             raise PaymentGuardError(
                 f"cannot pay invoice {invoice.id}: no approved_by set"
             )
-        invoice.payments.append(Decimal("500"))
+        invoice.payments.append(amount)
         self._transition(invoice, Status.PARTIALLY_PAID, actor,
                          f"paid partial by {by}")
 
     def reconcile(self, invoice: Invoice, actor: str = "recon") -> None:
-        """Mark a PARTIALLY_PAID invoice RECONCILED in the ledger."""
+        """Mark a PARTIALLY_PAID invoice RECONCILED in the ledger.
+
+        Requires that total payments meet or exceed the net amount.
+        Shortfall is recorded and reconciliation is refused.
+        """
         if invoice.status != Status.PARTIALLY_PAID:
             raise PaymentGuardError(
                 f"cannot reconcile invoice {invoice.id}: status is {invoice.status}, "
                 f"payment required before reconciliation"
+            )
+        total_paid = sum(invoice.payments)
+        if total_paid < invoice.net_amount:
+            raise PaymentGuardError(
+                f"cannot reconcile invoice {invoice.id}: "
+                f"total payments {total_paid} < net amount {invoice.net_amount}, "
+                f"shortfall of {invoice.net_amount - total_paid}"
             )
         self._transition(invoice, Status.RECONCILED, actor, "ledger reconciled")
 

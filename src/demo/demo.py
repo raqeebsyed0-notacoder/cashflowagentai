@@ -178,7 +178,7 @@ def run_demo(samples_dir: str | pathlib.Path = SAMPLE_DIR,
         outcomes.append({"step": "dispatched", "label": sample["label"],
                          "status": invoice.status})
         try:
-            engine.pay(invoice, by="operator-1")
+            engine.pay(invoice, by="operator-1", amount=invoice.net_amount)
         except PaymentGuardError as exc:
             outcomes.append({"step": "pay-refused", "label": sample["label"],
                              "reason": str(exc)})

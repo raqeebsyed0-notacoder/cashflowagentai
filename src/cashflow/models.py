@@ -45,6 +45,8 @@ class Status:
 
 # Allowed forward transitions (each set is the strict successors of the key).
 # REJECTED, RECONCILED and CANCELLED are terminal; nothing may leave them.
+# PARTIALLY_PAID can transition to RECONCILED (full/partial paid) or CANCELLED,
+# and can also accept additional payments staying in PARTIALLY_PAID.
 TRANSITIONS: dict[str, set[str]] = {
     Status.INGESTED: {Status.RISK_SCORED},
     Status.RISK_SCORED: {Status.DRAFTED},
@@ -52,7 +54,7 @@ TRANSITIONS: dict[str, set[str]] = {
     Status.PENDING_APPROVAL: {Status.APPROVED, Status.REJECTED},
     Status.APPROVED: {Status.DISPATCHED, Status.CANCELLED},
     Status.DISPATCHED: {Status.PARTIALLY_PAID, Status.CANCELLED},
-    Status.PARTIALLY_PAID: {Status.RECONCILED, Status.CANCELLED},
+    Status.PARTIALLY_PAID: {Status.RECONCILED, Status.CANCELLED, Status.PARTIALLY_PAID},
     Status.RECONCILED: set(),
     Status.REJECTED: set(),
     Status.CANCELLED: set(),

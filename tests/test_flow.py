@@ -53,7 +53,7 @@ def engine_and_invoice():
     e.hold(inv)
     e.approve(inv, by="manager-1")
     e.dispatch(inv, by="dispatcher-1")
-    e.pay(inv, by="operator-1")
+    e.pay(inv, by="operator-1", amount=inv.net_amount)
     e.reconcile(inv)
     return e, inv
 
