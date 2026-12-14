@@ -13,7 +13,7 @@ networked.
 | `app.py` | `http.server` surface: GET/POST approval routes, JSON receipt persistence, template rendering. |
 | `templates/approval.html` | The approval page (tokens `@TOKEN@`, server-side substituted). |
 | `static/style.css` | Page stylesheet. |
-| `data/approvals.json` | Runtime receipt (created on first decision; git-ignored is not set, leave it out of commits). |
+| `data/approvals.json` | Runtime receipt (created on first decision; written to repository root at `data/approvals.json`). |
 
 ## Routes
 

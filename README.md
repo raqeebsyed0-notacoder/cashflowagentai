@@ -17,7 +17,7 @@ This repository is an evolving championship prototype. The sections below distin
 
 Business owners and finance leaders need more than isolated reports. They need to understand what is happening across cash, receivables, payables, risk and future commitments—and decide what to do next.
 
-Answering a question such as **“Can this business afford to expand without creating a cash crisis?”** requires several kinds of financial work to come together. CashFlowEngine AI aims to coordinate that work through specialist agents, verify the resulting analysis and keep consequential decisions under human control.
+Answering a question such as **"Can this business afford to expand without creating a cash crisis?"** requires several kinds of financial work to come together. CashFlowEngine AI aims to coordinate that work through specialist agents, verify the resulting analysis and keep consequential decisions under human control.
 
 ## How it works
 
@@ -77,7 +77,7 @@ The intended operating model is:
 
 The primary demonstration is:
 
-> **“Can this business afford to expand without creating a cash crisis?”**
+> **"Can this business afford to expand without creating a cash crisis?"**
 
 Using a clearly identified sample business and financial records:
 
@@ -121,184 +121,41 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 
 ```text
 .
-├── scripts/
-│   └── check_hermes_surface.py
 ├── .gitignore
-```
-
-```
-
-```text
-.
-├── README.md
-├── technical.md
-├── requirements.txt
+├── .omh/plans/2026-12-13T221849933248Z-cashflowengine-ai-readme-target-state-2ebc77.md
+├── .omh/plans/cashflowengine-ai-readme-target-state.md
 ├── CashFlowEngine_AI.pdf
 ├── Global_AI_Championship_Roadmap.png
-├── artifacts/
-├── src/
-│   ├── cashflow/
-│   │   ├── discount.py
-│   │   ├── engine.py
-│   │   ├── gulf.py
-│   │   ├── models.py
-│   │   ├── sample.py
-│   │   └── web/
-│   │       ├── README.md
-│   │       ├── app.py
-│   │       ├── static/
-│   │       │   └── style.css
-│   │       └── templates/
-│   │           └── approval.html
-│   └── demo/
-│       ├── README.md
-│       ├── demo.py
-│       └── samples/
-│           ├── gcc_sme.json
-│           └── saudi_enterprise.json
-├── docs/
-│   └── hermes-surface.md
-└── tests/
-   ├── test_flow.py
-   ├── test_demo_cli.py
-   └── test_readme_paths.py
-├── scripts/
-│   └── check_hermes_surface.py
-├── .gitignore
-```text
-.
-├── scripts/
-│   └── check_hermes_surface.py
-├── .gitignore
-```
-
-```text
-.
 ├── README.md
-├── technical.md
+├── artifacts/README.md
+├── docs/hermes-surface.md
+├── requirements-dev.txt
 ├── requirements.txt
-├── CashFlowEngine_AI.pdf
-├── Global_AI_Championship_Roadmap.png
-├── artifacts/
-├── src/
-│   ├── cashflow/
-│   │   ├── discount.py
-│   │   ├── engine.py
-│   │   ├── gulf.py
-│   │   ├── models.py
-│   │   ├── sample.py
-│   │   └── web/
-│   └── demo/
-│       ├── demo.py
-│       └── samples/
-├── docs/
-│   └── hermes-surface.md
-└── tests/
-   ├── test_flow.py
-   ├── test_demo_cli.py
-   └── test_readme_paths.py
-├── scripts/
-│   └── check_hermes_surface.py
-├── .gitignore
-```
-
-```
-
-```
-
-```
-
-```
-
-```
-
-```text
-.
-├── README.md
+├── scripts/check_hermes_surface.py
+├── src/cashflow/__init__.py
+├── src/cashflow/discount.py
+├── src/cashflow/engine.py
+├── src/cashflow/gulf.py
+├── src/cashflow/models.py
+├── src/cashflow/sample.py
+├── src/cashflow/web/README.md
+├── src/cashflow/web/app.py
+├── src/cashflow/web/static/style.css
+├── src/cashflow/web/templates/approval.html
+├── src/demo/README.md
+├── src/demo/demo.py
+├── src/demo/samples/gcc_sme.json
+├── src/demo/samples/saudi_enterprise.json
 ├── technical.md
-├── requirements.txt
-├── CashFlowEngine_AI.pdf
-├── Global_AI_Championship_Roadmap.png
-├── artifacts/
-├── src/
-│   ├── cashflow/
-│   │   ├── discount.p```text
-.
-├── README.md
-├── technical.md
-├── requirements.txt
-├── CashFlowEngine_AI.pdf
-├── Global_AI_Championship_Roadmap.png
-├── artifacts/
-├── src/
-│   ├──```text
-.
-├── README.md
-├── technical.md
-├── requirements.txt
-├── CashFlowEngine_AI.pdf
-├── Global_AI_Championship_Roadmap.png
-├── artifacts/
-├── src/
-│   ├── cashflow/
-│   │   ├── discount.py
-│   │   ├── engine.py
-│   │   ├── gulf.py
-│   │   ├── models.py
-│   │   ├── sample.py
-│   │   └── web/
-│   └── demo/
-│       ├── demo.py
-│       └── samples/
-├── docs/
-│   └── hermes-surface.md
-└── tests/
-   ├── test_flow.py
-   ├── test_demo_cli.py
-   └── test_readme_paths.py
-├── scripts/
-│   └── check_hermes_surface.py
-├── .gitignore
-```
-
- cashflow/
-│   │   ├── discount.py
-│   │   ├── engine.py
-│   │   ├── gulf.py
-│   │   ├── models.py
-│   │   ├── sample.py
-│   │   └── web/
-│   └── demo/
-│       ├── demo.py
-│       └── samples/
-├── docs/
-│   └── hermes-surface.md
-└── tests/
-   ├── test_flow.py
-   ├── test_demo_cli.py
-   └── test_readme_paths.py
-├── scripts/
-│   └── check_hermes_surface.py
-├── .gitignore
-└── .omh/
-    └── plans/
-        ├── cashflowengine-ai-readme-target-state.md
-        └── 2026-12-13T221849933248Z-cashflowengine-ai-readme-target-state-2ebc77.md
-```
-
-y
-│   │   ├── engine.py
-│   │   ├── gulf.py
-│   │   ├── models.py
-│   │   ├── sample.py
-│   │   └── web/
-│   └── demo/
-│       ├── demo.py
-│       └── samples/
-├── docs/
-│   └── hermes-surface.md
-└── tests/
-    └── test_flow.py
+├── tests/check_readme_paths.py
+├── tests/pins/test_def_l6.py
+├── tests/pins/test_def_l7.py
+├── tests/pins/test_def_l8.py
+├── tests/pins/test_def_l9.py
+├── tests/test_demo_cli.py
+├── tests/test_flow.py
+├── tests/test_readme_paths.py
+├── tests/test_samples.py
 ```
 
 ## Running the existing prototype

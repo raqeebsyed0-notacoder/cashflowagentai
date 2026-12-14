@@ -29,10 +29,18 @@ Every sample invoice carries a `label` field:
 
 ## Quick start
 
-Run the demo non-interactively with the `--yes` flag (lane L5 decided the flag is kept and implemented):
+Run the demo non-interactively by default (auto-approves when the `--interactive` flag is not passed):
 
 ```bash
-python src/demo/demo.py --samples src/demo/samples --yes
+python src/demo/demo.py --samples src/demo/samples
+```
+
+Pass `--interactive` to prompt for approval decisions:
+```bash
+python src/demo/demo.py --samples src/demo/samples --interactive
+```
+
+The `--yes` flag controls auto-approval behavior: by default (`--yes` KEPT, lane owns the decision), the demo auto-approves all decisions in non-interactive mode. This was decided in L5 and is the lane's ownership.
 ```
 
 ## Flow implemented (blueprint §3)
@@ -61,4 +69,3 @@ Rules honoured:
 | Discount cap 20 | pytest `test_discount_caps_at_20` |
 | Placeholder kept | pytest `test_draft_holds_payment_placeholder` |
 | Discount grows daily until cap | pytest `test_discount_base_rate_grows_daily_until_cap` |
-
