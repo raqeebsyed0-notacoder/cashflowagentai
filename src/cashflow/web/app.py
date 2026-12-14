@@ -26,6 +26,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -40,6 +41,7 @@ SRC_ROOT = REPO_ROOT / "src"
 sys.path.insert(0, str(SRC_ROOT))
 
 from cashflow import CashFlowEngine, PaymentGuardError, sample_invoice  # noqa: E402
+from cashflow.models import InvariantError  # noqa: E402
 from cashflow.discount import compute_dynamic_discount  # noqa: E402
 from cashflow.gulf import render_draft  # noqa: E402
 from cashflow.models import Status  # noqa: E402
@@ -121,8 +123,10 @@ class AppraisalSession:
         self.engine = CashFlowEngine()
         self.invoice = sample_invoice()
         self.store = ApprovalStore(approvals_file)
-        self._restore_saved_decision()
         self._ensure_base_state()
+        self._restore_saved_decision()
+        self._decided = False
+        self._lock = threading.Lock()
 
     # -- lifecycle ---------------------------------------------------------- #
     def _ensure_base_state(self) -> None:
@@ -176,10 +180,18 @@ def _now() -> str:
 # --------------------------------------------------------------------------- #
 def render_template(name: str, **ctx) -> str:
     raw = (TEMPLATES_DIR / name).read_text(encoding="utf-8")
-    for key, value in ctx.items():
-        if value is None:
-            continue
-        raw = raw.replace(f"@{key}@", str(value))
+    # Repeatedly replace @TOKEN@ patterns until stable, to handle cases where
+    # a value inserted by a later key contains @EARLIER_KEY@ patterns (e.g.
+    # DECISION_FORM_HTML with @INVOICE_ID@ embedded, inserted after @INVOICE_ID@
+    # was already processed in a single-pass dict-order iteration).
+    for _ in range(20):
+        old = raw
+        for key, value in ctx.items():
+            if value is None:
+                continue
+            raw = raw.replace(f"@{key}@", str(value))
+        if raw == old:
+            break
     return raw
 
 
@@ -315,9 +327,20 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
 
+        with self._lock:
+            if self._decided:
+                self._send(
+                    409,
+                    '<html><body><h1>409 double submit</h1>'
+                    '<p>A decision has already been saved for this invoice.</p>'
+                    '</body></html>',
+                )
+                return
+            self._decided = True
+
         try:
             record = self.session.decide(decision, by)
-        except (PaymentGuardError, ValueError) as exc:
+        except (PaymentGuardError, ValueError, InvariantError) as exc:
             self._send(
                 409,
                 f'<html><body><h1>409 guarded: {exc}</h1>'
