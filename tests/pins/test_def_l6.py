@@ -12,38 +12,38 @@ WHEN DEFECTS ARE FIXED: tests fail loudly → the pin must be consciously update
 import pytest
 
 
-def test_def_1_approval_gate_bypassable():
-    """DEF-1: The approval gate is bypassable.
+def test_def_1_approval_gate_not_bypassable():
+    """DEF-1: The approval gate is not bypassable.
 
     DEF-1 characterization: update when DEF-1 is fixed.
 
-    Current defective behavior: ingest() does not check the status transition
-    guard. A fresh invoice already marked APPROVED is registered without
-    rejection — the approval gate is bypassable.
+    Corrected behavior: ingest() rejects invoices that do not have
+    status INGESTED via the approval gate check using _transition.
     """
     from cashflow import CashFlowEngine, sample_invoice
-    from cashflow.models import Status
+    from cashflow.models import Status, InvariantError
 
     e = CashFlowEngine()
     inv = sample_invoice()
     inv.status = Status.APPROVED
 
-    # Current defective behavior: ingest() does not check the status guard.
-    # An invoice already marked APPROVED is registered without rejection.
-    e.ingest(inv)
-    assert inv in e.invoices.values(), "DEF-1: ingest() should reject APPROVED invoices via approval gate"
+    # Corrected behavior: ingest() rejects APPROVED invoices via the
+    # approval gate check using _transition.
+    with pytest.raises(InvariantError):
+        e.ingest(inv)
 
 
 def test_def_6_engine_state():
-    """DEF-6: Engine state defect affecting engine state management and audit trail consistency.
+    """DEF-6: Engine state consistency after approval gate fix.
 
     DEF-6 characterization: update when DEF-6 is fixed.
 
-    Current defective behavior: dispatch() requires a 'by' argument and
-    raises TypeError when it is missing — the engine's state management
-    cannot drive the lifecycle end-to-end.
+    Corrected behavior: after the approval gate fix, dispatching an
+    invoice with the required 'by' argument succeeds and drives the
+    lifecycle end-to-end without state inconsistencies.
     """
     from cashflow import CashFlowEngine, sample_invoice
+    from cashflow.models import Status
 
     e = CashFlowEngine()
     inv = sample_invoice()
@@ -53,7 +53,6 @@ def test_def_6_engine_state():
     e.hold(inv)
     e.approve(inv, by="manager-1")
 
-    # Current defective behavior: dispatch() requires a 'by' argument and
-    # raises TypeError when one is not provided.
-    with pytest.raises(TypeError):
-        e.dispatch(inv)
+    # Corrected behavior: dispatch with 'by' argument succeeds.
+    e.dispatch(inv, by="dispatcher-1")
+    assert inv.status == Status.DISPATCHED

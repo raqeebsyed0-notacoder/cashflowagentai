@@ -84,6 +84,5 @@ class Invoice:
     def is_terminal(self) -> bool:
         return self.status in {Status.REJECTED, Status.RECONCILED, Status.CANCELLED}
 
-    def paid_without_approval(self) -> bool:
-        """True when a payment is being applied without an APPROVED state."""
-        return self.status not in {Status.APPROVED}
+    def __str__(self) -> str:
+        return f"Invoice({self.id}, status={self.status})"

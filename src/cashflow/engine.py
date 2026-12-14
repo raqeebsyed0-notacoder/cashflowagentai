@@ -34,8 +34,11 @@ class CashFlowEngine:
         """Register the sample invoice (starts INGESTED on first intake)."""
         if invoice.id in self.invoices:
             raise InvariantError(f"invoice {invoice.id} already registered")
+        if invoice.status != Status.INGESTED:
+            raise InvariantError(
+                f"invoice {invoice.id} must have status INGESTED, got {invoice.status}"
+            )
         self.invoices[invoice.id] = invoice
-        # registration record; status already defaults to INGESTED.
         self.audit.append({
             "invoice": invoice.id,
             "from": invoice.status,
@@ -71,9 +74,8 @@ class CashFlowEngine:
 
     def approve(self, invoice: Invoice, by: str, actor: str = "manager") -> None:
         """Record approval. Required before any payment may touch the invoice."""
+        self._transition(invoice, Status.APPROVED, actor, f"approved by {by}")
         invoice.approved_by = by
-        self._transition(invoice, Status.APPROVED, actor,
-                         f"approved by {by}")
 
     def reject(self, invoice: Invoice, by: str, actor: str = "manager") -> None:
         """Reject from PENDING_APPROVAL. Terminal: never reaches dispatch."""
@@ -83,6 +85,7 @@ class CashFlowEngine:
     def cancel(self, invoice: Invoice, reason: str, actor: str = "manager") -> None:
         """Cancel from APPROVED or DISPATCHED only."""
         self._transition(invoice, Status.CANCELLED, actor, reason)
+        invoice.cancelled_reason = reason
 
     def dispatch(self, invoice: Invoice, by: str, actor: str = "dispatcher") -> None:
         """Push an APPROVED invoice to the payment gateway."""
@@ -95,6 +98,10 @@ class CashFlowEngine:
             raise PaymentGuardError(
                 f"cannot pay invoice {invoice.id}: status is {invoice.status}, "
                 f"approval required before payment"
+            )
+        if invoice.approved_by == "":
+            raise PaymentGuardError(
+                f"cannot pay invoice {invoice.id}: no approved_by set"
             )
         invoice.payments.append(Decimal("500"))
         self._transition(invoice, Status.PARTIALLY_PAID, actor,
