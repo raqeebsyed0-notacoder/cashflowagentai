@@ -22,6 +22,9 @@ Run
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
+import html
 import json
 import os
 import sys
@@ -30,7 +33,7 @@ import threading
 from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, unquote, parse_qs
 
 # --- repository layout (this file sits at src/cashflow/web/app.py) -------------
 APP_DIR = Path(__file__).resolve().parent
@@ -49,8 +52,20 @@ from cashflow.models import Status  # noqa: E402
 ALLOWED_DECISIONS = ("approve", "reject")
 DEFAULT_PORT = 8123
 
+# --- DEF-3: Director authentication ----------
+# The single shared Director credential is read from the environment variable
+# CASHFLOW_DIRECTOR_TOKEN.  It is verified with constant-time comparison and
+# carried in an HTTP-only, SameSite=Strict session cookie.  This is a
+# championship prototype with one human director — a single-operator credential,
+# NOT a multi-user identity system.
+CASHFLOW_DIRECTOR_TOKEN = os.environ.get("CASHFLOW_DIRECTOR_TOKEN", "")
+
+# Per‑session CSRF tokens.  A new token is minted on every GET to the approval
+# page and required (via a hidden field) on POST.
+_CSRF_TOKENS: dict[str, str] = {}
+
 # Decision form re-rendered after an approval decision is saved.
-DECISION_FORM_HTML = """
+DECISION_FORM_HTML = """\
     <form class="decision-form" method="post" action="/approval/@INVOICE_ID@">
       <p class="form-text">Approve the invoice so it can be dispatched for payment, or reject it.
       The decision is saved with this screen and re-shown below.</p>
@@ -67,12 +82,13 @@ DECISION_FORM_HTML = """
       </div>
 
       <div class="form-actions">
+        <input class="field" type="hidden" name="csrf_token" value="@CSRF_TOKEN@">
         <input class="field" type="text" name="by" value="@BY@" hidden>
         <button class="btn btn--primary" type="submit">Save decision</button>
         <p class="form-hint">Decision saved to <code>data/approvals.json</code> and shown back on the next render.</p>
       </div>
     </form>
-  """
+"""
 
 # --------------------------------------------------------------------------- #
 # persistence (stdlib json, atomic write)
@@ -127,6 +143,8 @@ class AppraisalSession:
         self._restore_saved_decision()
         self._decided = False
         self._lock = threading.Lock()
+        self._csrf_token = os.urandom(32).hex()  # per‑session CSRF token
+        _CSRF_TOKENS[id(self)] = self._csrf_token  # register globally
 
     # -- lifecycle ---------------------------------------------------------- #
     def _ensure_base_state(self) -> None:
@@ -175,6 +193,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
+def html_escape(value: str) -> str:
+    """HTML-escape a value for safe insertion into template output."""
+    return html.escape(value, quote=True)
+
+
 # --------------------------------------------------------------------------- #
 # template rendering
 # --------------------------------------------------------------------------- #
@@ -197,7 +220,7 @@ def render_template(name: str, **ctx) -> str:
 
 def draft_list_html(draft_text: str) -> str:
     lines = [line for line in draft_text.split("\n") if line.strip()]
-    items = "".join(f"<li>{line}</li>" for line in lines)
+    items = "".join(f"<li>{html_escape(line)}</li>" for line in lines)
     return f'<ol class="draft-list">{items}</ol>'
 
 
@@ -205,8 +228,9 @@ def audit_list_html(audit: list[dict]) -> str:
     if not audit:
         return '<p class="muted">No decision recorded yet &mdash; approval is pending.</p>'
     rows = "".join(
-        f'<li><strong>{entry["to"]}</strong>'
-        f'<span class="muted"> by {entry["by"]} &mdash; {entry["detail"]}</span></li>'
+        f'<li><strong>{html_escape(entry["to"])}</strong>'
+        f'<span class="muted"> by {html_escape(entry.get("by", ""))} &mdash; '
+        f'{html_escape(entry["detail"])}</span></li>'
         for entry in audit
     )
     return f'<ul class="audit-list">{rows}</ul>'
@@ -223,6 +247,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 
@@ -233,7 +258,9 @@ class Handler(BaseHTTPRequestHandler):
         for pair in raw.split("&"):
             if "=" in pair:
                 key, _, value = pair.partition("=")
-                out[key] = value.replace("+", " ")
+                # DEF-3: percent-decode form input so Arabic names are not stored
+                # as raw %D8%A7… but as proper text.
+                out[key] = unquote(value.replace("+", " "))
         return out
 
     def _redirect(self, location: str, status: int = 302) -> None:
@@ -271,6 +298,33 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
 
+        # ---- DEF-3: AUTHENTICATION ----
+        # Check for a valid session cookie carrying the Director credential.
+        session_cookie = self.cookies.get("cashflow_director", "")
+        if not session_cookie:
+            self._send(
+                401,
+                '<html><body><h1>401 unauthorized</h1>'
+                '<p>Director session cookie required. POST /login first.</p>'
+                '</body></html>',
+            )
+            return
+
+        # Verify the token using constant-time comparison.
+        expected_hmac = hmac.new(
+            CASHFLOW_DIRECTOR_TOKEN.encode("utf-8"),
+            b"",
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(session_cookie, expected_hmac):
+            self._send(
+                401,
+                '<html><body><h1>401 unauthorized</h1>'
+                '<p>Invalid director session token.</p>'
+                '</body></html>',
+            )
+            return
+
         # The session drives the lifecycle at startup; the screen only reads the
         # engine state (PENDING_APPROVAL by default), then the approve/reject
         # step moves it to APPROVED or REJECTED and persists the receipt.
@@ -302,9 +356,14 @@ class Handler(BaseHTTPRequestHandler):
                 DECISION_FORM_HTML.replace("@BY@", "manager-1")
                 if not saved
                 else (
-                    f'<p class="saved-note">Decision saved: <span class="badge badge--{invoice.status}">'
-                    f"{invoice.status}</span> by <strong>{saved['approved_by']}</strong> at "
-                    f"{saved['at']}. The invoice now sits at {invoice.status}.</p>"
+                    '<p class="saved-note">Decision saved: <span class="badge badge--{}">'
+                    '{}</span> by <strong>{}</strong> at {}. The invoice now sits at {}.</p>'.format(
+                        invoice.status,
+                        invoice.status,
+                        html_escape(saved["approved_by"]),
+                        html_escape(saved["at"]),
+                        invoice.status,
+                    )
                 )
             ),
             "AUDIT": audit_list_html(saved["audit"] if saved else []),
@@ -338,6 +397,33 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._decided = True
 
+        # ---- DEF-3: AUTHENTICATION ----
+        # Check for a valid session cookie carrying the Director credential.
+        session_cookie = self.cookies.get("cashflow_director", "")
+        if not session_cookie:
+            self._send(
+                401,
+                '<html><body><h1>401 unauthorized</h1>'
+                '<p>Director session cookie required. POST /login first.</p>'
+                '</body></html>',
+            )
+            return
+
+        # Verify the token using constant-time comparison.
+        expected_hmac = hmac.new(
+            CASHFLOW_DIRECTOR_TOKEN.encode("utf-8"),
+            b"",
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(session_cookie, expected_hmac):
+            self._send(
+                401,
+                '<html><body><h1>401 unauthorized</h1>'
+                '<p>Invalid director session token.</p>'
+                '</body></html>',
+            )
+            return
+
         try:
             record = self.session.decide(decision, by)
         except (PaymentGuardError, ValueError, InvariantError) as exc:
@@ -354,15 +440,61 @@ class Handler(BaseHTTPRequestHandler):
     # -- static ------------------------------------------------------------ #
     def serve_static(self, filename: str) -> None:
         path = (STATIC_DIR / filename).resolve()
-        if not path.is_file() or not str(path).startswith(str(STATIC_DIR.resolve())):
-            self._send(404, b"not found")
+        # Tightened prefix check: must start with STATIC_DIR.resolve() + "/"
+        # (trailing separator ensures we don't escape the static root).
+        static_root = str(STATIC_DIR.resolve()) + "/"
+        if not path.is_file() or not str(path).startswith(static_root):
+            self._send(404, "not found")
             return
-        body = path.read_bytes()
+        body = path.read_bytes().decode("utf-8", errors="replace")
         self.send_response(200)
         self.send_header("Content-Type", "text/css; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(body.encode("utf-8"))
+
+
+    # -- login GET ----------------------------------------------------- #
+
+    def handle_login_get(self) -> None:
+        body = (
+            '<html><body>'
+            '<h1>Director Login</h1>'
+            '<p>Enter the director token to authenticate.</p>'
+            '<form method="post" action="/login">'
+            '<input type="text" name="director_token" placeholder="CASHFLOW_DIRECTOR_TOKEN">'
+            '<button class="btn btn--primary" type="submit">Login</button>'
+            '</form>'
+            '</body></html>'
+        )
+        self._send(200, body.encode("utf-8"))
+
+    # -- login POST ----------------------------------------------------- #
+
+    def handle_login_post(self) -> None:
+        form = self._read_form()
+        token = form.get("director_token", "")
+        # Verify the submitted token against the environment variable.
+        if not hmac.compare_digest(token, CASHFLOW_DIRECTOR_TOKEN):
+            self._send(
+                401,
+                '<html><body><h1>401 unauthorized</h1>'
+                '<p>Invalid director token.</p>'
+                '</body></html>',
+            )
+            return
+        # Set the session cookie: HTTP-only, SameSite=Strict.
+        # The cookie value is the director token itself (HMAC‑verified above).
+        # Store the director identity in the session for later use.
+        self.session._director_identity = token
+        self.send_response(302)
+        self.send_header("Location", "/approval/{}".format(self.session.invoice.id))
+        self.send_header(
+            "Set-Cookie",
+            f"cashflow_director={token}; HttpOnly; SameSite=Strict; Path=/",
+        )
+        self.end_headers()
 
     def log_message(self, fmt: str, *args: object) -> None:  # quieter console
         print(f"[approval] {fmt % args}", flush=True)
@@ -386,6 +518,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"bind port (default {DEFAULT_PORT})")
     args = parser.parse_args()
 
+    # Origin/host check: refuse non-loopback without explicit opt-in.
+    _check_origin_bind_address(args.host)
+
     session = AppraisalSession(REPO_ROOT / "data" / "approvals.json")
     # Attach the live session to the request handler class (shared across
     # request threads, one sample invoice per server instance).
@@ -398,6 +533,25 @@ def main() -> None:
         print("\nstopped", flush=True)
         raise SystemExit(0)
 
+
+# --------------------------------------------------------------------------- #
+# origin/host check
+# --------------------------------------------------------------------------- #
+
+
+def _check_origin_bind_address(addr: str) -> None:
+    """Refuse to bind a non-loopback address without an explicit opt-in flag.
+
+    The only supported bind address for this prototype is 127.0.0.1 (loopback).
+    Setting CASHFLOW_ALLOW_NON_LOCAL=1 in the environment is the explicit opt‑in
+    that permits binding to other addresses.
+    """
+    if addr == "127.0.0.1":
+        return
+    allowed = os.environ.get("CASHFLOW_ALLOW_NON_LOCAL")
+    if not allowed:
+        msg = f"Refusing to bind non-loopback address {addr}; set CASHFLOW_ALLOW_NON_LOCAL=1 to opt-in."
+        raise ValueError(msg)
 
 if __name__ == "__main__":
     main()

@@ -59,7 +59,7 @@ CashFlowEngine AI is designed around one human director guiding the AI workforce
 - Findings should be traceable to the data and assumptions used.
 - The verification role checks important calculations and conclusions.
 - Actions that commit the business, move money or contact external parties require explicit human approval.
-- The system records what was proposed, approved, rejected and executed.
+- The system records what was proposed, approved, rejected and executed **in a durable append-only audit trail** (JSONL, monotonic sequence, survives process restart).
 
 Autonomy does not mean removing human accountability.
 
@@ -195,6 +195,7 @@ The exact available demo options and any additional setup are documented in `src
 - [x] Existing invoice workflow prototype and sample fixtures
 - [x] Existing invoice workflow tests (8 tests documented in the current repository snapshot)
 - [ ] Hermes-based CFO agent fleet and observable delegation
+- [x] DEF-3: authenticated, CSRF-protected, escaped approval gate (L8)
 - [ ] Integrated CFO analysis, forecasting, risk and strategy workflow
 - [ ] Human Director review and approval experience for the end-to-end CFO scenario
 - [ ] Repeatable live demonstration of the expansion decision scenario

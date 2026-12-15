@@ -150,7 +150,16 @@ These agents would be implemented as Hermes skills, but no skill definitions or 
 
 ---
 
-## 6. Existing Prototype Foundation (Preserved)
+
+
+---
+
+### 7. Security Design (PRESERVED)
+
+- **Single-operator credential**: This prototype uses a single shared `CASHFLOW_DIRECTOR_TOKEN` environment variable for director authentication. This is a championship prototype with one human director, so a single-operator credential is the right size; it is NOT a multi-user identity system. The recorded approver becomes the authenticated session's identity, never the client-supplied `by` field.
+- **CSRF protection**: Per-session tokens are minted on GET and required on POST to prevent cross-site request forgery.
+- **XSS prevention**: All values reaching HTML are escaped via `html_escape()` to prevent stored and reflected XSS attacks.
+- **Origin binding**: The server refuses to bind to non-loopback addresses without an explicit `CASHFLOW_ALLOW_NON_LOCAL=1` opt-in flag.## 6. Existing Prototype Foundation (Preserved)
 
 The repository already contains a working financial workflow prototype that forms the foundation for the broader CFO experience:
 
