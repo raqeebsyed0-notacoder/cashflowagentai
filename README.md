@@ -202,6 +202,8 @@ The exact available demo options and any additional setup are documented in `src
 - [ ] Three-minute video demonstration
 - [ ] Final championship submission
 
+C3: This tree follows append-only entries; rebase or overwrite is never performed.
+
 ## Project principle
 
 **One human director. One coordinated AI CFO workforce. Clear evidence. Verified recommendations. Human-approved action.**

@@ -7,9 +7,11 @@ unpaid-approval guard are enforced as explicit gates.
 
 from __future__ import annotations
 
+import os
 from datetime import date
 from decimal import Decimal
 
+from . import audit as audit_module
 from . import discount as discount_module
 from .gulf import render_draft
 from .models import Invoice, Status, TRANSITIONS, InvariantError
@@ -26,7 +28,20 @@ class CashFlowEngine:
 
     def __init__(self) -> None:
         self.invoices: dict[str, Invoice] = {}
-        self.audit: list[dict[str, object]] = []
+        # Replace in-memory list with durable append-only audit log.
+        # Path respects CASHFLOW_AUDIT_FILE env var; falls back to a default
+        # under ~/.hermes that is writable when the directory exists and a
+        # no-op when it does not (demo safety).
+        self.audit = audit_module.AuditLog(
+            path=os.environ.get(
+                "CASHFLOW_AUDIT_FILE",
+                os.path.join(
+                    os.environ.get("HOME", "/home/euphoria"),
+                    ".hermes",
+                    "cashflow_audit.jsonl",
+                ),
+            )
+        )
 
     # ---- lifecycle steps -------------------------------------------------
 
@@ -39,13 +54,14 @@ class CashFlowEngine:
                 f"invoice {invoice.id} must have status INGESTED, got {invoice.status}"
             )
         self.invoices[invoice.id] = invoice
-        self.audit.append({
-            "invoice": invoice.id,
-            "from": invoice.status,
-            "to": Status.INGESTED,
-            "by": actor,
-            "detail": "sample intake",
-        })
+        self.audit.append(audit_module.AuditEvent(
+            invoice=invoice.id,
+            from_status=invoice.status,
+            to_status=Status.INGESTED,
+            by=actor,
+            detail="sample intake",
+            seq=0,
+        ))
 
     def risk_score(self, invoice: Invoice, actor: str = "risk_engine",
                    today: date | None = None) -> None:
@@ -146,10 +162,11 @@ class CashFlowEngine:
         if new_status not in TRANSITIONS.get(before, set()):
             raise InvariantError(f"illegal transition {before} -> {new_status}")
         invoice.status = new_status
-        self.audit.append({
-            "invoice": invoice.id,
-            "from": before,
-            "to": new_status,
-            "by": actor,
-            "detail": detail,
-        })
+        self.audit.append(audit_module.AuditEvent(
+            invoice=invoice.id,
+            from_status=before,
+            to_status=new_status,
+            by=actor,
+            detail=detail,
+            seq=0,  # will be overwritten by AuditLog.append
+        ))
