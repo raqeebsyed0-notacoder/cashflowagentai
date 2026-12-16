@@ -186,6 +186,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── tests/test_settlement.py
 ├── tests/test_web_approval.py
 ├── tests/test_web_probe.py
+├── tests/test_web_server_lifecycle.py
 ```
 
 ## Running the existing prototype

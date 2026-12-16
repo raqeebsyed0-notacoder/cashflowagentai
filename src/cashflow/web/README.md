@@ -76,5 +76,10 @@ python3 src/cashflow/web/app.py            # http://127.0.0.1:8123
   `<img src=x onerror=alert(1)>`, reflected `<script>`, CSRF-less cross-origin
   POST, unauthenticated POST, `by=Ali%20Khan` decoding). The static floor and its
   recorded bandit output live in `docs/security-floor.md`.
+- Lifecycle and durability: `PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_web_server_lifecycle.py -q`
+  starts the real server, saves an approval, stops it, starts it again and
+  re-reads the saved decision at `200`, checks the second approve is refused
+  with `409`, and fires eight concurrent approve/reject requests to prove one
+  receipt record and one live invoice status.
 
 C3: This tree follows append-only entries; rebase or overwrite is never performed.
