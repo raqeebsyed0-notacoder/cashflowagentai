@@ -19,9 +19,27 @@ networked.
 
 | Route | Verb | Effect |
 |---|---|---|
-| `/approval/<invoice_id>` | GET | Sample draft + dynamic discount + approve/reject form. A saved decision is shown back. |
-| `/approval/<invoice_id>` | POST | `decision=approve|reject` (+ `by=…`). Saves the receipt to `data/approvals.json` and re-renders with the state change. |
+| `/login` | GET | Director login form. |
+| `/login` | POST | `director_token=...`; on success sets an HttpOnly, SameSite=Strict session cookie and redirects to the approval page. |
+| `/approval/<invoice_id>` | GET | Sample draft + dynamic discount + approve/reject form. Requires the Director session cookie. A saved decision is shown back. |
+| `/approval/<invoice_id>` | POST | `decision=approve|reject`, `by=...` and `csrf_token=...`. Requires the Director session cookie and this session's CSRF token. Saves the receipt to `data/approvals.json` and re-renders with the state change. |
 | `/static/style.css` | GET | Stylesheet. |
+
+## Security gates on the write path
+
+A POST reaches the engine only after three gates pass, in this order:
+
+1. **Authentication**: the `cashflow_director` cookie must hold the HMAC digest of
+   `CASHFLOW_DIRECTOR_TOKEN` (constant-time comparison). Missing or forged means
+   `401` and no state change.
+2. **CSRF**: the submitted `csrf_token` must equal the per-session token rendered
+   into the form (constant-time comparison). Missing or wrong means `403` and no
+   state change. A cross-origin page cannot read the token, so it cannot submit.
+3. **Input validation**: only `approve` and `reject` are accepted.
+
+Only then is the double-submit lock taken. Every echoed value (unknown invoice id,
+refused decision, guarded refusal) is HTML-escaped, and the stored approver name is
+escaped on every render.
 
 ## Decision semantics (engine guards preserved)
 
@@ -40,10 +58,15 @@ python3 src/cashflow/web/app.py            # http://127.0.0.1:8123
 
 ## Verification
 
-- Demo core checker stays green: `PYTHONPATH=src python3 -m pytest tests/test_flow.py -q` (8 passed).
+- Demo core checker stays green: `PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_flow.py -q`.
 - Wire verification: GET route returns `200` with the draft + discount; approve
   POST records `PENDING_APPROVAL -> APPROVED` in `data/approvals.json` and the
   re-rendered page shows the saved decision and new status; reject follows the
   same path to `REJECTED`.
+- Security probes: `PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_web_probe.py -q`
+  drives a live server over HTTP and replays the audit payloads (stored
+  `<img src=x onerror=alert(1)>`, reflected `<script>`, CSRF-less cross-origin
+  POST, unauthenticated POST, `by=Ali%20Khan` decoding). The static floor and its
+  recorded bandit output live in `docs/security-floor.md`.
 
 C3: This tree follows append-only entries; rebase or overwrite is never performed.

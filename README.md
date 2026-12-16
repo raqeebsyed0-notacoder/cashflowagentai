@@ -150,6 +150,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── README.md
 ├── artifacts/README.md
 ├── docs/hermes-surface.md
+├── docs/security-floor.md
 ├── requirements-dev.txt
 ├── requirements.txt
 ├── scripts/check_hermes_surface.py
@@ -184,6 +185,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── tests/test_samples.py
 ├── tests/test_settlement.py
 ├── tests/test_web_approval.py
+├── tests/test_web_probe.py
 ```
 
 ## Running the existing prototype
@@ -192,7 +194,7 @@ The current invoice workflow is Python-based and its engine uses the Python stan
 
 ```bash
 python -m pip install -r requirements.txt
-PYTHONPATH=src python -m pytest tests/ -q
+PYTHONPATH=src /usr/bin/python3 -m pytest tests/ -q
 ```
 
 Run the existing demo with:

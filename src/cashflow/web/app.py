@@ -60,9 +60,33 @@ DEFAULT_PORT = 8123
 # NOT a multi-user identity system.
 CASHFLOW_DIRECTOR_TOKEN = os.environ.get("CASHFLOW_DIRECTOR_TOKEN", "")
 
-# Per‑session CSRF tokens.  A new token is minted on every GET to the approval
+# Per-session CSRF tokens.  A new token is minted on every GET to the approval
 # page and required (via a hidden field) on POST.
 _CSRF_TOKENS: dict[str, str] = {}
+
+DIRECTOR_COOKIE = "cashflow_director"
+
+
+def director_session_value(token: str) -> str:
+    """Derive the session cookie value from the Director credential.
+
+    The cookie carries an HMAC of the token, never the token itself, so a leaked
+    cookie is not the login credential.  Verification recomputes the digest and
+    compares it in constant time.
+    """
+    return hmac.new(
+        token.encode("utf-8"), b"cashflow-director-session", hashlib.sha256
+    ).hexdigest()
+
+
+def parse_cookie_header(header: str) -> dict[str, str]:
+    """Parse a ``Cookie: a=1; b=2`` request header into a dict."""
+    jar: dict[str, str] = {}
+    for part in (header or "").split(";"):
+        name, sep, value = part.partition("=")
+        if sep:
+            jar[unquote(name.strip())] = unquote(value.strip())
+    return jar
 
 # Decision form re-rendered after an approval decision is saved.
 DECISION_FORM_HTML = """\
@@ -249,7 +273,9 @@ class Handler(BaseHTTPRequestHandler):
     session: AppraisalSession = None  # set by Server.launch
 
     # -- helpers ------------------------------------------------------------ #
-    def _send(self, status: int, body: bytes, content_type: str = "text/html; charset=utf-8") -> None:
+    def _send(self, status: int, body: bytes | str, content_type: str = "text/html; charset=utf-8") -> None:
+        if isinstance(body, str):
+            body = body.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -280,6 +306,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith("/approval/"):
             self.handle_approval_get(path.split("/", 2)[2])
+        elif path == "/login":
+            self.handle_login_get()
         elif path == "/static/style.css":
             self.serve_static("style.css")
         elif path in ("/", "/index.html"):
@@ -291,43 +319,70 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith("/approval/"):
             self.handle_approval_post(path.split("/", 2)[2])
+        elif path == "/login":
+            self.handle_login_post()
         else:
             self._send(404, b"<html><body><h1>404 not found</h1></body></html>")
 
-    # -- approval GET ----------------------------------------------------- #
-    def handle_approval_get(self, invoice_id: str) -> None:
-        invoice = self.session.invoice
-        if invoice.id != invoice_id:
-            self._send(
-                404,
-                f"<html><body><h1>404: unknown invoice {invoice_id!r}</h1></body></html>".encode(),
-            )
-            return
+    # -- auth and CSRF gates ------------------------------------------------- #
+    def _cookies(self) -> dict[str, str]:
+        return parse_cookie_header(self.headers.get("Cookie", ""))
 
-        # ---- DEF-3: AUTHENTICATION ----
-        # Check for a valid session cookie carrying the Director credential.
-        session_cookie = self.cookies.get("cashflow_director", "")
-        if not session_cookie:
+    def _director_authenticated(self) -> bool:
+        """True when the request carries a Director session cookie that matches
+        the configured credential digest.  Sends 401 and returns False when not.
+        """
+        expected_token = CASHFLOW_DIRECTOR_TOKEN
+        supplied = self._cookies().get(DIRECTOR_COOKIE, "")
+        if not expected_token or not supplied:
             self._send(
                 401,
                 '<html><body><h1>401 unauthorized</h1>'
                 '<p>Director session cookie required. POST /login first.</p>'
                 '</body></html>',
             )
-            return
-
-        # Verify the token using constant-time comparison.
-        expected_hmac = hmac.new(
-            CASHFLOW_DIRECTOR_TOKEN.encode("utf-8"),
-            b"",
-            hashlib.sha256,
-        ).hexdigest()
-        if not hmac.compare_digest(session_cookie, expected_hmac):
+            return False
+        expected = director_session_value(expected_token)
+        if not hmac.compare_digest(supplied, expected):
             self._send(
                 401,
                 '<html><body><h1>401 unauthorized</h1>'
                 '<p>Invalid director session token.</p>'
                 '</body></html>',
+            )
+            return False
+        return True
+
+    def _csrf_valid(self, form: dict[str, str]) -> bool:
+        """True when the submitted CSRF token matches this session's token.
+
+        Sends 403 and returns False otherwise.  Called only after the Director
+        gate, so a cross-origin POST without the token never reaches a mutation.
+        """
+        supplied = form.get("csrf_token", "")
+        expected = self.session._csrf_token
+        if not supplied or not hmac.compare_digest(supplied, expected):
+            self._send(
+                403,
+                '<html><body><h1>403 forbidden</h1>'
+                '<p>Missing or invalid CSRF token. Reload the approval page.</p>'
+                '</body></html>',
+            )
+            return False
+        return True
+
+    # -- approval GET ----------------------------------------------------- #
+    def handle_approval_get(self, invoice_id: str) -> None:
+        if not self._director_authenticated():
+            return
+
+        invoice = self.session.invoice
+        if invoice.id != invoice_id:
+            self._send(
+                404,
+                "<html><body><h1>404: unknown invoice {}</h1></body></html>".format(
+                    html_escape(repr(invoice_id))
+                ),
             )
             return
 
@@ -360,15 +415,16 @@ class Handler(BaseHTTPRequestHandler):
             "DECISION_AT": saved["at"] if saved else "—",
             "DECISION_BODY": (
                 DECISION_FORM_HTML.replace("@BY@", "manager-1")
+                .replace("@CSRF_TOKEN@", self.session._csrf_token)
                 if not saved
                 else (
                     '<p class="saved-note">Decision saved: <span class="badge badge--{}">'
                     '{}</span> by <strong>{}</strong> at {}. The invoice now sits at {}.</p>'.format(
-                        invoice.status,
-                        invoice.status,
+                        html_escape(invoice.status),
+                        html_escape(invoice.status),
                         html_escape(saved["approved_by"]),
                         html_escape(saved["at"]),
-                        invoice.status,
+                        html_escape(invoice.status),
                     )
                 )
             ),
@@ -380,20 +436,28 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- approval POST ---------------------------------------------------- #
     def handle_approval_post(self, invoice_id: str) -> None:
+        # Gate order: authentication, then CSRF, then input validation, and only
+        # then the double-submit lock.  Nothing is mutated before all three pass.
+        if not self._director_authenticated():
+            return
+
         form = self._read_form()
+        if not self._csrf_valid(form):
+            return
+
         decision = form.get("decision", "").lower()
         by = form.get("by", "manager-1")
         if decision not in ALLOWED_DECISIONS:
             self._send(
                 400,
-                f'<html><body><h1>400 bad decision: {decision!r}</h1>'
-                f'<p>Expected <code>approve</code> or <code>reject</code>.</p>'
-                f'</body></html>'.encode("utf-8"),
+                "<html><body><h1>400 bad decision: {}</h1>"
+                "<p>Expected <code>approve</code> or <code>reject</code>.</p>"
+                "</body></html>".format(html_escape(repr(decision))),
             )
             return
 
-        with self._lock:
-            if self._decided:
+        with self.session._lock:
+            if self.session._decided:
                 self._send(
                     409,
                     '<html><body><h1>409 double submit</h1>'
@@ -401,42 +465,19 @@ class Handler(BaseHTTPRequestHandler):
                     '</body></html>',
                 )
                 return
-            self._decided = True
-
-        # ---- DEF-3: AUTHENTICATION ----
-        # Check for a valid session cookie carrying the Director credential.
-        session_cookie = self.cookies.get("cashflow_director", "")
-        if not session_cookie:
-            self._send(
-                401,
-                '<html><body><h1>401 unauthorized</h1>'
-                '<p>Director session cookie required. POST /login first.</p>'
-                '</body></html>',
-            )
-            return
-
-        # Verify the token using constant-time comparison.
-        expected_hmac = hmac.new(
-            CASHFLOW_DIRECTOR_TOKEN.encode("utf-8"),
-            b"",
-            hashlib.sha256,
-        ).hexdigest()
-        if not hmac.compare_digest(session_cookie, expected_hmac):
-            self._send(
-                401,
-                '<html><body><h1>401 unauthorized</h1>'
-                '<p>Invalid director session token.</p>'
-                '</body></html>',
-            )
-            return
+            self.session._decided = True
 
         try:
-            record = self.session.decide(decision, by)
+            self.session.decide(decision, by)
         except (PaymentGuardError, ValueError, InvariantError) as exc:
+            # The decision did not land, so the invoice is still open for a
+            # legitimate retry: release the lock before reporting the refusal.
+            with self.session._lock:
+                self.session._decided = False
             self._send(
                 409,
-                f'<html><body><h1>409 guarded: {exc}</h1>'
-                f'</body></html>'.encode("utf-8"),
+                '<html><body><h1>409 guarded: {}</h1>'
+                '</body></html>'.format(html_escape(str(exc))),
             )
             return
 
@@ -481,8 +522,8 @@ class Handler(BaseHTTPRequestHandler):
     def handle_login_post(self) -> None:
         form = self._read_form()
         token = form.get("director_token", "")
-        # Verify the submitted token against the environment variable.
-        if not hmac.compare_digest(token, CASHFLOW_DIRECTOR_TOKEN):
+        # Verify the submitted token against the configured credential.
+        if not CASHFLOW_DIRECTOR_TOKEN or not hmac.compare_digest(token, CASHFLOW_DIRECTOR_TOKEN):
             self._send(
                 401,
                 '<html><body><h1>401 unauthorized</h1>'
@@ -490,16 +531,18 @@ class Handler(BaseHTTPRequestHandler):
                 '</body></html>',
             )
             return
-        # Set the session cookie: HTTP-only, SameSite=Strict.
-        # The cookie value is the director token itself (HMAC‑verified above).
-        # Store the director identity in the session for later use.
+        # Set the session cookie: HTTP-only, SameSite=Strict.  The value is the
+        # HMAC digest of the credential, never the credential itself.
         self.session._director_identity = token
         self.send_response(302)
         self.send_header("Location", "/approval/{}".format(self.session.invoice.id))
         self.send_header(
             "Set-Cookie",
-            f"cashflow_director={token}; HttpOnly; SameSite=Strict; Path=/",
+            "{}={}; HttpOnly; SameSite=Strict; Path=/".format(
+                DIRECTOR_COOKIE, director_session_value(token)
+            ),
         )
+        self.send_header("Content-Length", "0")
         self.end_headers()
 
     def log_message(self, fmt: str, *args: object) -> None:  # quieter console

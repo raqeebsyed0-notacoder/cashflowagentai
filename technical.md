@@ -156,7 +156,7 @@ These agents would be implemented as Hermes skills, but no skill definitions or 
 
 ### 7. Security Design (PRESERVED)
 
-- **Single-operator credential**: This prototype uses a single shared `CASHFLOW_DIRECTOR_TOKEN` environment variable for director authentication. This is a championship prototype with one human director, so a single-operator credential is the right size; it is NOT a multi-user identity system. The recorded approver becomes the authenticated session's identity, never the client-supplied `by` field.
+- **Single-operator credential**: This prototype uses a single shared `CASHFLOW_DIRECTOR_TOKEN` environment variable for director authentication. This is a championship prototype with one human director, so a single-operator credential is the right size; it is NOT a multi-user identity system. Authorisation rests on the session cookie (which holds the HMAC digest of the credential, never the credential). The client-supplied `by` field is a display label naming the approver in the receipt and audit detail; it grants nothing, it is percent-decoded on input, and it is escaped on every render. Enforced by `tests/test_web_probe.py`.
 - **CSRF protection**: Per-session tokens are minted on GET and required on POST to prevent cross-site request forgery.
 - **XSS prevention**: All values reaching HTML are escaped via `html_escape()` to prevent stored and reflected XSS attacks.
 - **Origin binding**: The server refuses to bind to non-loopback addresses without an explicit `CASHFLOW_ALLOW_NON_LOCAL=1` opt-in flag.## 6. Existing Prototype Foundation (Preserved)
