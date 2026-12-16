@@ -154,6 +154,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── requirements.txt
 ├── scripts/check_hermes_surface.py
 ├── src/cashflow/__init__.py
+├── src/cashflow/audit.py
 ├── src/cashflow/discount.py
 ├── src/cashflow/engine.py
 ├── src/cashflow/gulf.py
@@ -162,6 +163,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── src/cashflow/web/README.md
 ├── src/cashflow/web/app.py
 ├── src/cashflow/web/static/style.css
+├── src/cashflow/web/technical.md
 ├── src/cashflow/web/templates/approval.html
 ├── src/demo/README.md
 ├── src/demo/demo.py
@@ -169,14 +171,19 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── src/demo/samples/saudi_enterprise.json
 ├── technical.md
 ├── tests/check_readme_paths.py
+├── tests/conftest.py
 ├── tests/pins/test_def_l6.py
 ├── tests/pins/test_def_l7.py
 ├── tests/pins/test_def_l8.py
 ├── tests/pins/test_def_l9.py
+├── tests/test_approval_guard.py
+├── tests/test_audit.py
 ├── tests/test_demo_cli.py
 ├── tests/test_flow.py
 ├── tests/test_readme_paths.py
 ├── tests/test_samples.py
+├── tests/test_settlement.py
+├── tests/test_web_approval.py
 ```
 
 ## Running the existing prototype

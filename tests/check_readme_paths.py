@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_readme_paths.py — verify that every file path quoted in the repo READMEs exists.
+"""check_readme_paths.py: verify both directions of README tree drift.
 
 Convention
 ----------
@@ -9,17 +9,35 @@ fenced block that is a path (contains '/' or contains '.' in its final name) is
 checked as a file; every other token is checked as a directory. All references are
 resolved relative to the repository root (the directory that contains .git/).
 
+Drift direction
+---------------
+README.md's structure tree must enumerate every tracked file. The tracked list is
+read from ``git -C <repo root> ls-files``, so a file committed but never added to
+the tree is caught here instead of surfacing as an undocumented path in the next
+lane. The tree is the only block whose lines are drawn with tree characters, so
+the drift check reads those lines only and ignores prose and shell examples.
+``RUNTIME_EXCLUDES`` is the documented escape hatch for a tracked path that is
+deliberately kept out of the tree.
+
 Exit status
 -----------
-0   every quoted path exists
-1   one or more quoted paths are missing
+0   every quoted path exists and every tracked file is in the README tree
+1   one or more quoted paths are missing, a tracked file is absent from the
+    README tree, or the tracked list cannot be read from git
 """
 
 import os
 import re
+import subprocess
 import sys
 
 README_RELATIVE = ("README.md", "technical.md", "artifacts/README.md")
+
+# The one README whose structure tree must list every tracked file.
+README_TREE_RELATIVE = "README.md"
+
+# A line drawn with tree characters (├ └ │ ─) is a structure tree entry.
+DRAWING_LINE_RE = re.compile(r"^\s*[│├└─]")
 
 # RUNTIME_EXCLUDES — paths exempted from the tree drift check.
 # These are paths that exist in the repo but are not part of the
@@ -82,11 +100,13 @@ def find_repo_root(start):
         "could not locate the repository root (.git not found above the script)"
     )
 
-def quoted_paths_from(readme_text):
+def quoted_paths_from(readme_text, only_tree_drawn=False):
     """Return [(resolved_path, line_no, is_dir)] for every path-quoted token in fenced blocks.
 
     Resolves nested paths (e.g. cashflow/, discount.py) relative to their parent
-    directories as implied by the repository tree layout.
+    directories as implied by the repository tree layout. With *only_tree_drawn*
+    set, the result is restricted to lines the document draws with tree
+    characters, which is the structure tree itself.
     """
     quoted = []
     in_fence = False
@@ -100,6 +120,8 @@ def quoted_paths_from(readme_text):
         if not in_fence:
             continue
         if not stripped:
+            continue
+        if only_tree_drawn and not DRAWING_LINE_RE.match(raw):
             continue
         # Strip tree decorations (├──, │, └──, ─) and take the first word.
         after_strip = TREE_CHARS_RE.sub("", raw).strip()
@@ -135,6 +157,33 @@ def quoted_paths_from(readme_text):
         quoted.append((resolved, line_no, is_dir))
     return quoted
 
+def tracked_files(root):
+    """Return the set of repository-relative paths that git tracks under *root*.
+
+    Read through ``git -C <root> ls-files -z`` so the answer describes the commit
+    history, not whatever happens to sit in the working directory. Raises
+    RuntimeError when git is unavailable or *root* is not a working tree, since
+    drift then cannot be judged at all.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", root, "ls-files", "-z"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise RuntimeError(
+            "could not run git to read the tracked file list: {}".format(exc)
+        )
+    if completed.returncode != 0:
+        raise RuntimeError(
+            "git -C {} ls-files failed (exit {}): {}".format(
+                root, completed.returncode, completed.stderr.strip()
+            )
+        )
+    return {path for path in completed.stdout.split("\0") if path}
+
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     root = find_repo_root(script_dir)
@@ -168,7 +217,46 @@ def main():
             print("  {}:{}: {}".format(rel, line_no, token))
         return 1
 
+    # Drift direction: every tracked file must appear in the README tree.
+    tree_readme = os.path.join(root, README_TREE_RELATIVE)
+    with open(tree_readme, encoding="utf-8") as handle:
+        tree_text = handle.read()
+    declared = {
+        token
+        for token, _line_no, is_dir in quoted_paths_from(
+            tree_text, only_tree_drawn=True
+        )
+        if not is_dir
+    }
+    try:
+        tracked = tracked_files(root)
+    except RuntimeError as exc:
+        print("FAIL: {}".format(exc), file=sys.stderr)
+        return 1
+
+    drifted = sorted(
+        path for path in tracked - declared if path not in RUNTIME_EXCLUDES
+    )
+    if drifted:
+        print(
+            "FAIL: {} of {} tracked files are missing from {}:".format(
+                len(drifted), len(tracked), README_TREE_RELATIVE
+            )
+        )
+        for path in drifted:
+            print("  {}: {}".format(README_TREE_RELATIVE, path))
+        print(
+            "Add each path above to the structure tree, or list it in "
+            "RUNTIME_EXCLUDES with a reason (Convention C3)."
+        )
+        return 1
+
     print("PASS: all {} quoted paths exist under {}".format(total, root))
+    print(
+        "PASS: every one of {} tracked files is listed in {}".format(
+            len(tracked), README_TREE_RELATIVE
+        )
+    )
     return 0
 
 
