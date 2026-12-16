@@ -45,3 +45,5 @@ python3 src/cashflow/web/app.py            # http://127.0.0.1:8123
   POST records `PENDING_APPROVAL -> APPROVED` in `data/approvals.json` and the
   re-rendered page shows the saved decision and new status; reject follows the
   same path to `REJECTED`.
+
+C3: This tree follows append-only entries; rebase or overwrite is never performed.
