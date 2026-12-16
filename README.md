@@ -61,6 +61,26 @@ CashFlowEngine AI is designed around one human director guiding the AI workforce
 - Actions that commit the business, move money or contact external parties require explicit human approval.
 - The system records what was proposed, approved, rejected and executed **in a durable append-only audit trail** (JSONL, monotonic sequence, survives process restart).
 
+### Audit trail
+
+Every invoice transition and every restored decision is written to an
+append-only JSONL file (`src/cashflow/audit.py`). Each record carries the
+invoice, the from/to status, the actor, a detail, a monotonic `seq`, and a
+`prev` + `hash` pair that chains it to the previous record, so a rewritten,
+deleted or reordered line is detected by `AuditTrail.verify()` instead of
+being silently accepted. Records are flushed and fsynced on append; the store
+exposes no edit or delete API.
+
+- Path: `CashFlowEngine(audit_path=...)`, else `CASHFLOW_AUDIT_FILE`, else
+  `$HOME/.hermes/cashflow/audit.jsonl` (outside the repository, so demo and
+  test runs never dirty the working tree). Tests always inject `tmp_path`.
+- Reading: `engine.audit` iterates this session's records in order;
+  `engine.audit.read()` returns the verified full history across restarts.
+- Phase 4 hooks are reserved, not implemented: `engine.record_event()` accepts
+  only `agent_delegation` and `verification` kinds and stores their fields
+  without acting on them.
+
+
 Autonomy does not mean removing human accountability.
 
 ## Hermes is a core requirement

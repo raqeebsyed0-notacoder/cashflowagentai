@@ -163,8 +163,14 @@ class AppraisalSession:
     def _restore_saved_decision(self) -> None:
         rec = self.store.get(self.invoice.id)
         if rec and rec.get("status") in (Status.APPROVED, Status.REJECTED):
-            self.invoice.status = rec["status"]
-            self.invoice.approved_by = rec.get("approved_by", "")
+            # L11: route the restore through the engine so it lands in the
+            # durable audit trail (was a bare attribute write, no audit entry).
+            self.engine.restore_decision(
+                self.invoice,
+                rec["status"],
+                approved_by=rec.get("approved_by", ""),
+                source=str(self.store.path),
+            )
 
     def decide(self, decision: str, by: str) -> dict:
         """Run the approval, persist the receipt, and return the rendered record."""

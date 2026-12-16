@@ -26,21 +26,14 @@ class PaymentGuardError(RuntimeError):
 class CashFlowEngine:
     """Holds invoices and drives each through the approved lifecycle."""
 
-    def __init__(self) -> None:
+    def __init__(self, audit_path: "str | os.PathLike[str] | None" = None) -> None:
         self.invoices: dict[str, Invoice] = {}
-        # Replace in-memory list with durable append-only audit log.
-        # Path respects CASHFLOW_AUDIT_FILE env var; falls back to a default
-        # under ~/.hermes that is writable when the directory exists and a
-        # no-op when it does not (demo safety).
-        self.audit = audit_module.AuditLog(
-            path=os.environ.get(
-                "CASHFLOW_AUDIT_FILE",
-                os.path.join(
-                    os.environ.get("HOME", "/home/euphoria"),
-                    ".hermes",
-                    "cashflow_audit.jsonl",
-                ),
-            )
+        # Durable append-only audit trail (L11).  Path precedence:
+        # constructor argument -> CASHFLOW_AUDIT_FILE env var -> home default
+        # ($HOME/.hermes/cashflow/audit.jsonl, outside the repository so the
+        # working tree never gets dirty).  Tests inject tmp_path.
+        self.audit = audit_module.AuditTrail(
+            str(audit_path) if audit_path is not None else audit_module.default_audit_path()
         )
 
     # ---- lifecycle steps -------------------------------------------------
@@ -54,14 +47,14 @@ class CashFlowEngine:
                 f"invoice {invoice.id} must have status INGESTED, got {invoice.status}"
             )
         self.invoices[invoice.id] = invoice
-        self.audit.append(audit_module.AuditEvent(
+        self.audit.append(
+            kind=audit_module.KIND_TRANSITION,
             invoice=invoice.id,
             from_status=invoice.status,
             to_status=Status.INGESTED,
             by=actor,
             detail="sample intake",
-            seq=0,
-        ))
+        )
 
     def risk_score(self, invoice: Invoice, actor: str = "risk_engine",
                    today: date | None = None) -> None:
@@ -162,11 +155,63 @@ class CashFlowEngine:
         if new_status not in TRANSITIONS.get(before, set()):
             raise InvariantError(f"illegal transition {before} -> {new_status}")
         invoice.status = new_status
-        self.audit.append(audit_module.AuditEvent(
+        self.audit.append(
+            kind=audit_module.KIND_TRANSITION,
             invoice=invoice.id,
             from_status=before,
             to_status=new_status,
             by=actor,
             detail=detail,
-            seq=0,  # will be overwritten by AuditLog.append
-        ))
+        )
+
+    # ---- audit hooks -----------------------------------------------------
+
+    def restore_decision(
+        self,
+        invoice: Invoice,
+        status: str,
+        approved_by: str = "",
+        source: str = "approvals-store",
+    ) -> dict:
+        """Re-apply a decision saved by an earlier process, and record it.
+
+        The restore path used to mutate ``invoice.status`` directly, leaving
+        no engine audit entry.  It now writes an explicit ``restore`` record
+        naming the source, so a restored decision is as visible as the live
+        transition that produced it.
+        """
+        before = invoice.status
+        invoice.status = status
+        if approved_by:
+            invoice.approved_by = approved_by
+        return self.audit.append(
+            kind=audit_module.KIND_RESTORE,
+            invoice=invoice.id,
+            from_status=before,
+            to_status=status,
+            by=approved_by or "system",
+            detail=f"restored decision from {source}",
+            source=source,
+        )
+
+    def record_event(self, kind: str, invoice_id: str, detail: str,
+                     actor: str = "engine", **fields: str) -> dict:
+        """Phase-4 recording point for agent delegation and verification.
+
+        Reserved kinds only (``agent_delegation``, ``verification``); nothing
+        in this phase acts on the record.  The extra ``fields`` (agent, task
+        id, verdict, evidence) pass straight through to the store.
+        """
+        if kind not in audit_module.RESERVED_KINDS:
+            raise ValueError(
+                f"record_event only accepts reserved Phase-4 kinds "
+                f"{sorted(audit_module.RESERVED_KINDS)}, got {kind!r}"
+            )
+        return self.audit.append(
+            kind=kind,
+            invoice=invoice_id,
+            by=actor,
+            detail=detail,
+            **fields,
+        )
+
