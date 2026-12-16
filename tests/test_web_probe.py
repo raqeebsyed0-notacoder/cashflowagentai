@@ -315,3 +315,26 @@ def test_double_submit_is_refused_after_the_first_saved_decision(probe) -> None:
     )
     assert second.status == 409, f"second decision was not refused: {second.status}"
     assert session.invoice.status == "APPROVED", "the second decision overwrote the first"
+
+
+# --------------------------------------------------------------------------- #
+# response header hygiene (ZAP baseline findings)
+# --------------------------------------------------------------------------- #
+def test_responses_carry_the_hardening_headers(probe) -> None:
+    client, session, _ = probe
+    anonymous = client.request("GET", f"/approval/{session.invoice.id}")
+    assert anonymous.status == 401
+    for header, expected in (
+        ("x-frame-options", "DENY"),
+        ("x-content-type-options", "nosniff"),
+        ("referrer-policy", "no-referrer"),
+        ("cache-control", "no-store"),
+    ):
+        assert anonymous.headers.get(header) == expected, f"{header} missing on the 401 page"
+
+    login = client.request("GET", "/login")
+    policy = login.headers.get("content-security-policy", "")
+    assert "frame-ancestors 'none'" in policy, "CSP must forbid framing"
+    assert "default-src 'self'" in policy, "CSP must restrict default sources"
+    assert "permissions-policy" in login.headers, "Permissions-Policy header missing"
+    assert "BaseHTTP" not in login.headers.get("server", ""), "Server header leaks the interpreter"

@@ -41,6 +41,14 @@ Only then is the double-submit lock taken. Every echoed value (unknown invoice i
 refused decision, guarded refusal) is HTML-escaped, and the stored approver name is
 escaped on every render.
 
+Every response also carries one header set (`SECURITY_HEADERS` in `app.py`):
+`X-Frame-Options: DENY`, a `Content-Security-Policy` that forbids framing and
+foreign sources, `Referrer-Policy: no-referrer`, a `Permissions-Policy` that
+disables camera, microphone and geolocation, cross-origin isolation headers,
+`Cache-Control: no-store` (an authenticated approval screen is never cached), and
+`X-Content-Type-Options: nosniff`. The `Server` header is `CashFlowEngine`, with no
+interpreter version.
+
 ## Decision semantics (engine guards preserved)
 
 - Approve from `PENDING_APPROVAL` → `APPROVED` (recorded as `approved_by`).

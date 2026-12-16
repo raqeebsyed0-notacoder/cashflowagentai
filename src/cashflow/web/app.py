@@ -66,6 +66,25 @@ _CSRF_TOKENS: dict[str, str] = {}
 
 DIRECTOR_COOKIE = "cashflow_director"
 
+# Response headers applied to every reply from this surface.  They close the
+# header-hygiene findings of the ZAP baseline scan (clickjacking, CSP,
+# permissions policy, cacheability, cross-origin isolation) and they are cheap:
+# nothing in the page loads a cross-origin resource.
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": (
+        "default-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Embedder-Policy": "require-corp",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cache-Control": "no-store",
+}
+
 
 def director_session_value(token: str) -> str:
     """Derive the session cookie value from the Director credential.
@@ -271,6 +290,9 @@ def audit_list_html(audit: list[dict]) -> str:
 # --------------------------------------------------------------------------- #
 class Handler(BaseHTTPRequestHandler):
     session: AppraisalSession = None  # set by Server.launch
+    # Do not advertise the interpreter and its patch level in the Server header.
+    server_version = "CashFlowEngine"
+    sys_version = ""
 
     # -- helpers ------------------------------------------------------------ #
     def _send(self, status: int, body: bytes | str, content_type: str = "text/html; charset=utf-8") -> None:
@@ -279,7 +301,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -299,6 +322,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
         self.end_headers()
 
     # -- routing ------------------------------------------------------------ #
@@ -493,13 +518,7 @@ class Handler(BaseHTTPRequestHandler):
         if not path.is_file() or not str(path).startswith(static_root):
             self._send(404, "not found")
             return
-        body = path.read_bytes().decode("utf-8", errors="replace")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/css; charset=utf-8")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body.encode("utf-8"))
+        self._send(200, path.read_bytes(), "text/css; charset=utf-8")
 
 
     # -- login GET ----------------------------------------------------- #
@@ -543,6 +562,8 @@ class Handler(BaseHTTPRequestHandler):
             ),
         )
         self.send_header("Content-Length", "0")
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
         self.end_headers()
 
     def log_message(self, fmt: str, *args: object) -> None:  # quieter console
