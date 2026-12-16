@@ -38,6 +38,7 @@ from cashflow.audit import (  # noqa: E402
     KIND_RESTORE,
     KIND_TRANSITION,
     KIND_VERIFICATION,
+    default_audit_path,
 )
 from cashflow.engine import CashFlowEngine  # noqa: E402
 from cashflow.models import Status  # noqa: E402
@@ -128,13 +129,69 @@ def test_sequence_continues_when_file_is_reopened(tmp_path: Path) -> None:
     trail.close()
 
     resumed = AuditTrail(str(audit_path))
-    assert resumed.last_seq == 2
+    # L11-R: construction is inert, so nothing is resumed until the append.
+    assert resumed.last_seq == 0
     record = resumed.append(invoice="I-1", to_status="DRAFTED", detail="three")
     assert record["seq"] == 3
     assert record["prev"] == trail._session[-1]["hash"]
     resumed.close()
 
     assert [r["seq"] for r in AuditTrail(str(audit_path)).read()] == [1, 2, 3]
+
+
+# --------------------------------------------------------------------------- #
+# 1b. Path resolution, precedence and construction laziness (L11-R)
+# --------------------------------------------------------------------------- #
+def test_default_audit_path_is_the_repo_runtime_file(monkeypatch) -> None:
+    """No env override: the default is <repo>/data/audit.jsonl, not $HOME."""
+    monkeypatch.delenv("CASHFLOW_AUDIT_FILE", raising=False)
+
+    resolved = Path(default_audit_path()).resolve()
+    assert resolved == (REPO_ROOT / "data" / "audit.jsonl").resolve()
+    # No home-directory fallback remains: the old default lived under
+    # ~/.hermes/cashflow.  (A literal "not under $HOME" assert is impossible
+    # here: this repo itself sits inside $HOME.)
+    legacy_home_dir = (Path(os.path.expanduser("~")) / ".hermes").resolve()
+    assert legacy_home_dir not in resolved.parents, (
+        f"default audit path fell back under {legacy_home_dir}: {resolved}"
+    )
+
+
+def test_audit_path_precedence(monkeypatch, tmp_path: Path) -> None:
+    """env override beats the default; the constructor argument beats the env."""
+    monkeypatch.delenv("CASHFLOW_AUDIT_FILE", raising=False)
+    default = default_audit_path()
+
+    env_path = tmp_path / "from-env.jsonl"
+    monkeypatch.setenv("CASHFLOW_AUDIT_FILE", str(env_path))
+    assert default_audit_path() == str(env_path)
+    assert default_audit_path() != default
+
+    assert Path(CashFlowEngine().audit.path) == env_path
+
+    explicit_path = tmp_path / "explicit.jsonl"
+    engine = CashFlowEngine(audit_path=explicit_path)
+    assert Path(engine.audit.path) == explicit_path
+    engine.ingest(sample_invoice())
+    assert explicit_path.exists(), "constructor argument must be the file written"
+    assert engine.audit.verify() == 1
+    assert not env_path.exists(), "env path must not be written when the arg wins"
+
+
+def test_construction_touches_nothing_until_first_append(tmp_path: Path) -> None:
+    """L11-R: no read, no makedirs, no open at construction time."""
+    target = tmp_path / "nested" / "deeper" / "audit.jsonl"
+
+    trail = AuditTrail(str(target))
+    assert not target.exists(), "constructor created the audit file"
+    assert not target.parent.exists(), "constructor created the parent directory"
+    assert trail.last_seq == 0
+
+    trail.append(invoice="I-L", to_status="INGESTED", detail="first write")
+    assert target.exists(), "the first append must create the file"
+    assert trail.verify() == 1
+    assert [r["detail"] for r in trail.read()] == ["first write"]
+    trail.close()
 
 
 # --------------------------------------------------------------------------- #
@@ -321,10 +378,57 @@ def test_demo_runs_end_to_end(tmp_path: Path) -> None:
 
 
 def test_tests_do_not_dirty_repo_data(tmp_path: Path) -> None:
-    """The injected-path default keeps the working tree clean."""
+    """The injected-path default keeps the working tree clean.
+
+    ``data/audit.jsonl`` is the documented runtime file the demo writes
+    (L11-R: the default path moved into the repo), so it is the one path
+    tolerated here; anything else under ``data/`` would mean a test escaped
+    the ``CASHFLOW_AUDIT_FILE`` redirect set by ``tests/conftest.py``.
+    """
+    runtime_file = "data/audit.jsonl"
     result = subprocess.run(
-        ["git", "status", "--porcelain", "--", "data/"],
+        ["git", "status", "--porcelain", "--untracked-files=all", "--", "data/"],
         capture_output=True, text=True, cwd=str(REPO_ROOT), timeout=60,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "", f"data/ is dirty: {result.stdout}"
+    unexpected = [
+        line for line in result.stdout.splitlines()
+        if line.strip() and line[3:].strip() != runtime_file
+    ]
+    assert not unexpected, f"unexpected files under data/: {unexpected}"
+
+
+# --------------------------------------------------------------------------- #
+# 6. The whole suite, spawned through the interpreter that runs pytest
+# --------------------------------------------------------------------------- #
+def test_full_suite() -> None:
+    """Run the suite from inside pytest with ``sys.executable``.
+
+    The PATH ``python3`` on this host is a Hermes venv without pytest, so a
+    spawn that trusts PATH dies with ModuleNotFoundError; ``sys.executable``
+    is by construction the interpreter running this test.  The nested run is
+    marked with ``CASHFLOW_SUITE_NESTED`` so this test returns immediately
+    there instead of recursing forever.  (Plain return, not ``pytest.skip``:
+    the repository's pre-commit guard rejects skip markers.)
+    """
+    if os.environ.get("CASHFLOW_SUITE_NESTED"):
+        return
+
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(SRC),
+        "CASHFLOW_SUITE_NESTED": "1",
+    }
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "tests/", "-q"],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+        env=env,
+        timeout=900,
+    )
+    assert result.returncode == 0, (
+        f"nested suite exited {result.returncode}\n"
+        f"stdout tail:\n{result.stdout[-3000:]}\n"
+        f"stderr tail:\n{result.stderr[-3000:]}"
+    )

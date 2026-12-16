@@ -21,9 +21,13 @@ Paths
 -----
 * Injectable: ``AuditTrail(path)`` wins, then the ``CASHFLOW_AUDIT_FILE``
   environment variable (the same shape as the approvals-path fix in L7),
-  then the demo default ``$HOME/.hermes/cashflow/audit.jsonl``.  The default
-  lives outside the repository so nothing a test or the demo writes can
-  dirty the working tree.
+  then the repository runtime default ``data/audit.jsonl`` (derived from this
+  module's location, so it never depends on ``$HOME``).
+* Construction is inert: it neither reads nor creates anything on disk.  The
+  first :meth:`AuditTrail.append` resumes ``seq``/``prev`` from the bounded
+  tail of an existing file, creates the parent directory if needed and opens
+  the append handle.  :meth:`read`, :meth:`entries` and :meth:`verify` remain
+  the explicit full-history loaders.
 * ``AuditTrail(None)`` is a deliberate no-op sink: records are kept in
   memory for this session only and nothing is written to disk.
 
@@ -79,16 +83,19 @@ class AuditIntegrityError(RuntimeError):
 
 
 def default_audit_path() -> str:
-    """Resolve the audit path: ``CASHFLOW_AUDIT_FILE`` else a home default.
+    """Resolve the audit path: ``CASHFLOW_AUDIT_FILE`` else ``data/audit.jsonl``.
 
-    The default sits under ``$HOME/.hermes/cashflow/`` so it is writable for
-    the demo yet outside the repository, which keeps ``git status`` clean.
+    The fallback is the repository's own runtime area, derived from this
+    module's location (``src/cashflow/audit.py`` -> three parents up) so it
+    holds even when the process runs with a different ``$HOME`` or none.
     """
     override = os.environ.get("CASHFLOW_AUDIT_FILE")
     if override:
         return override
-    home = os.environ.get("HOME") or os.path.expanduser("~")
-    return os.path.join(home, ".hermes", "cashflow", "audit.jsonl")
+    repo_root = os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    )
+    return os.path.join(repo_root, "data", "audit.jsonl")
 
 
 def _compact(payload: Dict[str, Any]) -> str:
@@ -118,16 +125,22 @@ class AuditTrail:
         self._size = 0
         self._lock = threading.Lock()
         self._fh: Any = None
-        if self.path:
-            self._resume()
-            parent = os.path.dirname(os.path.abspath(self.path))
-            os.makedirs(parent, exist_ok=True)
-            self._fh = open(self.path, "a", encoding="utf-8")
-            self._size = os.path.getsize(self.path)
+        # Inert by design: no read, no makedirs, no open.  The first append
+        # calls _ensure_open(), which resumes and opens the handle.
 
     # ------------------------------------------------------------------ #
     # resume / write
     # ------------------------------------------------------------------ #
+    def _ensure_open(self) -> None:
+        """Resume from the stored tail and open the append handle, once."""
+        if not self.path or self._fh is not None:
+            return
+        self._resume()
+        parent = os.path.dirname(os.path.abspath(self.path))
+        os.makedirs(parent, exist_ok=True)
+        self._fh = open(self.path, "a", encoding="utf-8")
+        self._size = os.path.getsize(self.path)
+
     def _resume(self) -> None:
         """Continue ``seq`` and the hash chain from the last stored record."""
         last = self._last_stored_record()
@@ -207,6 +220,7 @@ class AuditTrail:
         through unchanged; nothing here interprets them.
         """
         with self._lock:
+            self._ensure_open()
             self._refresh_if_grown()
             record: Dict[str, Any] = {
                 "seq": self._seq + 1,

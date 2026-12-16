@@ -29,6 +29,22 @@ from cashflow.sample import sample_invoice
 
 TODAY = dt.date.today()
 
+
+@pytest.fixture(scope="module", autouse=True)
+def _hermetic_audit_file(tmp_path_factory):
+    """Keep every bare ``cf.CashFlowEngine()`` in this module in a temp file."""
+    previous = os.environ.get("CASHFLOW_AUDIT_FILE")
+    os.environ["CASHFLOW_AUDIT_FILE"] = str(
+        tmp_path_factory.mktemp("flow-audit") / "audit.jsonl"
+    )
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("CASHFLOW_AUDIT_FILE", None)
+        else:
+            os.environ["CASHFLOW_AUDIT_FILE"] = previous
+
 # Full flow, quoted as one acceptance run.
 _FULL_STATES = [
     Status.INGESTED,

@@ -71,9 +71,10 @@ deleted or reordered line is detected by `AuditTrail.verify()` instead of
 being silently accepted. Records are flushed and fsynced on append; the store
 exposes no edit or delete API.
 
-- Path: `CashFlowEngine(audit_path=...)`, else `CASHFLOW_AUDIT_FILE`, else
-  `$HOME/.hermes/cashflow/audit.jsonl` (outside the repository, so demo and
-  test runs never dirty the working tree). Tests always inject `tmp_path`.
+- Path: `CashFlowEngine(audit_path=...)`, else the `CASHFLOW_AUDIT_FILE`
+  environment variable, else the repository's runtime file `data/audit.jsonl`
+  (resolved from `src/cashflow/audit.py`, so no `$HOME` fallback remains).
+  Tests always inject `tmp_path`.
 - Reading: `engine.audit` iterates this session's records in order;
   `engine.audit.read()` returns the verified full history across restarts.
 - Phase 4 hooks are reserved, not implemented: `engine.record_event()` accepts

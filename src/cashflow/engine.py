@@ -29,9 +29,8 @@ class CashFlowEngine:
     def __init__(self, audit_path: "str | os.PathLike[str] | None" = None) -> None:
         self.invoices: dict[str, Invoice] = {}
         # Durable append-only audit trail (L11).  Path precedence:
-        # constructor argument -> CASHFLOW_AUDIT_FILE env var -> home default
-        # ($HOME/.hermes/cashflow/audit.jsonl, outside the repository so the
-        # working tree never gets dirty).  Tests inject tmp_path.
+        # constructor argument -> CASHFLOW_AUDIT_FILE env var -> the repo's
+        # runtime default data/audit.jsonl.  Tests inject tmp_path.
         self.audit = audit_module.AuditTrail(
             str(audit_path) if audit_path is not None else audit_module.default_audit_path()
         )
