@@ -10,6 +10,8 @@ WHEN DEFECTS ARE PRESENT: tests pass (they pin the defective behavior)
 WHEN DEFECTS ARE FIXED: tests fail loudly → the pin must be consciously updated
 """
 import pytest
+import re
+import html
 
 
 def test_def_2_restart_after_saved_decision():
@@ -38,7 +40,8 @@ def test_def_2_restart_after_saved_decision():
     # the invoice is already APPROVED (illegal transition APPROVED -> RISK_SCORED).
     with pytest.raises(Exception) as exc_info:
         e2.risk_score(inv2)
-    assert "illegal transition" in str(exc_info.value).lower() or "APPROVED" in str(exc_info.value), \
+    msg = str(exc_info.value).lower()
+    assert "illegal transition" in msg or "approved" in msg, \
         "DEF-2: restart after saved decision should raise InvariantError on APPROVED invoice"
 
 
@@ -47,9 +50,10 @@ def test_def_5_action_url_never_substituted():
 
     DEF-5 characterization: update when DEF-5 is fixed.
 
-    Current defective behavior: render_template substitutes INVOICE_ID before
-    DECISION_BODY is injected, so @INVOICE_ID@ survives into the form action
-    URL. A browser therefore posts to /approval/@INVOICE_ID@.
+    Corrected behavior: render_template uses multi-pass replacement so that
+    @INVOICE_ID@ embedded in DECISION_FORM_HTML is resolved after the initial
+    pass. The form action carries the real invoice id; @INVOICE_ID@ must not
+    appear in the rendered body.
     """
     from cashflow.web.app import render_template, DECISION_FORM_HTML
 
@@ -59,23 +63,31 @@ def test_def_5_action_url_never_substituted():
         "SUPPLIER": "test-supplier",
         "CLIENT": "test-client",
         "CURRENCY": "SAR",
-        "AMOUNT": "50,000.00 SAR",
+        "AMOUNT": "50000.00 SAR",
         "DUE_DATE": "2026-12-01",
         "DAYS_OVERDUE": "5",
         "DISCOUNT_RATE": "10.0%",
-        "DISCOUNT_AMOUNT": "5,000.00 SAR",
-        "NET_AMOUNT": "45,000.00 SAR",
-        "DRAFT": "<ol class='draft-list'><li>test</li></ol>",
+        "DISCOUNT_AMOUNT": "5000.00 SAR",
+        "NET_AMOUNT": "45000.00 SAR",
+        "DRAFT": "<ol><li>test</li></ol>",
         "STATUS": "PENDING_APPROVAL",
         "DECISION": "Pending",
         "DECISION_BY": "—",
         "DECISION_AT": "—",
         "DECISION_BODY": DECISION_FORM_HTML.replace("@BY@", "manager-1"),
-        "AUDIT": "<p class='muted'>No decision recorded yet.</p>",
+        "AUDIT": "<p class=muted>No decision recorded yet.</p>",
         "SAVED": False,
     }
     body = render_template("approval.html", **ctx)
+    body_unescaped = html.unescape(body)
 
-    # Current defective behavior: @INVOICE_ID@ survives in the form action
-    # because render_template processes INVOICE_ID before DECISION_BODY.
-    assert "@INVOICE_ID@" in body, "DEF-5: action URL should have proper substitution, not unsubstituted @INVOICE_ID@ placeholder"
+    # Corrected behavior: @INVOICE_ID@ must NOT survive in the form action
+    # (multi-pass replacement resolves it to the real invoice id).
+    assert "@INVOICE_ID@" not in body_unescaped, \
+        "DEF-5: action URL should have real invoice id, not unsubstituted @INVOICE_ID@ placeholder"
+
+    # The form action should have the real invoice id, not @INVOICE_ID@.
+    match = re.search(r"action=['\"]?/approval/([^'\"]+)", body_unescaped)
+    assert match is not None, "DEF-5: form action should have a valid URL"
+    assert match.group(1) == "TEST-INVOICE-001", \
+        f"DEF-5: action URL should contain TEST-INVOICE-001, got {match.group(1)}"
