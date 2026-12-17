@@ -47,7 +47,7 @@
         "fleet/outbox/financial-analyst.json"
       ],
       "output": "fleet/outbox/financial-analyst.json",
-      "prompt": "TASK: Report the margin and cost position of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/financial-analyst.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/cost_margin.py and src/demo/samples/financials/sample_company.json; write only fleet/outbox/financial-analyst.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py margin and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/financial-analyst.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
+      "prompt": "TASK: Report the margin and cost position of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/financial-analyst.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/cost_margin.py and src/demo/samples/financials/sample_company.json; write only fleet/outbox/financial-analyst.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/dump.py margin and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/financial-analyst.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
       "layer": "analysis"
     },
     {
@@ -60,7 +60,7 @@
         "fleet/outbox/cash-flow-analyst.json"
       ],
       "output": "fleet/outbox/cash-flow-analyst.json",
-      "prompt": "TASK: Report the cash position and 30 day coverage of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/cash-flow-analyst.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/cash_position.py and src/demo/samples/financials/sample_company.json; write only fleet/outbox/cash-flow-analyst.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py cash_position and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/cash-flow-analyst.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
+      "prompt": "TASK: Report the cash position and 30 day coverage of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/cash-flow-analyst.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/cash_position.py and src/demo/samples/financials/sample_company.json; write only fleet/outbox/cash-flow-analyst.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/dump.py cash_position and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/cash-flow-analyst.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
       "layer": "analysis"
     },
     {
@@ -73,7 +73,7 @@
         "fleet/outbox/receivables.json"
       ],
       "output": "fleet/outbox/receivables.json",
-      "prompt": "TASK: Report receivables aging and the overdue share of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/receivables.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/demo/samples/financials/sample_company.json and fleet/nodes/dump.py; write only fleet/outbox/receivables.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py receivables and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/receivables.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
+      "prompt": "TASK: Report receivables aging and the overdue share of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/receivables.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/demo/samples/financials/sample_company.json and fleet/nodes/dump.py; write only fleet/outbox/receivables.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/dump.py receivables and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/receivables.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
       "layer": "analysis"
     },
     {
@@ -86,7 +86,7 @@
         "fleet/outbox/payables.json"
       ],
       "output": "fleet/outbox/payables.json",
-      "prompt": "TASK: Report the payables schedule and payment priorities of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/payables.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/payables.py and src/demo/samples/financials/sample_company.json; write only fleet/outbox/payables.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py payables and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/payables.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
+      "prompt": "TASK: Report the payables schedule and payment priorities of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/payables.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/payables.py and src/demo/samples/financials/sample_company.json; write only fleet/outbox/payables.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/dump.py payables and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/payables.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
       "layer": "analysis"
     },
     {
@@ -101,7 +101,7 @@
         "fleet/outbox/risk-analyst.json"
       ],
       "output": "fleet/outbox/risk-analyst.json",
-      "prompt": "TASK: Report the risk signals and the pressure points they name for the sample business, reading the cash flow analyst's settled figures as context. DELIVERABLE: fleet/outbox/risk-analyst.json holding node, area, figures, interpretation (3 bullets), the highest severity signal and sample true. SCOPE: read only src/cashflow/analysis/risk.py, src/demo/samples/financials/sample_company.json and fleet/outbox/cash-flow-analyst.json; write only fleet/outbox/risk-analyst.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py risk and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/risk-analyst.json'))\" must exit 0 and every severity number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
+      "prompt": "TASK: Report the risk signals and the pressure points they name for the sample business, reading the cash flow analyst's settled figures as context. DELIVERABLE: fleet/outbox/risk-analyst.json holding node, area, figures, interpretation (3 bullets), the highest severity signal and sample true. SCOPE: read only src/cashflow/analysis/risk.py, src/demo/samples/financials/sample_company.json and fleet/outbox/cash-flow-analyst.json; write only fleet/outbox/risk-analyst.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/dump.py risk and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/risk-analyst.json'))\" must exit 0 and every severity number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
       "layer": "analysis"
     },
     {
@@ -117,7 +117,7 @@
         "fleet/outbox/forecasting.json"
       ],
       "output": "fleet/outbox/forecasting.json",
-      "prompt": "TASK: Report the three forecast scenarios for the sample business over the dataset horizon, with the cash flow and payables findings as context. DELIVERABLE: fleet/outbox/forecasting.json holding node, area, figures, the three closing cash values, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/forecast.py, src/demo/samples/financials/sample_company.json, fleet/outbox/cash-flow-analyst.json and fleet/outbox/payables.json; write only fleet/outbox/forecasting.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py forecast and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/forecasting.json'))\" must exit 0 and every closing cash value in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
+      "prompt": "TASK: Report the three forecast scenarios for the sample business over the dataset horizon, with the cash flow and payables findings as context. DELIVERABLE: fleet/outbox/forecasting.json holding node, area, figures, the three closing cash values, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/forecast.py, src/demo/samples/financials/sample_company.json, fleet/outbox/cash-flow-analyst.json and fleet/outbox/payables.json; write only fleet/outbox/forecasting.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/dump.py forecast and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/forecasting.json'))\" must exit 0 and every closing cash value in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present.",
       "layer": "analysis"
     },
     {
@@ -133,7 +133,7 @@
         "fleet/outbox/verify-cash-position.json"
       ],
       "output": "fleet/outbox/verify-cash-position.json",
-      "prompt": "TASK: Recompute the cash position figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-cash-position.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/cash-flow-analyst.json and src/cashflow/verification.py; write only fleet/outbox/verify-cash-position.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/verify_area.py cash_position and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
+      "prompt": "TASK: Recompute the cash position figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-cash-position.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/cash-flow-analyst.json and src/cashflow/verification.py; write only fleet/outbox/verify-cash-position.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/verify_area.py cash_position and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
     },
     {
       "id": "verify-receivables",
@@ -148,7 +148,7 @@
         "fleet/outbox/verify-receivables.json"
       ],
       "output": "fleet/outbox/verify-receivables.json",
-      "prompt": "TASK: Recompute the receivables figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-receivables.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/receivables.json and src/cashflow/verification.py; write only fleet/outbox/verify-receivables.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/verify_area.py receivables and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
+      "prompt": "TASK: Recompute the receivables figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-receivables.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/receivables.json and src/cashflow/verification.py; write only fleet/outbox/verify-receivables.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/verify_area.py receivables and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
     },
     {
       "id": "verify-payables",
@@ -163,7 +163,7 @@
         "fleet/outbox/verify-payables.json"
       ],
       "output": "fleet/outbox/verify-payables.json",
-      "prompt": "TASK: Recompute the payables figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-payables.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/payables.json and src/cashflow/verification.py; write only fleet/outbox/verify-payables.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/verify_area.py payables and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
+      "prompt": "TASK: Recompute the payables figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-payables.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/payables.json and src/cashflow/verification.py; write only fleet/outbox/verify-payables.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/verify_area.py payables and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
     },
     {
       "id": "verify-margin",
@@ -178,7 +178,7 @@
         "fleet/outbox/verify-margin.json"
       ],
       "output": "fleet/outbox/verify-margin.json",
-      "prompt": "TASK: Recompute the margin figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-margin.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/financial-analyst.json and src/cashflow/verification.py; write only fleet/outbox/verify-margin.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/verify_area.py margin and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
+      "prompt": "TASK: Recompute the margin figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-margin.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/financial-analyst.json and src/cashflow/verification.py; write only fleet/outbox/verify-margin.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/verify_area.py margin and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
     },
     {
       "id": "verify-risk",
@@ -193,7 +193,7 @@
         "fleet/outbox/verify-risk.json"
       ],
       "output": "fleet/outbox/verify-risk.json",
-      "prompt": "TASK: Recompute the risk figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-risk.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/risk-analyst.json and src/cashflow/verification.py; write only fleet/outbox/verify-risk.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/verify_area.py risk and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
+      "prompt": "TASK: Recompute the risk figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-risk.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/risk-analyst.json and src/cashflow/verification.py; write only fleet/outbox/verify-risk.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/verify_area.py risk and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
     },
     {
       "id": "verify-forecast",
@@ -208,7 +208,7 @@
         "fleet/outbox/verify-forecast.json"
       ],
       "output": "fleet/outbox/verify-forecast.json",
-      "prompt": "TASK: Recompute the forecast figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-forecast.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/forecasting.json and src/cashflow/verification.py; write only fleet/outbox/verify-forecast.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/verify_area.py forecast and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
+      "prompt": "TASK: Recompute the forecast figures with pure Python and verdict them before any downstream node may read them. You run no arithmetic of your own and ask no model for a figure. DELIVERABLE: fleet/outbox/verify-forecast.json holding node, area, match true or false, the mismatched keys, the command used and the engine named. SCOPE: read only fleet/outbox/forecasting.json and src/cashflow/verification.py; write only fleet/outbox/verify-forecast.json. VERIFY: from this checkout's root run PYTHONPATH=src python3 fleet/nodes/verify_area.py forecast and copy its printed JSON into the deliverable; it must exit 0 with match true. STOP WHEN: that command exits 0 and the file holds its output unchanged."
     },
     {
       "id": "financial-strategy",
@@ -246,7 +246,7 @@
         "fleet/outbox/verification-recompute.json"
       ],
       "output": "fleet/outbox/verification-recompute.json",
-      "prompt": "TASK: Seal the per area verification of every specialist figure into one verdict. You run no arithmetic of your own. DELIVERABLE: fleet/outbox/verification-recompute.json holding node, checked (one entry per specialist node with match true or false and the mismatched keys), mismatches, verdict accepted or failed, and the command used. SCOPE: read only fleet/outbox/*.json and run fleet/nodes/verify_area.py; write only fleet/outbox/verification-recompute.json. VERIFY: run PYTHONPATH=src python3 fleet/nodes/verify_area.py for each of cash_position, receivables, payables, margin, forecast and risk from /home/euphoria/euphoria-v2/work/cashflowagentai and set verdict accepted only when all six exit 0 with match true. STOP WHEN: all six exits are 0 and the aggregate is recorded.",
+      "prompt": "TASK: Seal the per area verification of every specialist figure into one verdict. You run no arithmetic of your own. DELIVERABLE: fleet/outbox/verification-recompute.json holding node, checked (one entry per specialist node with match true or false and the mismatched keys), mismatches, verdict accepted or failed, and the command used. SCOPE: read only fleet/outbox/*.json and run fleet/nodes/verify_area.py; write only fleet/outbox/verification-recompute.json. VERIFY: run PYTHONPATH=src python3 fleet/nodes/verify_area.py for each of cash_position, receivables, payables, margin, forecast and risk from this checkout's root and set verdict accepted only when all six exit 0 with match true. STOP WHEN: all six exits are 0 and the aggregate is recorded.",
       "layer": "verification"
     },
     {
