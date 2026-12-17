@@ -60,9 +60,13 @@
     "total_severity": 8
   },
   "interpretation": [
-    "- overdue_receivables is the headline pressure at a measure of 0.6667 with severity 3: most of the receivables book is past due, so collections are the first lever",
-    "- overdue_payables is also at severity 3 with a measure of 0.1125, meaning overdue payables equal 0.1125 of available cash",
-    "- customer_concentration is at 0.4000 with severity 2 while cash_coverage 3.0980 and gross_margin 40.0000 are both severity 0, giving total_severity 8 and highest_code overdue_receivables"
+    "- overdue_receivables is the headline pressure at severity 3: most of the receivables book is past due, so collections are the first lever before any expansion commitment.",
+    "- overdue_payables is also at severity 3 and customer_concentration at severity 2, so the book is fragile on both sides: overdue payables consume a meaningful share of available cash and one client carries the largest receivable.",
+    "- cash_coverage and gross_margin are both severity 0, giving total_severity 8 and highest_code overdue_receivables; the cash flow node's positive net position does not offset the collection risk."
   ],
+  "highest_severity_signal": {
+    "code": "overdue_receivables",
+    "severity": 3
+  },
   "sample": true
 }
