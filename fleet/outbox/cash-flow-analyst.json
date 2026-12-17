@@ -16,9 +16,9 @@
     "net_position": "535000.00"
   },
   "interpretation": [
-    "- Available cash of SAR 400000.00 covers due outflows of SAR 255000.00 over the 30-day horizon, a coverage_ratio of 3.0980",
-    "- Expected inflows of SAR 390000.00 exceed due outflows, leaving a net_position of SAR 535000.00",
-    "- Against a monthly_operating_outflow of SAR 265000.00, months_covered is 1.5094"
+    "- Coverage of the 30-day window is 3.0980: available cash of SAR 400000.00 plus expected inflows of SAR 390000.00 meets due outflows of SAR 255000.00 with more than threefold room before any expansion spend.",
+    "- Expected inflows of SAR 390000.00 exceed due outflows of SAR 255000.00, so the net_position before expansion is SAR 535000.00.",
+    "- Against a monthly_operating_outflow of SAR 265000.00, cash alone covers months_covered of 1.5094, a runway of about a month and a half."
   ],
   "sample": true
 }
