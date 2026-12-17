@@ -73,9 +73,9 @@
     ]
   },
   "interpretation": [
-    "The schedule holds five sample obligations in priority order: AP-001 National Rent (rent, 45000.00, due 2026-10-01, score 5, CRITICAL); AP-004 Utilities Co (utilities, 15000.00, due 2026-10-18, score 3, HIGH); AP-002 Staff Payroll (payroll, 120000.00, due 2026-10-28, score 3, HIGH); AP-003 Prime Materials (supplier, 75000.00, due 2026-11-05, score 1, MEDIUM); AP-005 Logistics Partner (supplier, 30000.00, due 2026-12-20, score 0, LOW).",
-    "Timing: AP-001 is already past due (due 2026-10-01, days_until_due -14); AP-004 falls due in 3 days (due 2026-10-18); AP-002 falls due in 13 days (due 2026-10-28); AP-003 falls due in 21 days (due 2026-11-05); AP-005 falls due in 66 days (due 2026-12-20); every obligation but the last falls due within the first month, and only AP-005 Logistics Partner (supplier, 30000.00, due 2026-12-20, score 0, LOW) has the longest runway.",
-    "Cash impact: cumulative exposure runs 45000.00 at AP-001, 60000.00 at AP-004, 180000.00 at AP-002, 255000.00 at AP-003, 285000.00 at AP-005; Staff Payroll is the largest single obligation at 120000.00, so the binding constraint is the first month's outflow while the later supplier lines (75000.00 and 30000.00) carry the lowest priority and the longest runway."
+    "Schedule in payment priority: AP-001 National Rent (rent, 45000.00 SAR, due 2026-10-01, score 5, CRITICAL); AP-004 Utilities Co (utilities, 15000.00 SAR, due 2026-10-18, score 3, HIGH); AP-002 Staff Payroll (payroll, 120000.00 SAR, due 2026-10-28, score 3, HIGH); AP-003 Prime Materials (supplier, 75000.00 SAR, due 2026-11-05, score 1, MEDIUM); AP-005 Logistics Partner (supplier, 30000.00 SAR, due 2026-12-20, score 0, LOW); the ordering is level first, then due date, then id.",
+    "Timing: AP-001 days_until_due -14; AP-004 days_until_due 3; AP-002 days_until_due 13; AP-003 days_until_due 21; AP-005 days_until_due 66; every obligation but the last falls due within a month, and only AP-005 Logistics Partner (supplier, 30000.00, due 2026-12-20, score 0, LOW) carries the longest runway.",
+    "Cash impact: cumulative exposure runs AP-001 45000.00; AP-004 60000.00; AP-002 180000.00; AP-003 255000.00; AP-005 285000.00; the largest single obligation is Staff Payroll at 120000.00, so the near-term outflow is driven by the payroll and rent lines while the two later supplier lines (75000.00 and 30000.00) carry the lowest priority and the longest runway."
   ],
   "sample": true
 }
