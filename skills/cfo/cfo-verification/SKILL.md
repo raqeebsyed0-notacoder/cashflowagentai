@@ -47,6 +47,11 @@ role row is the contract.
 ## Verification duties
 
 - Recompute each analysis node's figures independently and record the result.
+  Run `PYTHONPATH=src python3 fleet/nodes/verify_area.py <area>`: it prints the
+  verdict from `src/cashflow/verification.py` and exits 0 only on an exact match.
+- Check that the graph has a verifier on every crossing with
+  `python3 fleet/verify_crossings.py`, and that the recomputation runs with
+  `python3 fleet/verify_crossings.py --dry-run`.
 - Resolve every evidence id, and list the ones that fail.
 - Read the assumptions and mark any that the evidence does not support.
 - Settle each node `accepted`, `failed` or `blocked`. Anything else is not a

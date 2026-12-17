@@ -1,6 +1,6 @@
 # CashFlowEngine AI — An Autonomous AI CFO Fleet
 
-> **Global AI Championship / Create AI Agents Competition prototype**  
+> **Global AI Championship / Create AI Agents Competition prototype**
 > **Focus:** CFO intelligence · **Deployment:** Standalone · **Required agent framework:** Hermes
 
 CashFlowEngine AI is a standalone prototype for an autonomous AI Chief Financial Officer. It is being developed for the Global AI Championship to demonstrate how a human director can guide a coordinated fleet of AI agents to understand a business's finances, investigate problems, evaluate decisions and carry out approved workflows.
@@ -154,8 +154,10 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── fleet/README.md
 ├── fleet/collect_delegation.py
 ├── fleet/dag_lib.py
+├── fleet/expansion-dag-l14.json
 ├── fleet/expansion-dag.json
 ├── fleet/nodes/dump.py
+├── fleet/nodes/verify_area.py
 ├── fleet/outbox/cash-flow-analyst.json
 ├── fleet/outbox/financial-analyst.json
 ├── fleet/outbox/financial-strategy.json
@@ -170,6 +172,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── fleet/tests/test_validate_dag.py
 ├── fleet/tests/test_verify_run.py
 ├── fleet/validate_dag.py
+├── fleet/verify_crossings.py
 ├── fleet/verify_run.py
 ├── requirements-dev.txt
 ├── requirements.txt
@@ -202,6 +205,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── src/cashflow/gulf.py
 ├── src/cashflow/models.py
 ├── src/cashflow/sample.py
+├── src/cashflow/verification.py
 ├── src/cashflow/web/README.md
 ├── src/cashflow/web/app.py
 ├── src/cashflow/web/static/style.css
@@ -227,6 +231,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── tests/test_readme_paths.py
 ├── tests/test_samples.py
 ├── tests/test_settlement.py
+├── tests/test_verification_gate.py
 ├── tests/test_web_app_coverage.py
 ├── tests/test_web_approval.py
 ├── tests/test_web_probe.py
@@ -250,7 +255,34 @@ The input is `src/demo/samples/financials/sample_company.json`. Every record in 
 
 The sample business is invented and labelled as such: cash 400,000.00, receivables 450,000.00, payables 285,000.00, monthly revenue 300,000.00, cost of sales 180,000.00 and operating expenses 85,000.00, as of 2026-10-15. `tests/test_analysis.py` asserts a hand-computed value for each area, including every scenario's closing cash.
 
-## Running the existing prototype
+## Verification at every layer crossing (L15)
+
+`src/cashflow/verification.py` makes the verification role structural rather than advisory. The CFO lead's sequence is **lead, specialists, verification, reporting**, and each crossing between those layers has a guard that either passes or stops the lane before the next layer spends anything.
+
+| Crossing | Guard |
+|---|---|
+| lead to specialists | the plan names every analysis area once and no area twice |
+| specialists to verification | each claim is read inside the fleet folder and every figure is recomputed |
+| verification to strategy | the aggregate recomputation verdict is accepted before strategy may run |
+| strategy to gate | every decimal the recommendation quotes is explained by a recomputed value |
+| gate to reporting | reporting and any workflow plan run only on a verified recommendation |
+
+Three loop exits are hard stops, not advice: **the engine computes** (every figure comes from `recompute()`, no model is in the arithmetic), **the fleet reads nothing outside its folder** (a claim path or symlink that escapes is refused unread), and **a submitted workback is never edited** (create once, then checked against its sha256 digest). A fourth keeps narration honest: a decimal in a narrative that no recomputed value explains is reported and the lane stops.
+
+In the graph, every analysis node has its own `role: verify` node between it and the nodes that read it, and the gate sits between the recommendation and reporting. `fleet/verify_crossings.py` checks that wiring and then runs the verification layer for real over the claims on disk:
+
+```bash
+python3 fleet/validate_dag.py
+python3 fleet/verify_crossings.py --dry-run
+PYTHONPATH=src python3 fleet/nodes/verify_area.py payables
+PYTHONPATH=src python3 -m pytest tests/test_verification_gate.py -q
+```
+
+Measured on the sample claims: six areas recomputed with zero mismatches, all five crossings `PASS`, the gate `verified` true for recommendation `revenue-expansion`, and one reporting dispatch. Fault injection corrupts one figure in each of the six areas in turn; the comparison fails and the lane stops at the specialists to verification crossing with no downstream dispatch. Removing or emptying a verify node makes `fleet/verify_crossings.py` exit 1, so an analysis figure cannot reach the Director with nothing between the two.
+
+The archived run at `.omh/runtime/runs/expansion-20261217T0544Z` was executed against `fleet/expansion-dag-l14.json`, the eleven node graph of that lane. The current graph adds the six per area verify nodes, and a run is always judged against the graph it ran under.
+
+
 
 The current invoice workflow is Python-based and its engine uses the Python standard library. From the repository root, install the test dependency if needed and run:
 

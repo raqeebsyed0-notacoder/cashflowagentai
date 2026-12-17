@@ -13,37 +13,80 @@ this run is a real business figure.
 `expansion-dag.json` is the source of truth. Its shape:
 
 - one lead (the CFO Lead) runs in the calling session and dispatches the nodes,
-- eleven nodes are siblings under that lead, never children of children,
+- seventeen nodes are siblings under that lead, never children of children,
 - `max_spawn_depth` is 1 and `max_concurrent_children` is 10,
 - a node that exhausts its 2 repair cycles is escalated to the Director and is
   never retried again.
 
 Every node carries `id`, `label`, `category`, `prompt`, `depends_on`,
-`write_scope` and `role`. Dependency order is not spawning depth: a node may
-wait on four upstream nodes and still be a direct child of the lead.
+`write_scope`, `role` and `layer`. Dependency order is not spawning depth: a node
+may wait on four upstream nodes and still be a direct child of the lead.
 
-| node | role | depends on | what it produces |
-| --- | --- | --- | --- |
-| financial-analyst | build | none | margin and cost position |
-| cash-flow-analyst | build | none | cash position and 30 day coverage |
-| receivables | build | none | aging buckets and overdue share |
-| payables | build | none | payables schedule with priority score |
-| risk-analyst | build | cash-flow-analyst | five risk signals and pressure points |
-| forecasting | build | cash-flow-analyst, payables | conservative, expected and optimistic close |
-| financial-strategy | build | financial-analyst, cash-flow-analyst, risk-analyst, forecasting | three expansion options and one recommendation |
-| verification-recompute | verify | every analysis node | independent recomputation and a mismatch list |
-| verification-gate | verify | financial-strategy, verification-recompute | verified or blocked, with the reason |
-| operations-plan | build | verification-gate | three permitted workflows, nothing executed |
-| run-verification | verify | every producer | the four goal checks run by command, with a verdict |
+| node | role | layer | depends on | what it produces |
+| --- | --- | --- | --- | --- |
+| financial-analyst | build | analysis | none | margin and cost position |
+| cash-flow-analyst | build | analysis | none | cash position and 30 day coverage |
+| receivables | build | analysis | none | aging buckets and overdue share |
+| payables | build | analysis | none | payables schedule with priority score |
+| verify-cash-position | verify | verification | cash-flow-analyst | the cash position claim recomputed and verdict |
+| verify-receivables | verify | verification | receivables | the receivables claim recomputed and verdict |
+| verify-payables | verify | verification | payables | the payables claim recomputed and verdict |
+| verify-margin | verify | verification | financial-analyst | the margin claim recomputed and verdict |
+| verify-risk | verify | verification | risk-analyst | the risk claim recomputed and verdict |
+| verify-forecast | verify | verification | forecasting | the forecast claim recomputed and verdict |
+| risk-analyst | build | analysis | verify-cash-position | five risk signals and pressure points |
+| forecasting | build | analysis | verify-cash-position, verify-payables | conservative, expected and optimistic close |
+| financial-strategy | build | synthesis | financial-analyst, cash-flow-analyst, risk-analyst, forecasting, verification-recompute | three expansion options and one recommendation |
+| verification-recompute | verify | verification | every per area verify node | the six verdicts sealed into one mismatch list |
+| verification-gate | verify | verification | financial-strategy, verification-recompute | verified or blocked, with the reason |
+| operations-plan | build | reporting | verification-gate | three permitted workflows, nothing executed |
+| run-verification | verify | verification | every producer | the four goal checks run by command, with a verdict |
 
 Each node writes one file under `fleet/outbox/` and one handoff under the dag
 run folder. The gate is the only node allowed to mark a recommendation as
 verified, and it may do so only when the recomputation verdict is accepted and a
 recommendation exists.
 
+## Verification at every crossing
+
+`src/cashflow/verification.py` holds the lead's sequence, lead, specialists,
+verification, reporting, and the guard at each crossing between them. Five
+guards run in order and any failure stops the lane before the next layer spends:
+
+1. the plan names every analysis area once and no area twice,
+2. each claim is read inside the fleet folder and every figure is recomputed,
+3. the aggregate verdict is accepted before strategy may run,
+4. every decimal the recommendation quotes is explained by a recomputed value,
+5. reporting and any workflow plan run only on a verified recommendation.
+
+The loop exits are hard stops: the engine computes and no model does arithmetic,
+a claim outside the fleet folder is refused unread, a submitted workback is
+created once and checked against its digest, and a decimal no recomputation
+explains stops the lane.
+
+A verify node has to sit between an analysis node and every node that reads it.
+A whole run verifier lists every analysis node it inspects, so being a verifier
+is not enough: `fleet/verify_crossings.py` rejects a graph where a reader is not
+downstream of the verifier that covers the figure it reads, and exits 1 when an
+analysis node has no verifier on its path at all.
+
+```
+python3 fleet/verify_crossings.py             # wiring only
+python3 fleet/verify_crossings.py --dry-run   # wiring and the real recomputation
+PYTHONPATH=src python3 fleet/nodes/verify_area.py payables
+```
+
+The dry run reads the six claims under `fleet/outbox/`, recomputes each area with
+pure Python, walks the five crossings, writes eight verdict files under
+`.omh/runtime/dry-run/L15-<stamp>/`, and prints `PASS` or `FAIL` per crossing
+with a final `RESULT PASS` or `RESULT FAIL`.
+
+
 ## Deterministic recomputation
 
-`fleet/nodes/dump.py` is the only place a figure can come from:
+`fleet/nodes/dump.py` and `src/cashflow/verification.py` are the only places a
+figure can come from, and `dump.py` delegates to `verification.recompute()`, so
+there is one arithmetic path rather than two:
 
 ```
 PYTHONPATH=src python3 fleet/nodes/dump.py cash_position
@@ -68,7 +111,7 @@ in the arithmetic, which is what makes the comparison repeatable.
    python3 fleet/validate_dag.py
    ```
 
-   It prints `OK 11 nodes` and exits 0, or prints one `PROBLEM:` line per
+   It prints `OK 17 nodes` and exits 0, or prints one `PROBLEM:` line per
    violation and exits 1. It refuses a cycle, a self edge, an unknown
    dependency, a missing node field, an unknown role or category, a prompt that
    misses any of the five markers, a prompt that names `delegate_task`, shared
@@ -131,6 +174,9 @@ written by the process being judged, so it never decides the verdict alone.
 
 - The run `expansion` settled 11 of 11 nodes accepted with no node blocked and
   no node escalated. Run directory: `.omh/runtime/runs/expansion-20261217T0544Z`.
+  That run was executed against `fleet/expansion-dag-l14.json`, the eleven node
+  graph of that lane; the current graph adds the six per area verify nodes, and
+  a run is judged against the graph it ran under.
 - Every one of the ten specialist figures was recomputed by the verification
   node and again by the lead with the same command: zero mismatches.
 - Real spawn depth 1: fifteen distinct children were dispatched from this
@@ -170,9 +216,9 @@ written by the process being judged, so it never decides the verdict alone.
   for exactly one reason: verification_misses:operations-plan. The run was then
   extended with one `role: verify` node, `run-verification`, that depends on
   every producer and checks the four goal outcomes by command. It settled
-  accepted and omh_dag now reports the run verdict `verified`. Extending
-  verification to a per analysis node seam is L15's work; this node is the
-  end of run check, not a replacement for that.
+  accepted and that run reports the verdict `verified`. `run-verification` is
+  the end of run check; the per analysis node seam is L15's, delivered as the
+  six `verify-*` nodes plus `fleet/verify_crossings.py`.
 - Two child outputs use wording nits that were recorded rather than hidden: one
   forecast bullet printed a dollar sign against a SAR dataset, and one risk
   bullet was delivered with an em dash, which the lead replaced with a plain

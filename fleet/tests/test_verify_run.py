@@ -1,5 +1,10 @@
 """End-to-end tests for the fleet collector and the run verifier.
 
+The recorded run was executed against fleet/expansion-dag-l14.json, the graph
+that run ran under. A run is always judged against its own graph: the current
+graph adds the per area verify nodes from L15, and a later run is collected
+against that one.
+
 The session fixture runs the real collector against the live Hermes session
 store and OMH delegation ledger into a temporary repository, then the
 verifier must accept that run.  Four tampered copies must each be rejected:
@@ -19,7 +24,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 COLLECTOR = REPO / "fleet" / "collect_delegation.py"
 VERIFIER = REPO / "fleet" / "verify_run.py"
-GRAPH = REPO / "fleet" / "expansion-dag.json"
+GRAPH = REPO / "fleet" / "expansion-dag-l14.json"
 
 STATE_DB = Path(
     os.environ.get(
