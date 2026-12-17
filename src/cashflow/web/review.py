@@ -213,9 +213,11 @@ def scenario_checks(artefact: dict, artefact_path: Path) -> tuple[str, list[tupl
         parts = line.split(None, 2)
         if len(parts) < 3 or parts[0] != "check":
             continue
-        name, verdict, detail = parts[1], parts[2].split(None, 1)
-        ok = bool(verdict) and verdict[0] == "PASS"
-        rows.append((name, ok, detail[1] if len(detail) > 1 else ""))
+        rest = parts[2].split(None, 1)
+        name, verdict = parts[1], rest[0]
+        detail = rest[1].strip() if len(rest) > 1 else ""
+        ok = verdict.startswith("PASS")
+        rows.append((name, ok, detail))
     return "recorded", rows
 
 

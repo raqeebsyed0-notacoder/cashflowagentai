@@ -208,6 +208,29 @@ def test_screen_lists_every_check_that_ran(review, page):
     assert review.validation_source in ("live", "recorded")
 
 
+def test_recorded_validation_file_is_parsed_when_the_live_check_cannot_run(monkeypatch, tmp_path, artefact_file):
+    """The recorded fallback reads validation.txt instead of crashing.
+
+    A machine where the schema checker cannot be imported still has to render
+    the screen from the validation file the run wrote, labelled as recorded.
+    """
+    import cashflow.web.review as review_module
+
+    monkeypatch.setattr(review_module, "SCHEMA_CHECKER", tmp_path / "missing" / "verify_scenario.py")
+    session = ReviewSession(
+        artefact_path=artefact_file,
+        store_path=tmp_path / "decisions.json",
+        audit_path=tmp_path / "audit.jsonl",
+        outbox=tmp_path / "outbox",
+    )
+    assert session.validation_source == "recorded"
+    assert len(session.validation_rows) == 9
+    names = [name for name, _ok, _detail in session.validation_rows]
+    assert names[0] == "schema" and "dashes" in names
+    assert all(isinstance(ok, bool) for _name, ok, _detail in session.validation_rows)
+    assert all(detail for _name, _ok, detail in session.validation_rows)
+
+
 def test_screen_shows_the_cost_of_the_plan_and_of_the_run(page):
     """Both costs: what the plan spends, and what the run used."""
     for value in ("180000.00", "40000.00", "90000.00", "250000.00"):

@@ -146,6 +146,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── .omh/plans/2026-12-13T221849933248Z-cashflowengine-ai-readme-target-state-2ebc77.md
 ├── .omh/plans/cashflowengine-ai-readme-target-state.md
 ├── CashFlowEngine_AI.pdf
+├── DEMO.md
 ├── Global_AI_Championship_Roadmap.png
 ├── README.md
 ├── artifacts/README.md
@@ -154,6 +155,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── fleet/README.md
 ├── fleet/collect_delegation.py
 ├── fleet/dag_lib.py
+├── fleet/demo_gate.py
 ├── fleet/expansion-dag-l14.json
 ├── fleet/expansion-dag.json
 ├── fleet/inspect_run.py
@@ -195,6 +197,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── requirements-dev.txt
 ├── requirements.txt
 ├── scripts/check_hermes_surface.py
+├── scripts/demo.sh
 ├── skills/cfo/cfo-cash-flow-analyst/SKILL.md
 ├── skills/cfo/cfo-financial-analyst/SKILL.md
 ├── skills/cfo/cfo-financial-strategy/SKILL.md
@@ -253,6 +256,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── tests/test_analysis.py
 ├── tests/test_audit.py
 ├── tests/test_demo_cli.py
+├── tests/test_demo_gate.py
 ├── tests/test_director_review.py
 ├── tests/test_expansion_scenario.py
 ├── tests/test_flow.py
@@ -389,6 +393,74 @@ Sign in at the login route with the Director credential, then open the review ro
 A workflow that would quote a figure the recomputation did not produce is refused before the approval record and before any output record. The decision is persisted, so a restart shows the outcome and a second submission is refused with `409`.
 
 The page is built on the Euphoria brand identity: the approved logo lockup, Questrial body text and Playfair Display headings, the black hero and cream paper palette with the `#3290ED` accent, all linked from local files rather than a CDN. It is readable at phone, tablet and desktop width; `tests/test_director_review.py` renders it from a run built out of the tracked node outputs, asserts that all 73 figures, all nine verification verdicts and all nine scenario checks reach the page, and asserts against the audit trail that rejection executes nothing and approval executes the prepared workflows.
+
+## The repeatable demonstration (L19)
+
+`scripts/demo.sh` is the run a judge can repeat. One command starts a real Hermes session as the CFO lead, the lead defines the seventeen node graph in `fleet/expansion-dag.json` with `omh_dag`, dispatches every specialist with `delegate_task`, settles each node from the output file that node wrote, and the deterministic scenario code then answers the expansion question from the recorded run and stops at the Director's decision. No model writes a financial figure: every number on the review screen comes from code.
+
+### What the machine has to supply
+
+- a clean clone, or the same checkout with a clean `git status`: a run writes only under `.omh/runtime/`, `fleet/scenarios/expansion/out/` and the run's own audit trail, never into tracked files
+- Python 3.11 or newer with `requirements.txt` and `requirements-dev.txt` installed: `python3 -c "import jsonschema, yaml"` answers
+- Hermes Agent and the OMH plugin: `hermes --version` answers and `omh status --json` answers
+- a model provider with credit for one lead session and seventeen child sessions: every node is a live model call and there is no offline answer path
+- `delegation.oneshot_max_children: 0`, or at least 17, in the profile config the demo runs under: a headless lead is a one-shot session and Hermes caps how many children one session may spawn
+
+`./scripts/demo.sh --check` tests that list except model credit, validates the graph and the README tree, and dispatches nothing.
+
+### The command
+
+```bash
+./scripts/demo.sh --check                     # preflight only, no model call
+./scripts/demo.sh --run-id demo-a             # the run itself, seventeen live children
+./scripts/demo.sh --run-id demo-a --serve     # the run, then serve the review screen
+./scripts/demo.sh --compare demo-a demo-b     # two recorded runs, figure by figure
+```
+
+The run id defaults to `demo-<UTC stamp>`; `--port N` moves the review screen off its default 8123; `--model` and `--provider` pin the lead session; `DEMO_TIMEOUT` in seconds caps the lead. A run lasts as long as its seventeen children take.
+
+### What a run writes
+
+| Path | What it holds |
+|---|---|
+| `.omh/runtime/demo/<run-id>/` | the run record: `lead.log`, `collect.txt`, `verify-run.txt`, `transcript.txt`, `verify-scenario.txt`, `nodes.txt`, the run's own `audit.jsonl`, `run.json` with the artefact sha256, the review link and the leader session, and `server.log` and `server.pid` when served |
+| `.omh/runtime/runs/<run-id>/` | the collected run: `run.json`, `delegation.json`, `events.jsonl`, `routing.json`, `cost.json`, `evidence/` with each node output and its sha256, plus the scenario `artefact.json`, `transcript.txt` and `scenario-validation.txt` |
+| `fleet/scenarios/expansion/out/<run-id>/` | the decision the screen reads: `artefact.json`, `transcript.txt`, `validation.txt` |
+
+Each run sets `CASHFLOW_AUDIT_FILE` to its own trail. The decision point check asserts that no workflow ran before the Director decided, and a shared trail would carry the decisions of earlier runs and fail a run that executed nothing.
+
+### Opening the review link
+
+The command prints the link at the end, and `run.json` records it. With `--serve` the screen is already running at `http://127.0.0.1:8123/review/expansion-director`.
+
+Without `--serve`, start the same surface yourself with `python3 src/cashflow/web/app.py --port 8123`, sign in at `/login` with the Director credential, then open the route. The screen reads the newest artefact under `fleet/scenarios/expansion/out/`, so after a run it shows that run's decision. Measured on this machine: `/login` answers 200 and the review route answers 401 until the Director session exists.
+
+### Reading a clean run
+
+A clean run prints its node counts in this shape, with the numbers its own status call returned:
+
+- `DEMO_LEAD_RUN run=expansion-demo-a settled=17 accepted=17 failed=0 blocked=0 escalated=0`
+- `nodes     settled=17 accepted=17 failed=0 blocked=0 escalated=0`
+
+It then prints a closing block: the run id, the run directory under `.omh/runtime/runs/`, the transcript at `fleet/scenarios/expansion/out/<run-id>/transcript.txt`, the artefact path with its 73 figures and sha256, the review link, and the record directory under `.omh/runtime/demo/`.
+
+On disk, `verify-run.txt` maps 17 of 17 graph nodes to real child sessions at spawn depth 1, `verify-scenario.txt` ends in nine checks `PASS` and `RESULT PASS`, and the artefact is the same 73 figures the independent recomputation produced. A node that fails once is repaired once; a node that fails twice, a missing delegation ledger, a child that commits, or a scenario check that fails all end the run with a non-zero exit instead of printing a decision the run did not support.
+
+### The L19 evidence
+
+The lane's evidence is the same graph run twice and compared, then reproduced by the judge in a clean container:
+
+```bash
+./scripts/demo.sh --run-id demo-a
+./scripts/demo.sh --run-id demo-b
+./scripts/demo.sh --compare demo-a demo-b     # must print RESULT PASS
+python3 tests/check_readme_paths.py           # must exit 0
+```
+
+`--compare` asserts identical figures, identical forecast numbers, identical verification verdicts and identical structure paths, and it does not compare the prose, because a model writes it. The comparison is the check that the arithmetic is stable, not that two model sessions wrote the same words. What the run cost is measured, not estimated: `cost.json` holds the tokens and the cost per node, for the lead and in total.
+
+`DEMO.md` carries the longer version of this list, including the recorded Hermes surface the demo was built against.
+
 
 ## Running the tests and the demo
 
