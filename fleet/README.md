@@ -13,7 +13,7 @@ this run is a real business figure.
 `expansion-dag.json` is the source of truth. Its shape:
 
 - one lead (the CFO Lead) runs in the calling session and dispatches the nodes,
-- ten specialist nodes are siblings under that lead, never children of children,
+- eleven nodes are siblings under that lead, never children of children,
 - `max_spawn_depth` is 1 and `max_concurrent_children` is 10,
 - a node that exhausts its 2 repair cycles is escalated to the Director and is
   never retried again.
@@ -34,6 +34,7 @@ wait on four upstream nodes and still be a direct child of the lead.
 | verification-recompute | verify | every analysis node | independent recomputation and a mismatch list |
 | verification-gate | verify | financial-strategy, verification-recompute | verified or blocked, with the reason |
 | operations-plan | build | verification-gate | three permitted workflows, nothing executed |
+| run-verification | verify | every producer | the four goal checks run by command, with a verdict |
 
 Each node writes one file under `fleet/outbox/` and one handoff under the dag
 run folder. The gate is the only node allowed to mark a recommendation as
@@ -67,7 +68,7 @@ in the arithmetic, which is what makes the comparison repeatable.
    python3 fleet/validate_dag.py
    ```
 
-   It prints `OK 10 nodes` and exits 0, or prints one `PROBLEM:` line per
+   It prints `OK 11 nodes` and exits 0, or prints one `PROBLEM:` line per
    violation and exits 1. It refuses a cycle, a self edge, an unknown
    dependency, a missing node field, an unknown role or category, a prompt that
    misses any of the five markers, a prompt that names `delegate_task`, shared
@@ -128,7 +129,7 @@ written by the process being judged, so it never decides the verdict alone.
 
 ## What was measured on this machine
 
-- The run `expansion` settled 10 of 10 nodes accepted with no node blocked and
+- The run `expansion` settled 11 of 11 nodes accepted with no node blocked and
   no node escalated. Run directory: `.omh/runtime/runs/expansion-20261217T0544Z`.
 - Every one of the ten specialist figures was recomputed by the verification
   node and again by the lead with the same command: zero mismatches.
@@ -164,11 +165,14 @@ written by the process being judged, so it never decides the verdict alone.
 - The verifier proves dispatch shape, not judgement quality: it cannot tell
   whether an interpretation is wise, only that the figures under it were
   recomputed and that every specialist was really dispatched once.
-- `operations-plan` is a build node and the gate runs before it, so omh_dag
-  reports the goal as `unverified` because no verify node covers that node. The
-  operations node's own check (`executed is false`) still runs and is recorded in
-  its outbox file. Extending verification coverage to operations is the next
-  lane's job.
+- `operations-plan` is a build node with no verifier between it and the Director,
+  so the first settle of the run left omh_dag reporting the goal `unverified`
+  for exactly one reason: verification_misses:operations-plan. The run was then
+  extended with one `role: verify` node, `run-verification`, that depends on
+  every producer and checks the four goal outcomes by command. It settled
+  accepted and omh_dag now reports the run verdict `verified`. Extending
+  verification to a per analysis node seam is L15's work; this node is the
+  end of run check, not a replacement for that.
 - Two child outputs use wording nits that were recorded rather than hidden: one
   forecast bullet printed a dollar sign against a SAR dataset, and one risk
   bullet was delivered with an em dash, which the lead replaced with a plain

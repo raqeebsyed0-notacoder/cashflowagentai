@@ -136,6 +136,16 @@
       "write_scope": ["fleet/outbox/operations-plan.json"],
       "output": "fleet/outbox/operations-plan.json",
       "prompt": "TASK: Prepare the permitted workflows that would follow a Director approval of the expansion recommendation, without executing any of them. DELIVERABLE: fleet/outbox/operations-plan.json holding node, workflows (three, each with an id, the approval it requires and the audit fields it would write), executed false, and the sentence naming that nothing ran. SCOPE: read only fleet/outbox/financial-strategy.json and fleet/outbox/verification-gate.json; write only fleet/outbox/operations-plan.json. VERIFY: python3 -c \"import json;d=json.load(open('fleet/outbox/operations-plan.json'));assert d['executed'] is False and len(d['workflows'])==3\" must exit 0. STOP WHEN: the file loads, three workflows are described, executed is false, and no command or workflow was run."
+    },
+    {
+      "id": "run-verification",
+      "label": "Verification: whole run check",
+      "category": "review-deep",
+      "role": "verify",
+      "depends_on": ["financial-analyst", "cash-flow-analyst", "receivables", "payables", "risk-analyst", "forecasting", "financial-strategy", "verification-recompute", "verification-gate", "operations-plan"],
+      "write_scope": ["fleet/outbox/verification-run.json"],
+      "output": "fleet/outbox/verification-run.json",
+      "prompt": "TASK: Check the finished expansion run end to end and record every result. DELIVERABLE: fleet/outbox/verification-run.json holding node, checks (one object per check with id, the command run, what it showed, pass true or false) for four checks: C1 every specialist figures object deep-equals the dump output for its area; C2 the recompute verdict is accepted with six checked and no mismatches; C3 the gate verified true only because the verdict was accepted and a recommendation exists; C4 operations prepared three workflows with executed false. Also verdict, accepted only when all four pass, and the commands used. SCOPE: read fleet/outbox/*.json, run the dump command once per area, write only fleet/outbox/verification-run.json. VERIFY: python3 -c \"import json;d=json.load(open('fleet/outbox/verification-run.json'));assert len(d['checks'])==4 and d['verdict'] in ('accepted','failed')\" must exit 0. STOP WHEN: that command exits 0 and each check records the command it ran and what that showed."
     }
   ]
 }

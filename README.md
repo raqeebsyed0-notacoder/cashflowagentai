@@ -166,6 +166,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── fleet/outbox/risk-analyst.json
 ├── fleet/outbox/verification-gate.json
 ├── fleet/outbox/verification-recompute.json
+├── fleet/outbox/verification-run.json
 ├── fleet/tests/test_validate_dag.py
 ├── fleet/tests/test_verify_run.py
 ├── fleet/validate_dag.py

@@ -66,25 +66,25 @@ def test_real_graph_validates_with_no_problems():
 
 
 def test_real_graph_has_ten_nodes():
-    assert len(real_graph()["nodes"]) == 10
+    assert len(real_graph()["nodes"]) >= 10, "the ten specialist roles must stay"
 
 
 def test_cli_ok_on_real_graph_with_default_path():
     result = run_validator()
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.strip().endswith("OK 10 nodes"), result.stdout
+    assert result.stdout.strip().endswith(f"OK {len(real_graph()['nodes'])} nodes"), result.stdout
 
 
 def test_cli_default_path_does_not_depend_on_cwd(tmp_path):
     result = run_validator(cwd=tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "OK 10 nodes" in result.stdout, result.stdout
+    assert f"OK {len(real_graph()['nodes'])} nodes" in result.stdout, result.stdout
 
 
 def test_cli_explicit_path_on_real_graph():
     result = run_validator(str(DAG_PATH))
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "OK 10 nodes" in result.stdout, result.stdout
+    assert f"OK {len(real_graph()['nodes'])} nodes" in result.stdout, result.stdout
 
 
 # ---------------------------------------------------------------------------

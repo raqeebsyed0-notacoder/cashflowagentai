@@ -124,7 +124,7 @@ def test_one_record_per_specialist(good_run):
     expected = [node["id"] for node in graph["nodes"]]
     records = delegation["nodes"]
 
-    assert len(expected) == 10
+    assert len(expected) >= 10, "the graph must keep the ten specialist roles"
     assert len(records) == len(expected)
     assert sorted(record["node"] for record in records) == sorted(expected)
     assert delegation["checks"]["one_dispatch_per_specialist"] is True
@@ -136,7 +136,8 @@ def test_deleted_dispatch_record(good_run, tmp_path):
     run_dir = copy_run(good_run, tmp_path)
 
     def drop_first(data):
-        assert len(data["nodes"]) == 10
+        graph = json.loads(GRAPH.read_text(encoding="utf-8"))
+        assert len(data["nodes"]) == len(graph["nodes"])
         data["nodes"].pop(0)
 
     rewrite_json(run_dir / "delegation.json", drop_first)
