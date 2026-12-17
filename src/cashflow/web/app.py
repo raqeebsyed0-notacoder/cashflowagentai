@@ -48,8 +48,21 @@ from cashflow.models import InvariantError  # noqa: E402
 from cashflow.discount import compute_dynamic_discount  # noqa: E402
 from cashflow.gulf import render_draft  # noqa: E402
 from cashflow.models import Status  # noqa: E402
+from cashflow.web.review import (  # noqa: E402
+    DIRECTOR_NAME,
+    ReviewError,
+    ReviewSession,
+    page_context as review_page_context,
+)
 
 ALLOWED_DECISIONS = ("approve", "reject")
+REVIEW_PREFIX = "/review"
+STATIC_CONTENT_TYPES = {
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".ttf": "font/ttf",
+    ".woff2": "font/woff2",
+}
 DEFAULT_PORT = 8123
 
 # --- DEF-3: Director authentication ----------
@@ -178,10 +191,11 @@ class ApprovalStore:
 # session: one engine + one sample invoice + the persistence store
 # --------------------------------------------------------------------------- #
 class AppraisalSession:
-    def __init__(self, approvals_file: Path) -> None:
+    def __init__(self, approvals_file: Path, review: ReviewSession | None = None) -> None:
         self.engine = CashFlowEngine()
         self.invoice = sample_invoice()
         self.store = ApprovalStore(approvals_file)
+        self.review = review if review is not None else ReviewSession()
         self._ensure_base_state()
         self._restore_saved_decision()
         self._decided = False
@@ -331,10 +345,12 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith("/approval/"):
             self.handle_approval_get(path.split("/", 2)[2])
+        elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
+            self.handle_review_get(path)
         elif path == "/login":
             self.handle_login_get()
-        elif path == "/static/style.css":
-            self.serve_static("style.css")
+        elif path.startswith("/static/"):
+            self.serve_static(path[len("/static/"):])
         elif path in ("/", "/index.html"):
             self._redirect(f"/approval/{self.session.invoice.id}")
         else:
@@ -344,6 +360,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith("/approval/"):
             self.handle_approval_post(path.split("/", 2)[2])
+        elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
+            self.handle_review_post(path)
         elif path == "/login":
             self.handle_login_post()
         else:
@@ -509,6 +527,62 @@ class Handler(BaseHTTPRequestHandler):
         # Re-render with the saved decision shown back to the manager.
         self.handle_approval_get(invoice_id)
 
+    # -- Director review GET --------------------------------------------- #
+    def handle_review_get(self, path: str) -> None:
+        """Render the expansion decision review screen (authenticated only)."""
+        if not self._director_authenticated():
+            return
+        review = self.session.review
+        scenario_id = path[len(REVIEW_PREFIX) + 1:] if path.startswith(REVIEW_PREFIX + "/") else ""
+        if review is None or (scenario_id and scenario_id != review.scenario_id):
+            self._send(
+                404,
+                "<html><body><h1>404: unknown review {}</h1></body></html>".format(
+                    html_escape(repr(scenario_id))
+                ),
+            )
+            return
+        ctx = review_page_context(review, self.session._csrf_token)
+        body = render_template("review.html", **ctx).encode("utf-8")
+        self._send(200, body)
+
+    # -- Director review POST -------------------------------------------- #
+    def handle_review_post(self, path: str) -> None:
+        """Record the Director's decision on the expansion recommendation."""
+        if not self._director_authenticated():
+            return
+
+        form = self._read_form()
+        if not self._csrf_valid(form):
+            return
+
+        review = self.session.review
+        scenario_id = path[len(REVIEW_PREFIX) + 1:] if path.startswith(REVIEW_PREFIX + "/") else ""
+        if review is None or (scenario_id and scenario_id != review.scenario_id):
+            self._send(404, "<html><body><h1>404: unknown review</h1></body></html>")
+            return
+
+        decision = form.get("decision", "").lower()
+        if decision not in ALLOWED_DECISIONS:
+            self._send(
+                400,
+                "<html><body><h1>400 bad decision: {}</h1>"
+                "<p>Expected <code>approve</code> or <code>reject</code>.</p>"
+                "</body></html>".format(html_escape(repr(decision))),
+            )
+            return
+
+        try:
+            review.decide(decision, DIRECTOR_NAME)
+        except (ReviewError, ValueError) as exc:
+            self._send(
+                409,
+                '<html><body><h1>409 guarded: {}</h1></body></html>'.format(html_escape(str(exc))),
+            )
+            return
+
+        self.handle_review_get(f"{REVIEW_PREFIX}/{review.scenario_id}")
+
     # -- static ------------------------------------------------------------ #
     def serve_static(self, filename: str) -> None:
         path = (STATIC_DIR / filename).resolve()
@@ -518,7 +592,8 @@ class Handler(BaseHTTPRequestHandler):
         if not path.is_file() or not str(path).startswith(static_root):
             self._send(404, "not found")
             return
-        self._send(200, path.read_bytes(), "text/css; charset=utf-8")
+        content_type = STATIC_CONTENT_TYPES.get(path.suffix, "application/octet-stream")
+        self._send(200, path.read_bytes(), content_type)
 
 
     # -- login GET ----------------------------------------------------- #

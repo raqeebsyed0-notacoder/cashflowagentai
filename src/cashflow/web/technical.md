@@ -22,3 +22,27 @@ variable `CASHFLOW_DIRECTOR_TOKEN`. This is **not** a multi-user identity system
 
 See `requirements-dev.txt` for the `bandit` security linter dependency, and
 `README.md` for the C3: append-only tree entry.
+
+## The Director review surface (L18)
+
+`/review/<scenario_id>` renders the expansion decision artefact the scenario run
+wrote. It is the same HTTP surface, not a second one: the page is served by
+`app.py`, so it passes the same authentication gate, the same per-session CSRF
+token check, the same input validation and the same response header set. The
+route is read only until the decision is submitted.
+
+- **approve**: the Operations role runs the three workflows the recorded run
+  prepared (`wf-01`, `wf-02`, `wf-03`) in their permitted simulated mode. Each
+  writes one output record under `fleet/outbox/<scenario_id>/` and appends one
+  `workflow_execution` record to the audit trail, carrying the workflow id, the
+  recommendation, the approving identity, the timestamp and an inputs digest.
+  A workflow that would quote a figure the recomputation did not produce is
+  refused before the approval record and before any output record.
+- **reject**: one `director_decision` record, and nothing else. No workflow
+  runs, no output record is written, and the trail holds no workflow execution
+  record for the scenario.
+
+Both decisions are persisted to `data/review-decisions.json` (overridable with
+`CASHFLOW_REVIEW_STORE`), so a restart shows the recorded outcome and a second
+submission is refused with `409`. The recorded approver is the authenticated
+Director session identity, never a client supplied field.

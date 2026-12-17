@@ -11,9 +11,15 @@ networked.
 | Path | Purpose |
 |---|---|
 | `app.py` | `http.server` surface: GET/POST approval routes, JSON receipt persistence, template rendering. |
+| `review.py` | The Director review screen: loads the decision artefact and the run cost, runs the prepared simulated workflows on approval, records the decision. |
 | `templates/approval.html` | The approval page (tokens `@TOKEN@`, server-side substituted). |
-| `static/style.css` | Page stylesheet. |
+| `templates/review.html` | The Director review page. |
+| `static/style.css` | Approval page stylesheet. |
+| `static/review.css` | Review page stylesheet (Euphoria brand palette and fonts). |
+| `static/euphoria-logo.svg` | The approved Euphoria logo lockup, for the dark hero. |
+| `static/fonts/*.ttf` | Questrial and Playfair Display, linked from files rather than a CDN. |
 | `data/approvals.json` | Runtime receipt (created on first decision; written to repository root at `data/approvals.json`). |
+| `data/review-decisions.json` | Runtime decision record for the review screen (created on first decision). |
 
 ## Routes
 
@@ -23,7 +29,21 @@ networked.
 | `/login` | POST | `director_token=...`; on success sets an HttpOnly, SameSite=Strict session cookie and redirects to the approval page. |
 | `/approval/<invoice_id>` | GET | Sample draft + dynamic discount + approve/reject form. Requires the Director session cookie. A saved decision is shown back. |
 | `/approval/<invoice_id>` | POST | `decision=approve|reject`, `by=...` and `csrf_token=...`. Requires the Director session cookie and this session's CSRF token. Saves the receipt to `data/approvals.json` and re-renders with the state change. |
-| `/static/style.css` | GET | Stylesheet. |
+| `/review/<scenario_id>` | GET | The Director review screen for the expansion decision: the recommendation, the three scenario comparison, the reasons, every figure with its source record, every check that ran and the cost. Requires the Director session cookie. |
+| `/review/<scenario_id>` | POST | `decision=approve|reject` and `csrf_token=...`. Requires the Director session cookie and this session's CSRF token. Approval runs the prepared simulated workflows and records each one; rejection records the decision and runs nothing. |
+| `/static/<file>` | GET | Stylesheet, brand logo and brand font files (`.css`, `.svg`, `.ttf`, `.woff2`). |
+
+## The expansion review screen (L18)
+
+`review.py` loads the decision artefact written by
+`fleet/scenarios/expansion/run.py` (default: newest
+`fleet/scenarios/expansion/out/*/artefact.json`, overridable with
+`CASHFLOW_REVIEW_ARTEFACT`) and renders `templates/review.html` with
+`static/review.css` and the Euphoria brand assets (`static/euphoria-logo.svg`,
+`static/fonts/`). On a decision it persists
+`data/review-decisions.json` (`CASHFLOW_REVIEW_STORE`) and appends to the L11
+audit trail; execution records go to `fleet/outbox/<scenario_id>/`
+(`CASHFLOW_REVIEW_OUTBOX`).
 
 ## Security gates on the write path
 

@@ -3,3 +3,4 @@ __pycache__/
 .pytest_cache/
 .env
 fleet/scenarios/expansion/out/
+fleet/outbox/expansion-director/

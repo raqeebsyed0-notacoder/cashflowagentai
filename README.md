@@ -227,9 +227,16 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── src/cashflow/verification.py
 ├── src/cashflow/web/README.md
 ├── src/cashflow/web/app.py
+├── src/cashflow/web/review.py
+├── src/cashflow/web/static/euphoria-logo.svg
+├── src/cashflow/web/static/fonts/PlayfairDisplay-Bold.ttf
+├── src/cashflow/web/static/fonts/PlayfairDisplay-Regular.ttf
+├── src/cashflow/web/static/fonts/Questrial-Regular.ttf
+├── src/cashflow/web/static/review.css
 ├── src/cashflow/web/static/style.css
 ├── src/cashflow/web/technical.md
 ├── src/cashflow/web/templates/approval.html
+├── src/cashflow/web/templates/review.html
 ├── src/demo/README.md
 ├── src/demo/demo.py
 ├── src/demo/samples/gcc_sme.json
@@ -246,6 +253,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── tests/test_analysis.py
 ├── tests/test_audit.py
 ├── tests/test_demo_cli.py
+├── tests/test_director_review.py
 ├── tests/test_expansion_scenario.py
 ├── tests/test_flow.py
 ├── tests/test_inspect.py
@@ -362,6 +370,25 @@ The command reads one recorded run directory and writes the decision artefact, t
 | dashes | no em dash and no en dash in the artefact |
 
 Measured on the seventeen node run `inspect-20261217T0644Z`: the answer is `affordable` in all three scenarios, the tightest is conservative where the lowest balance of 365000.00 leaves 115000.00 above the 250000.00 buffer the Director set, the recommendation `revenue-expansion` arrives verified, operations prepared three workflows and executed none, and the 73 figures are reproduced exactly by the independent recomputation. Three consecutive runs of the command write byte identical artefacts and transcripts.
+
+## The Director review screen (L18)
+
+The scenario ends by asking the Director to decide. L18 is the screen where he does it: one page that shows the recommendation, the three scenario comparison, the reasons, every exact figure with the sample record it came from, every check that ran, and both costs (what the plan spends and what the run used). It is served by the same stdlib surface as the approval screen, so it keeps the L8 authentication, CSRF and validation gates and one response header set.
+
+```bash
+python3 src/cashflow/web/app.py --port 8123
+```
+
+Sign in at the login route with the Director credential, then open the review route for the scenario. The decision form posts `decision=approve` or `decision=reject` with the session CSRF token.
+
+| Decision | What runs | What is recorded |
+|---|---|---|
+| approve | the three workflows the recorded run prepared (`wf-01`, `wf-02`, `wf-03`) in their permitted simulated mode | one `director_decision` record plus one `workflow_execution` record per workflow in the audit trail, and one output record per workflow under `fleet/outbox/expansion-director/` |
+| reject | nothing | one `director_decision` record, and no workflow execution record for the scenario |
+
+A workflow that would quote a figure the recomputation did not produce is refused before the approval record and before any output record. The decision is persisted, so a restart shows the outcome and a second submission is refused with `409`.
+
+The page is built on the Euphoria brand identity: the approved logo lockup, Questrial body text and Playfair Display headings, the black hero and cream paper palette with the `#3290ED` accent, all linked from local files rather than a CDN. It is readable at phone, tablet and desktop width; `tests/test_director_review.py` renders it from a run built out of the tracked node outputs, asserts that all 73 figures, all nine verification verdicts and all nine scenario checks reach the page, and asserts against the audit trail that rejection executes nothing and approval executes the prepared workflows.
 
 ## Running the tests and the demo
 
