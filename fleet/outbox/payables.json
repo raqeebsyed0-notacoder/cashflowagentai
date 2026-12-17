@@ -73,9 +73,9 @@
     ]
   },
   "interpretation": [
-    "The schedule holds five sample obligations totaling 285000.00, ordered by priority then due date: National Rent 45000.00 CRITICAL (score 5), Utilities Co 15000.00 HIGH (score 3), Staff Payroll 120000.00 HIGH (score 3), Prime Materials 75000.00 MEDIUM (score 1) and Logistics Partner 30000.00 LOW (score 0).",
-    "Timing: rent is past due (due 2026-10-01), utilities fall due in 3 days (2026-10-18) and payroll in 13 days (2026-10-28), so the first three obligations fall due inside the month; Prime Materials is 21 days out (2026-11-05) and Logistics Partner 66 days out (2026-12-20).",
-    "Cash impact: the five lines total 285000.00 of outflow, with cumulative exposure reaching 45000.00 at the first line, 60000.00 by utilities, 180000.00 by payroll and 255000.00 by Prime Materials; payroll is the largest single line at 120000.00, and the two later supplier lines (75000.00 and 30000.00) are the lowest priority."
+    "The schedule holds five sample obligations in priority order: AP-001 National Rent (rent, 45000.00, due 2026-10-01, score 5, CRITICAL); AP-004 Utilities Co (utilities, 15000.00, due 2026-10-18, score 3, HIGH); AP-002 Staff Payroll (payroll, 120000.00, due 2026-10-28, score 3, HIGH); AP-003 Prime Materials (supplier, 75000.00, due 2026-11-05, score 1, MEDIUM); AP-005 Logistics Partner (supplier, 30000.00, due 2026-12-20, score 0, LOW).",
+    "Timing: AP-001 is already past due (due 2026-10-01, days_until_due -14); AP-004 falls due in 3 days (due 2026-10-18); AP-002 falls due in 13 days (due 2026-10-28); AP-003 falls due in 21 days (due 2026-11-05); AP-005 falls due in 66 days (due 2026-12-20); every obligation but the last falls due within the first month, and only AP-005 Logistics Partner (supplier, 30000.00, due 2026-12-20, score 0, LOW) has the longest runway.",
+    "Cash impact: cumulative exposure runs 45000.00 at AP-001, 60000.00 at AP-004, 180000.00 at AP-002, 255000.00 at AP-003, 285000.00 at AP-005; Staff Payroll is the largest single obligation at 120000.00, so the binding constraint is the first month's outflow while the later supplier lines (75000.00 and 30000.00) carry the lowest priority and the longest runway."
   ],
   "sample": true
 }
