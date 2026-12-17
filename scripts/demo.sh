@@ -275,6 +275,7 @@ LOG="$DEMO_DIR/lead.log"
 # while the first is in flight would corrupt both. The lock is a directory, so
 # taking it is atomic; a lock left by a dead process is reclaimed.
 LOCK="$ROOT/.omh/runtime/demo/.run-lock"
+mkdir -p "$(dirname "$LOCK")" 2>/dev/null || die "cannot create $ROOT/.omh/runtime/demo"
 if ! mkdir "$LOCK" 2>/dev/null; then
   OTHER=$(cat "$LOCK/pid" 2>/dev/null || true)
   if [ -n "$OTHER" ] && kill -0 "$OTHER" 2>/dev/null; then
