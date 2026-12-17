@@ -1,0 +1,24 @@
+{
+  "node": "cash-flow-analyst",
+  "area": "cash_position",
+  "figures": {
+    "area": "cash_position",
+    "as_of": "2026-10-15",
+    "available_cash": "400000.00",
+    "coverage_ratio": "3.0980",
+    "currency": "SAR",
+    "dataset_label": "SAMPLE - Euphoria Trading Co. (invented sample business, not a real company)",
+    "due_outflows": "255000.00",
+    "expected_inflows": "390000.00",
+    "horizon_days": 30,
+    "monthly_operating_outflow": "265000.00",
+    "months_covered": "1.5094",
+    "net_position": "535000.00"
+  },
+  "interpretation": [
+    "Available cash of SAR 400000.00 covers 30-day outflows of 255000.00 SAR with a coverage ratio of 3.0980",
+    "Monthly operating outflow of 265000.00 SAR means cash reserves of 400000.00 SAR cover approximately 1.5094 months",
+    "Net position of 535000.00 SAR after expected inflows of 390000.00 SAR provides a buffer against short-term cash flow variations"
+  ],
+  "sample": true
+}

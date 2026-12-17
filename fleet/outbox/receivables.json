@@ -1,0 +1,63 @@
+{
+  "node": "receivables",
+  "area": "receivables",
+  "figures": {
+    "area": "receivables",
+    "as_of": "2026-10-15",
+    "buckets": {
+      "current": "150000.00",
+      "overdue_1_30": "120000.00",
+      "overdue_31_60": "180000.00",
+      "overdue_61_plus": "0"
+    },
+    "currency": "SAR",
+    "dataset_label": "SAMPLE - Euphoria Trading Co. (invented sample business, not a real company)",
+    "overdue_share": "0.6667",
+    "overdue_total": "300000.00",
+    "records": [
+      {
+        "amount": "180000.00",
+        "bucket": "overdue_31_60",
+        "client": "Al Noor Retail",
+        "days_overdue": 40,
+        "due_date": "2026-09-05",
+        "id": "AR-001",
+        "sample_label": "SAMPLE receivable - overdue 40 days"
+      },
+      {
+        "amount": "120000.00",
+        "bucket": "overdue_1_30",
+        "client": "Gulf Build Co",
+        "days_overdue": 5,
+        "due_date": "2026-10-10",
+        "id": "AR-002",
+        "sample_label": "SAMPLE receivable - overdue 5 days"
+      },
+      {
+        "amount": "90000.00",
+        "bucket": "current",
+        "client": "Marina Foods",
+        "days_overdue": -20,
+        "due_date": "2026-11-04",
+        "id": "AR-003",
+        "sample_label": "SAMPLE receivable - due in 20 days"
+      },
+      {
+        "amount": "60000.00",
+        "bucket": "current",
+        "client": "Desert Star",
+        "days_overdue": -60,
+        "due_date": "2026-12-14",
+        "id": "AR-004",
+        "sample_label": "SAMPLE receivable - due in 60 days"
+      }
+    ],
+    "total": "450000.00"
+  },
+  "interpretation": [
+    "- Total receivables: 450000.00",
+    "- Overdue share: 0.6667",
+    "- Current portion: 150000.00"
+  ],
+  "sample": true
+}

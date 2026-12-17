@@ -1,0 +1,141 @@
+{
+  "schema": "cashflow_fleet_dag/v1",
+  "run": "expansion",
+  "name": "CashFlow expansion decision",
+  "goal": "Answer whether the sample business can afford to expand without creating a cash crisis, with every figure recomputed by pure Python before any recommendation reaches the Director.",
+  "goal_checks": [
+    {
+      "id": "C1",
+      "text": "each specialist node settled accepted with its figures written under fleet/outbox"
+    },
+    {
+      "id": "C2",
+      "text": "the verification node recomputed every specialist figure with fleet/nodes/dump.py and reported zero mismatches"
+    },
+    {
+      "id": "C3",
+      "text": "the gate node marked the recommendation verified only after the verification node accepted"
+    },
+    {
+      "id": "C4",
+      "text": "the operations node prepared permitted workflows and executed no side effect"
+    }
+  ],
+  "runner": {
+    "tool": "omh_dag",
+    "run": "expansion",
+    "omh_criteria": "not declared",
+    "why_no_omh_criteria": "omh_dag refuses to accept any verify node while a declared criterion is unobserved, and this graph carries a criterion only the node after the gate could observe. The checks above are enforced by the node prompts, the gate and fleet/verify_run.py instead."
+  },
+  "limits": {
+    "max_spawn_depth": 1,
+    "max_concurrent_children": 10,
+    "repair_budget": 2,
+    "escalation": "A node that exhausts its 2 repair cycles is escalated to the Director and never retried again.",
+    "lead": "cfo-lead",
+    "lead_runs_in": "the calling session, so no specialist is ever a child of a child"
+  },
+  "recompute_command": "PYTHONPATH=src python3 fleet/nodes/dump.py <area>",
+  "nodes": [
+    {
+      "id": "financial-analyst",
+      "label": "Financial analyst: margin and cost position",
+      "category": "deep",
+      "role": "build",
+      "depends_on": [],
+      "write_scope": ["fleet/outbox/financial-analyst.json"],
+      "output": "fleet/outbox/financial-analyst.json",
+      "prompt": "TASK: Report the margin and cost position of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/financial-analyst.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/cost_margin.py and src/demo/samples/financials/sample_company.json; write only fleet/outbox/financial-analyst.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py margin and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/financial-analyst.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present."
+    },
+    {
+      "id": "cash-flow-analyst",
+      "label": "Cash flow analyst: position and coverage",
+      "category": "deep",
+      "role": "build",
+      "depends_on": [],
+      "write_scope": ["fleet/outbox/cash-flow-analyst.json"],
+      "output": "fleet/outbox/cash-flow-analyst.json",
+      "prompt": "TASK: Report the cash position and 30 day coverage of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/cash-flow-analyst.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/cash_position.py and src/demo/samples/financials/sample_company.json; write only fleet/outbox/cash-flow-analyst.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py cash_position and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/cash-flow-analyst.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present."
+    },
+    {
+      "id": "receivables",
+      "label": "Receivables: aging and collection exposure",
+      "category": "unspecified-high",
+      "role": "build",
+      "depends_on": [],
+      "write_scope": ["fleet/outbox/receivables.json"],
+      "output": "fleet/outbox/receivables.json",
+      "prompt": "TASK: Report receivables aging and the overdue share of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/receivables.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/demo/samples/financials/sample_company.json and fleet/nodes/dump.py; write only fleet/outbox/receivables.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py receivables and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/receivables.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present."
+    },
+    {
+      "id": "payables",
+      "label": "Payables: due dates and priority",
+      "category": "unspecified-high",
+      "role": "build",
+      "depends_on": [],
+      "write_scope": ["fleet/outbox/payables.json"],
+      "output": "fleet/outbox/payables.json",
+      "prompt": "TASK: Report the payables schedule and payment priorities of the sample business for the expansion decision. DELIVERABLE: fleet/outbox/payables.json holding node, area, figures, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/payables.py and src/demo/samples/financials/sample_company.json; write only fleet/outbox/payables.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py payables and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/payables.json'))\" must exit 0 and every number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present."
+    },
+    {
+      "id": "risk-analyst",
+      "label": "Risk analyst: pressure points",
+      "category": "deep",
+      "role": "build",
+      "depends_on": ["cash-flow-analyst"],
+      "write_scope": ["fleet/outbox/risk-analyst.json"],
+      "output": "fleet/outbox/risk-analyst.json",
+      "prompt": "TASK: Report the risk signals and the pressure points they name for the sample business, reading the cash flow analyst's settled figures as context. DELIVERABLE: fleet/outbox/risk-analyst.json holding node, area, figures, interpretation (3 bullets), the highest severity signal and sample true. SCOPE: read only src/cashflow/analysis/risk.py, src/demo/samples/financials/sample_company.json and fleet/outbox/cash-flow-analyst.json; write only fleet/outbox/risk-analyst.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py risk and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/risk-analyst.json'))\" must exit 0 and every severity number in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present."
+    },
+    {
+      "id": "forecasting",
+      "label": "Forecasting: conservative, expected and optimistic",
+      "category": "deep",
+      "role": "build",
+      "depends_on": ["cash-flow-analyst", "payables"],
+      "write_scope": ["fleet/outbox/forecasting.json"],
+      "output": "fleet/outbox/forecasting.json",
+      "prompt": "TASK: Report the three forecast scenarios for the sample business over the dataset horizon, with the cash flow and payables findings as context. DELIVERABLE: fleet/outbox/forecasting.json holding node, area, figures, the three closing cash values, interpretation (3 bullets) and sample true. SCOPE: read only src/cashflow/analysis/forecast.py, src/demo/samples/financials/sample_company.json, fleet/outbox/cash-flow-analyst.json and fleet/outbox/payables.json; write only fleet/outbox/forecasting.json. VERIFY: from /home/euphoria/euphoria-v2/work/cashflowagentai run PYTHONPATH=src python3 fleet/nodes/dump.py forecast and copy its printed JSON verbatim into figures, then python3 -c \"import json;json.load(open('fleet/outbox/forecasting.json'))\" must exit 0 and every closing cash value in interpretation must appear in figures. STOP WHEN: the file loads, figures equal the command output, three bullets present."
+    },
+    {
+      "id": "financial-strategy",
+      "label": "Financial strategy: expansion options",
+      "category": "ultrabrain",
+      "role": "build",
+      "depends_on": ["financial-analyst", "cash-flow-analyst", "risk-analyst", "forecasting"],
+      "write_scope": ["fleet/outbox/financial-strategy.json"],
+      "output": "fleet/outbox/financial-strategy.json",
+      "prompt": "TASK: Evaluate three expansion options against the settled specialist findings and recommend one. DELIVERABLE: fleet/outbox/financial-strategy.json holding node, options (three, each with a label, the figures it depends on and the risk it carries), recommendation (one option id), the single number that judges the recommendation, and the assumption list. SCOPE: read only fleet/outbox/financial-analyst.json, fleet/outbox/cash-flow-analyst.json, fleet/outbox/risk-analyst.json and fleet/outbox/forecasting.json; write only fleet/outbox/financial-strategy.json. VERIFY: python3 -c \"import json;d=json.load(open('fleet/outbox/financial-strategy.json'));assert len(d['options'])==3\" must exit 0, every figure quoted must be copied from an upstream outbox file with its source node named, and no new arithmetic is introduced. STOP WHEN: the file loads, three options and one recommendation are present, and each quoted figure names its source node."
+    },
+    {
+      "id": "verification-recompute",
+      "label": "Verification: independent recomputation",
+      "category": "forensics",
+      "role": "verify",
+      "depends_on": ["financial-analyst", "cash-flow-analyst", "receivables", "payables", "risk-analyst", "forecasting"],
+      "write_scope": ["fleet/outbox/verification-recompute.json"],
+      "output": "fleet/outbox/verification-recompute.json",
+      "prompt": "TASK: Recompute every specialist figure from the deterministic dump script and report every mismatch. DELIVERABLE: fleet/outbox/verification-recompute.json holding node, checked (one entry per specialist node with a match true or false and the mismatched keys), mismatches, verdict accepted or failed, and the command used. SCOPE: read only fleet/outbox/*.json and fleet/nodes/dump.py, and run the dump command; write only fleet/outbox/verification-recompute.json. VERIFY: run PYTHONPATH=src python3 fleet/nodes/dump.py for each of cash_position, receivables, payables, margin, risk, forecast from /home/euphoria/euphoria-v2/work/cashflowagentai, compare the printed JSON to the matching specialist figures, and set verdict accepted only when all six match exactly. STOP WHEN: the file loads, all six specialists are checked, and verdict reflects the comparison."
+    },
+    {
+      "id": "verification-gate",
+      "label": "Verification: gate before the Director",
+      "category": "review-deep",
+      "role": "verify",
+      "depends_on": ["financial-strategy", "verification-recompute"],
+      "write_scope": ["fleet/outbox/verification-gate.json"],
+      "output": "fleet/outbox/verification-gate.json",
+      "prompt": "TASK: Decide whether the strategy recommendation may reach the Director marked as verified. DELIVERABLE: fleet/outbox/verification-gate.json holding node, verification_verdict, verified true or false, blocked_reason when false, and the list of nodes whose accepted verdict the decision rests on. SCOPE: read only fleet/outbox/financial-strategy.json and fleet/outbox/verification-recompute.json; write only fleet/outbox/verification-gate.json. VERIFY: verified may be true only when verification_verdict is accepted and the recommendation is present; assert this with python3 -c and record the assertion result in the file. STOP WHEN: the file loads and the decision follows the two upstream verdicts with no exception."
+    },
+    {
+      "id": "operations-plan",
+      "label": "Operations: permitted workflows after approval",
+      "category": "capable",
+      "role": "build",
+      "depends_on": ["verification-gate"],
+      "write_scope": ["fleet/outbox/operations-plan.json"],
+      "output": "fleet/outbox/operations-plan.json",
+      "prompt": "TASK: Prepare the permitted workflows that would follow a Director approval of the expansion recommendation, without executing any of them. DELIVERABLE: fleet/outbox/operations-plan.json holding node, workflows (three, each with an id, the approval it requires and the audit fields it would write), executed false, and the sentence naming that nothing ran. SCOPE: read only fleet/outbox/financial-strategy.json and fleet/outbox/verification-gate.json; write only fleet/outbox/operations-plan.json. VERIFY: python3 -c \"import json;d=json.load(open('fleet/outbox/operations-plan.json'));assert d['executed'] is False and len(d['workflows'])==3\" must exit 0. STOP WHEN: the file loads, three workflows are described, executed is false, and no command or workflow was run."
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "node": "verification-gate",
+  "verification_verdict": "accepted",
+  "recommendation": "revenue-expansion",
+  "verified": true,
+  "blocked_reason": "",
+  "rests_on": [
+    "verification-recompute",
+    "financial-strategy"
+  ],
+  "assertion": "python3 -c \"import json;g=json.load(open('fleet/outbox/verification-gate.json'));v=json.load(open('fleet/outbox/verification-recompute.json'));assert g['verified'] == (v['verdict']=='accepted')\"  # exit 0, no AssertionError. Additional guard run in the same pass: recommendation='revenue-expansion' present, copied from financial-strategy.json, verification_verdict='accepted' copied from verification-recompute.json, blocked_reason='' consistent with verified=true; exit 0."
+}
