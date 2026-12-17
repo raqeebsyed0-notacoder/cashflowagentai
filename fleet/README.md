@@ -229,6 +229,32 @@ written by the process being judged, so it never decides the verdict alone.
    `verify_run.py`. The first attempt was cancelled for this reason and is
    recorded in the evidence report for this lane.
 
+## The scenario that answers the Director's question
+
+`fleet/scenarios/expansion/` turns one recorded run into the Director's
+decision: the question, the six specialists' findings with their evidence
+handles, the three forecast scenarios with the expansion applied, every figure
+with the sample records behind it, the verification verdicts, the reporting
+line and one explicit halt.
+
+```
+python3 fleet/scenarios/expansion/run.py --run-id inspect-20261217T0644Z
+python3 fleet/scenarios/expansion/verify_scenario.py --artifact <artefact.json>
+```
+
+The scenario binds to any collected run directory, so the fleet work and the
+decision view stay separable: the lead dispatches the graph above, then this
+command reads what the run recorded. `schema.json` is the artefact contract and
+`verify_scenario.py` runs nine checks over it, including an independent pure
+Python recomputation of every figure and an audit trail comparison taken from
+the L11 record rather than from the run's narration.
+
+Measured on `inspect-20261217T0644Z`: `RESULT PASS` on all nine checks, 73
+figures reproduced exactly, the answer `affordable` in all three scenarios with
+the conservative case 115000.00 above the 250000.00 policy buffer, a verified
+recommendation, three workflows prepared and none executed, and three
+consecutive runs writing byte identical artefacts.
+
 ## Limits worth stating
 
 - The verifier proves dispatch shape, not judgement quality: it cannot tell

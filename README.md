@@ -176,6 +176,17 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── fleet/outbox/verify-payables.json
 ├── fleet/outbox/verify-receivables.json
 ├── fleet/outbox/verify-risk.json
+├── fleet/scenarios/expansion/README.md
+├── fleet/scenarios/expansion/artefact.py
+├── fleet/scenarios/expansion/expansion.py
+├── fleet/scenarios/expansion/figures.py
+├── fleet/scenarios/expansion/question.json
+├── fleet/scenarios/expansion/recompute.py
+├── fleet/scenarios/expansion/run.py
+├── fleet/scenarios/expansion/sample/expansion_request.json
+├── fleet/scenarios/expansion/schema.json
+├── fleet/scenarios/expansion/sources.py
+├── fleet/scenarios/expansion/verify_scenario.py
 ├── fleet/tests/test_validate_dag.py
 ├── fleet/tests/test_verify_run.py
 ├── fleet/validate_dag.py
@@ -235,6 +246,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── tests/test_analysis.py
 ├── tests/test_audit.py
 ├── tests/test_demo_cli.py
+├── tests/test_expansion_scenario.py
 ├── tests/test_flow.py
 ├── tests/test_inspect.py
 ├── tests/test_readme_paths.py
@@ -323,6 +335,35 @@ A node that is re-dispatched inside the declared repair budget is recorded as an
 `tests/test_inspect.py` writes a run directory on disk and asserts each block, that a node which only appears in routing, cost or evidence never reaches the view, that every verdict and every check is printed, that a missing file is reported instead of invented, and that the transcript carries no em dash and no en dash.
 
 
+
+## The expansion decision end to end (L17)
+
+The primary demonstration is a question, not a script. The Director asks whether the business can afford to expand without creating a cash crisis, the lead repeats the question to six specialists as six analysis areas, the verify nodes recompute every figure, the strategy specialist weighs three options, verification marks the recommendation verified, operations prepares the permitted workflows and executes none of them, and the run stops and waits for the Director.
+
+`fleet/scenarios/expansion/` holds that scenario: the question and the plan, the labelled expansion sample records, the deterministic expansion arithmetic, an independent recomputation, the artefact assembler, the schema and the validator.
+
+```bash
+python3 fleet/scenarios/expansion/run.py --run-id inspect-20261217T0644Z
+python3 fleet/scenarios/expansion/run.py
+```
+
+The command reads one recorded run directory and writes the decision artefact, the transcript and the validation report under `fleet/scenarios/expansion/out/<scenario id>/`, then prints the transcript and exits 0 only when all nine checks pass.
+
+| Check | What it holds |
+|---|---|
+| schema | the artefact matches `schema.json`, all three forecast scenarios present |
+| sample sources | every figure carries a `source_id` that resolves to a labelled sample record |
+| evidence ids | every finding carries a `node:sha256` handle that exists in the recorded run |
+| citations | every cited figure key exists in the figure table |
+| wiring | six areas once, every verifier accepted, the reporting line ran |
+| independent recomputation | every figure equals a second implementation that imports nothing from `cashflow` |
+| decision point | `awaiting_director`, nothing executed, the audit trail unchanged |
+| audit record | the trail still verifies and names no workflow |
+| dashes | no em dash and no en dash in the artefact |
+
+Measured on the seventeen node run `inspect-20261217T0644Z`: the answer is `affordable` in all three scenarios, the tightest is conservative where the lowest balance of 365000.00 leaves 115000.00 above the 250000.00 buffer the Director set, the recommendation `revenue-expansion` arrives verified, operations prepared three workflows and executed none, and the 73 figures are reproduced exactly by the independent recomputation. Three consecutive runs of the command write byte identical artefacts and transcripts.
+
+## Running the tests and the demo
 
 The current invoice workflow is Python-based and its engine uses the Python standard library. From the repository root, install the test dependency if needed and run:
 

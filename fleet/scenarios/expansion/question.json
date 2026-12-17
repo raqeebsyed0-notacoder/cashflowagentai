@@ -1,0 +1,53 @@
+{
+  "schema": "cashflow_expansion_question/v1",
+  "scenario_id": "expansion-director",
+  "sample": true,
+  "sample_label": "SAMPLE - Director question against the invented sample business, not a real company",
+  "asked_by": "Director",
+  "asked_at": "2026-10-15T09:00:00Z",
+  "question_id": "EXP-Q-001",
+  "question": "Can we afford to open a second branch in Riyadh this quarter without creating a cash crisis?",
+  "context": "The branch needs a one off fit out and launch spend, then a monthly incremental cost, and it earns monthly revenue that ramps over the first two months. The Director will not accept a plan that takes cash below the buffer he has set.",
+  "decision_required": "Approve or reject the expansion plan after the fleet has recomputed every figure, or ask for a smaller spend and rerun.",
+  "plan": [
+    {
+      "area": "margin",
+      "node": "financial-analyst",
+      "answers": "the margin and cost base the expansion has to fit inside"
+    },
+    {
+      "area": "cash_position",
+      "node": "cash-flow-analyst",
+      "answers": "available cash, due outflows and the 30 day coverage the spend draws on"
+    },
+    {
+      "area": "receivables",
+      "node": "receivables",
+      "answers": "the collections the plan depends on and the overdue share"
+    },
+    {
+      "area": "payables",
+      "node": "payables",
+      "answers": "the payments that must still be met while the spend is made"
+    },
+    {
+      "area": "risk",
+      "node": "risk-analyst",
+      "answers": "the pressure points the expansion would widen"
+    },
+    {
+      "area": "forecast",
+      "node": "forecasting",
+      "answers": "the conservative, expected and optimistic close with the expansion applied"
+    }
+  ],
+  "reporting_line": ["financial-strategy", "verification-recompute", "verification-gate", "operations-plan"],
+  "verification_line": [
+    "verify-margin",
+    "verify-cash-position",
+    "verify-receivables",
+    "verify-payables",
+    "verify-risk",
+    "verify-forecast"
+  ]
+}

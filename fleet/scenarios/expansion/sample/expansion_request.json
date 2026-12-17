@@ -1,0 +1,45 @@
+{
+  "schema": "cashflow_expansion_request/v1",
+  "label": "SAMPLE - Euphoria Trading Co. expansion request (invented sample business, not a real company)",
+  "sample": true,
+  "currency": "SAR",
+  "question_id": "EXP-Q-001",
+  "as_of": "2026-10-15",
+  "records": [
+    {
+      "id": "EXP-001",
+      "label": "SAMPLE expansion - one off fit out and launch spend",
+      "kind": "one_off_capex",
+      "amount": "180000.00",
+      "sample": true
+    },
+    {
+      "id": "EXP-002",
+      "label": "SAMPLE expansion - monthly incremental total cost from month one",
+      "kind": "monthly_total_cost",
+      "amount": "40000.00",
+      "sample": true
+    },
+    {
+      "id": "EXP-003",
+      "label": "SAMPLE expansion - monthly revenue once the branch is at full ramp",
+      "kind": "monthly_revenue_full_ramp",
+      "amount": "90000.00",
+      "sample": true
+    },
+    {
+      "id": "EXP-004",
+      "label": "SAMPLE expansion - months of revenue ramp before full run rate",
+      "kind": "ramp_months",
+      "months": 2,
+      "sample": true
+    },
+    {
+      "id": "EXP-005",
+      "label": "SAMPLE expansion - lowest cash balance the Director allows after the spend",
+      "kind": "minimum_cash_policy",
+      "amount": "250000.00",
+      "sample": true
+    }
+  ]
+}

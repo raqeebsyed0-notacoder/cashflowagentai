@@ -1,0 +1,724 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cashflow.local/schemas/expansion-decision.schema.json",
+  "title": "Cashflow expansion decision artefact",
+  "description": "The structured result of the expansion scenario: the question, the specialist work, the recomputed figures with their sample records, the three forecast scenarios, the verification verdicts and the decision the Director still has to make.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "question",
+    "source_run",
+    "plan",
+    "findings",
+    "trade_offs",
+    "assumptions",
+    "figures",
+    "forecasts",
+    "decision_point",
+    "verification",
+    "recommendation",
+    "reporting",
+    "provenance"
+  ],
+  "properties": {
+    "schema": {
+      "const": "cashflow_expansion_decision/v1"
+    },
+    "scenario_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sample": {
+      "const": true
+    },
+    "sample_label": {
+      "type": "string",
+      "pattern": "^SAMPLE"
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "text",
+        "asked_by",
+        "asked_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 10
+        },
+        "asked_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "asked_at": {
+          "type": "string",
+          "minLength": 10
+        },
+        "context": {
+          "type": "string"
+        }
+      }
+    },
+    "source_run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "node_count",
+        "dispatch_count",
+        "no_blocked_nodes",
+        "run_dir",
+        "graph",
+        "blocked_nodes"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dag_run": {
+          "type": "string"
+        },
+        "node_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dispatch_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "graph_nodes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "blocked_nodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "missing_nodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "no_blocked_nodes": {
+          "const": true
+        },
+        "collected_at": {
+          "type": "string"
+        },
+        "run_dir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "graph": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "plan": {
+      "type": "array",
+      "minItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "area",
+          "node",
+          "delegated"
+        ],
+        "properties": {
+          "area": {
+            "enum": [
+              "cash_position",
+              "receivables",
+              "payables",
+              "margin",
+              "risk",
+              "forecast"
+            ]
+          },
+          "node": {
+            "type": "string",
+            "minLength": 1
+          },
+          "answers": {
+            "type": "string"
+          },
+          "delegated": {
+            "const": true
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "minItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "node",
+          "area",
+          "statement",
+          "evidence_ids",
+          "figure_keys"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^F[0-9]+$"
+          },
+          "node": {
+            "type": "string",
+            "minLength": 1
+          },
+          "area": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string"
+          },
+          "evidence_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]+:[0-9a-f]{64}$"
+            }
+          },
+          "figure_keys": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "trade_offs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "option_id",
+          "label",
+          "figure_keys"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^T[0-9]+$"
+          },
+          "option_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string"
+          },
+          "risk": {
+            "type": "string"
+          },
+          "figure_keys": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "statement",
+          "figure_keys"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^A[0-9]+$"
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 10
+          },
+          "figure_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "figures": {
+      "type": "array",
+      "minItems": 20,
+      "items": {
+        "$ref": "#/$defs/figure"
+      }
+    },
+    "forecasts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conservative",
+        "expected",
+        "optimistic"
+      ],
+      "properties": {
+        "conservative": {
+          "$ref": "#/$defs/forecast"
+        },
+        "expected": {
+          "$ref": "#/$defs/forecast"
+        },
+        "optimistic": {
+          "$ref": "#/$defs/forecast"
+        }
+      }
+    },
+    "expansion_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "rule",
+        "tightest_scenario",
+        "tightest_headroom",
+        "one_line"
+      ],
+      "properties": {
+        "verdict": {
+          "enum": [
+            "affordable",
+            "affordable_with_conditions",
+            "not_affordable"
+          ]
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 20
+        },
+        "tightest_scenario": {
+          "enum": [
+            "conservative",
+            "expected",
+            "optimistic"
+          ]
+        },
+        "tightest_headroom": {
+          "type": "string",
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$"
+        },
+        "scenario_verdicts": {
+          "type": "object"
+        },
+        "one_line": {
+          "type": "string",
+          "minLength": 40
+        },
+        "figure_keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdicts",
+        "accepted",
+        "mismatches",
+        "aggregate"
+      ],
+      "properties": {
+        "verdicts": {
+          "type": "array",
+          "minItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "node",
+              "verdict"
+            ],
+            "properties": {
+              "node": {
+                "type": "string",
+                "minLength": 1
+              },
+              "area": {
+                "type": "string"
+              },
+              "verdict": {
+                "enum": [
+                  "accepted",
+                  "failed",
+                  "not_recorded"
+                ]
+              },
+              "checks": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "accepted": {
+          "const": true
+        },
+        "mismatches": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "aggregate": {
+          "enum": [
+            "accepted",
+            "failed",
+            "not_recorded"
+          ]
+        },
+        "gate": {
+          "type": "string"
+        }
+      }
+    },
+    "recommendation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "option_id",
+        "verified",
+        "gate_node",
+        "figure_keys"
+      ],
+      "properties": {
+        "option_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string"
+        },
+        "verified": {
+          "const": true
+        },
+        "gate_node": {
+          "const": "verification-gate"
+        },
+        "judging_number": {
+          "type": "string"
+        },
+        "basis": {
+          "type": "string"
+        },
+        "figure_keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "reporting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node",
+        "workflows_prepared",
+        "workflows_executed",
+        "executed"
+      ],
+      "properties": {
+        "node": {
+          "const": "operations-plan"
+        },
+        "workflows_prepared": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "workflows_executed": {
+          "const": 0
+        },
+        "executed": {
+          "const": false
+        },
+        "status_sentence": {
+          "type": "string"
+        }
+      }
+    },
+    "decision_point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "approval_required",
+        "choices",
+        "executed",
+        "audit"
+      ],
+      "properties": {
+        "status": {
+          "const": "awaiting_director"
+        },
+        "approval_required": {
+          "const": true
+        },
+        "choices": {
+          "type": "array",
+          "const": [
+            "approve",
+            "reject"
+          ]
+        },
+        "decision_required": {
+          "type": "string"
+        },
+        "executed": {
+          "type": "array",
+          "maxItems": 0
+        },
+        "audit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "unchanged",
+            "chain_verified",
+            "scenario_executions"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1
+            },
+            "records_before": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "records_after": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unchanged": {
+              "const": true
+            },
+            "chain_verified": {
+              "const": true
+            },
+            "scenario_executions": {
+              "const": 0
+            },
+            "exists": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "built_by",
+        "figures_engine",
+        "independent_recompute",
+        "no_model_arithmetic"
+      ],
+      "properties": {
+        "built_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "figures_engine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "expansion_engine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "independent_recompute": {
+          "type": "string",
+          "minLength": 1
+        },
+        "no_model_arithmetic": {
+          "const": true
+        },
+        "reads": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "figure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "value",
+        "unit",
+        "source_id"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+        },
+        "unit": {
+          "enum": [
+            "SAR",
+            "ratio",
+            "percent",
+            "months",
+            "count"
+          ]
+        },
+        "source_id": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "forecast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scenario",
+        "months",
+        "opening_cash",
+        "closing_cash",
+        "minimum_cash",
+        "policy_buffer",
+        "headroom",
+        "verdict",
+        "monthly"
+      ],
+      "properties": {
+        "scenario": {
+          "enum": [
+            "conservative",
+            "expected",
+            "optimistic"
+          ]
+        },
+        "months": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "opening_cash": {
+          "type": "string",
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$"
+        },
+        "base_closing_cash": {
+          "type": "string",
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$"
+        },
+        "closing_cash": {
+          "type": "string",
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$"
+        },
+        "minimum_cash": {
+          "type": "string",
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$"
+        },
+        "policy_buffer": {
+          "type": "string",
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$"
+        },
+        "headroom": {
+          "type": "string",
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$"
+        },
+        "verdict": {
+          "enum": [
+            "affordable",
+            "not_affordable"
+          ]
+        },
+        "monthly": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "month_index",
+              "net_cash_flow",
+              "closing_cash"
+            ],
+            "properties": {
+              "month_index": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "incremental_revenue": {
+                "type": "string"
+              },
+              "incremental_cost": {
+                "type": "string"
+              },
+              "net_cash_flow": {
+                "type": "string"
+              },
+              "closing_cash": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "figure_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
