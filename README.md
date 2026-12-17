@@ -423,7 +423,7 @@ The run id defaults to `demo-<UTC stamp>`; `--port N` moves the review screen of
 
 | Path | What it holds |
 |---|---|
-| `.omh/runtime/demo/<run-id>/` | the run record: `lead.log`, `collect.txt`, `verify-run.txt`, `transcript.txt`, `verify-scenario.txt`, `nodes.txt`, the run's own `audit.jsonl`, `run.json` with the artefact sha256, the review link and the leader session, and `server.log` and `server.pid` when served |
+| `.omh/runtime/demo/<run-id>/` | the run record: `lead.log`, `collect.txt`, `verify-run.txt`, `transcript.txt`, `verify-scenario.txt`, `nodes.txt`, `gate.txt`, the run's own `audit.jsonl`, `run.json` with the artefact sha256, the review link and the leader session, and `server.log` and `server.pid` when served |
 | `.omh/runtime/runs/<run-id>/` | the collected run: `run.json`, `delegation.json`, `events.jsonl`, `routing.json`, `cost.json`, `evidence/` with each node output and its sha256, plus the scenario `artefact.json`, `transcript.txt` and `scenario-validation.txt` |
 | `fleet/scenarios/expansion/out/<run-id>/` | the decision the screen reads: `artefact.json`, `transcript.txt`, `validation.txt` |
 
@@ -444,7 +444,7 @@ A clean run prints its node counts in this shape, with the numbers its own statu
 
 It then prints a closing block: the run id, the run directory under `.omh/runtime/runs/`, the transcript at `fleet/scenarios/expansion/out/<run-id>/transcript.txt`, the artefact path with its 73 figures and sha256, the review link, and the record directory under `.omh/runtime/demo/`.
 
-On disk, `verify-run.txt` maps 17 of 17 graph nodes to real child sessions at spawn depth 1, `verify-scenario.txt` ends in nine checks `PASS` and `RESULT PASS`, and the artefact is the same 73 figures the independent recomputation produced. A node that fails once is repaired once; a node that fails twice, a missing delegation ledger, a child that commits, or a scenario check that fails all end the run with a non-zero exit instead of printing a decision the run did not support.
+On disk, `collect.txt` reports the collection and `run.json` records 17 of 17 dispatches against real child sessions, `verify-run.txt` confirms them at spawn depth 1, `verify-scenario.txt` ends in nine checks `PASS` and `RESULT PASS`, and `gate.txt` holds the demo gate, which exits 0 only when the recorded run explains its own answer: one delegation record per node, every node accepted, every evidence file carrying the sha256 the index recorded, a non-empty transcript and the scenario `RESULT PASS`. A node that fails once is repaired once; a node that fails twice, a missing delegation ledger, a child that commits, a gate fault, or a scenario check that fails all end the run with a non-zero exit instead of printing a decision the run did not support.
 
 ### The L19 evidence
 
