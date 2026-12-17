@@ -16,9 +16,9 @@
     "net_position": "535000.00"
   },
   "interpretation": [
-    "Available cash of SAR 400000.00 covers 30-day outflows of 255000.00 SAR with a coverage ratio of 3.0980",
-    "Monthly operating outflow of 265000.00 SAR means cash reserves of 400000.00 SAR cover approximately 1.5094 months",
-    "Net position of 535000.00 SAR after expected inflows of 390000.00 SAR provides a buffer against short-term cash flow variations"
+    "- Available cash of SAR 400000.00 covers due outflows of SAR 255000.00 over the 30-day horizon, a coverage_ratio of 3.0980",
+    "- Expected inflows of SAR 390000.00 exceed due outflows, leaving a net_position of SAR 535000.00",
+    "- Against a monthly_operating_outflow of SAR 265000.00, months_covered is 1.5094"
   ],
   "sample": true
 }

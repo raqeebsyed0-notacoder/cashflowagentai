@@ -1,0 +1,9 @@
+{
+  "area": "margin",
+  "claim": "/home/euphoria/euphoria-v2/work/cashflowagentai/fleet/outbox/financial-analyst.json",
+  "command": "PYTHONPATH=src python3 fleet/nodes/dump.py margin",
+  "engine": "src/cashflow/verification.py recompute()",
+  "match": true,
+  "mismatched_keys": [],
+  "node": "financial-analyst"
+}

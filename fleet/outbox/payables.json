@@ -73,9 +73,9 @@
     ]
   },
   "interpretation": [
-    "- Overdue rent of $45000.00 is CRITICAL priority (14 days overdue)",
-    "- Utilities of $15000.00 due in 3 days is HIGH priority",
-    "- Payroll of $120000.00 due in 13 days is HIGH priority"
+    "- The schedule is fixed at five sample obligations totaling 285000.00, ordered by priority then due date: National Rent 45000.00 CRITICAL, Utilities Co 15000.00 HIGH, Staff Payroll 120000.00 HIGH, Prime Materials 75000.00 MEDIUM, Logistics Partner 30000.00 LOW.",
+    "- Settlement timing: rent is past due (2026-10-01); utilities fall due in 3 days (2026-10-18) and payroll in 13 days (2026-10-28), so the first three obligations cluster inside the first month; Prime Materials is 21 days out (2026-11-05) and Logistics Partner 66 days out (2026-12-20).",
+    "- Cash impact: the schedule is a net outflow of 285000.00 across the window, separate from the cash account balance; cumulative payables reach 180000.00 by payroll and 255000.00 by Prime Materials, making payroll the largest single exposure at 120000.00, with the two later supplier lines (75000.00 and 30000.00) lower priority."
   ],
   "sample": true
 }

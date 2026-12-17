@@ -42,6 +42,7 @@
       "opening_cash": "400000.00",
       "scenario": "conservative"
     },
+    "dataset_label": "SAMPLE - Euphoria Trading Co. (invented sample business, not a real company)",
     "expected": {
       "closing_cash": "911050.00",
       "minimum_cash": "400000.00",
@@ -119,18 +120,17 @@
       "months": 3,
       "opening_cash": "400000.00",
       "scenario": "optimistic"
-    },
-    "dataset_label": "SAMPLE - Euphoria Trading Co. (invented sample business, not a real company)"
+    }
   },
-  "closing_cash": [
-    "conservative",
-    "expected",
-    "optimistic"
-  ],
+  "closing_cash": {
+    "conservative": "817450.00",
+    "expected": "911050.00",
+    "optimistic": "953200.00"
+  },
   "interpretation": [
-    "Conservative scenario closing cash of SAR 817450.00 covers 3 months with 70% collection rate, minimum cash SAR 400000.00",
-    "Expected scenario closing cash of SAR 911050.00 covers 3 months with 90% collection rate and 1% monthly revenue growth, minimum cash SAR 400000.00",
-    "Optimistic scenario closing cash of SAR 953200.00 covers 3 months with 98% collection rate and 2% monthly revenue growth, minimum cash SAR 400000.00"
+    "Conservative keeps 70% collection (inflow 105000.00 every month), holds revenue flat at 300000.00 and grows costs 1% monthly, so operating expenses run 85000.00, 85850.00, 86700.00; net cash flow is 140000.00, 139150.00, 138300.00 and closing cash ends at 817450.00 from the 400000.00 opening, with minimum cash never below 400000.00",
+    "Expected collects 90% (inflow 135000.00 every month) with 1% monthly revenue growth and 1% monthly cost growth: revenue goes 300000.00, 303000.00, 306000.00, gross margin 120000.00, 121200.00, 122400.00, operating expenses 85000.00, 85850.00, 86700.00, net cash flow 170000.00, 170350.00, 170700.00, closing cash 911050.00, minimum cash 400000.00",
+    "Optimistic collects 98% (inflow 147000.00 every month) with 2% monthly revenue growth and flat costs at 85000.00: revenue goes 300000.00, 306000.00, 312000.00, gross margin 120000.00, 122400.00, 124800.00, net cash flow 182000.00, 184400.00, 186800.00, closing cash 953200.00, minimum cash 400000.00"
   ],
   "sample": true
 }

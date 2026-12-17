@@ -38,15 +38,17 @@
   ],
   "recommendation": "revenue-expansion",
   "judging_number": "3.0980 from cash-flow-analyst",
+  "judging_basis": "Liquidity headroom: available_cash 400000.00 covers due_outflows 255000.00 over the 30-day horizon at coverage_ratio 3.0980 (cash-flow-analyst), and risk-analyst records cash_coverage 3.0980 at severity 0, so the recommended revenue expansion is funded without a coverage breach.",
   "assumptions": [
     "Gross margin of 40.00% is maintained while revenue grows (financial-analyst: gross_margin_pct 40.00).",
-    "Break-even revenue of 212500.00 SAR stays stable as volumes and prices move (financial-analyst: break_even_revenue).",
-    "Operating expenses of 85000.00 SAR per month stay within the 32.08% cost share (financial-analyst: operating_expenses, operating_expenses_share_pct).",
+    "Break-even revenue of 212500.00 stays stable as volumes and prices move (financial-analyst: break_even_revenue).",
+    "Operating expenses of 85000.00 per month stay within the 32.08% cost share (financial-analyst: operating_expenses, operating_expenses_share_pct).",
     "The 3.0980 coverage ratio holds through the expansion window and leaves headroom over 30-day due outflows of 255000.00 (cash-flow-analyst: coverage_ratio, due_outflows).",
-    "Runway of 1.5094 months at monthly operating outflow of 265000.00 is not eroded because monthly net cash flow is positive in every forecast scenario (forecasting: expected.monthly.net_cash_flow 170000.00 and conservative.monthly.net_cash_flow 140000.00).",
-    "Overdue receivables (0.6667, severity 3) and customer concentration (0.4000, severity 2) are managed without stalling collections, and even the 70% collection conservative case closes at 817450.00 with minimum cash at 400000.00 (risk-analyst: overdue_receivables, customer_concentration; forecasting: conservative.closing_cash, conservative.minimum_cash).",
+    "Runway of 1.5094 months at monthly operating outflow of 265000.00 from cash-flow-analyst is not eroded because monthly net cash flow is positive in every forecast scenario (forecasting: expected.monthly.net_cash_flow 170000.00 and conservative.monthly.net_cash_flow 140000.00).",
+    "Overdue receivables (0.6667, severity 3) and customer concentration (0.4000, severity 2) from risk-analyst are managed without stalling collections, and even the 70% collection conservative case in forecasting closes at 817450.00 with minimum cash at 400000.00 (risk-analyst: overdue_receivables, customer_concentration; forecasting: conservative.closing_cash, conservative.minimum_cash).",
     "All figures describe the invented sample business SAMPLE - Euphoria Trading Co., not a real company (financial-analyst: dataset_label)."
   ],
+  "rationale": "Revenue expansion is recommended because break_even_revenue 212500.00 is set against monthly_revenue 300000.00, with gross_margin_pct 40.00 and operating_margin_pct 11.67 (financial-analyst), coverage_ratio 3.0980 (cash-flow-analyst), and conservative closing cash of 817450.00 with minimum cash 400000.00 (forecasting). Efficiency expansion protects margin but depends on cutting operating_expenses 85000.00 (financial-analyst) while overdue_payables sit at severity 3 (risk-analyst). Cash expansion only preserves the 400000.00 buffer (cash-flow-analyst) at 1.5094 months of runway (cash-flow-analyst).",
   "sources": [
     "financial-analyst",
     "cash-flow-analyst",

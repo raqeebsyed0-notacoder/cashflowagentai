@@ -60,9 +60,9 @@
     "total_severity": 8
   },
   "interpretation": [
-    "- overdue_receivables: severity 3 (measure 0.6667) - overdue receivables exceed 50% of total",
-    "- overdue_payables: severity 3 (measure 0.1125) - overdue payables are 11.25% of available cash",
-    "- customer_concentration: severity 2 (measure 0.4000) - largest receivable client controls 40% of receivables"
+    "- overdue_receivables is the headline pressure at a measure of 0.6667 with severity 3: most of the receivables book is past due, so collections are the first lever",
+    "- overdue_payables is also at severity 3 with a measure of 0.1125, meaning overdue payables equal 0.1125 of available cash",
+    "- customer_concentration is at 0.4000 with severity 2 while cash_coverage 3.0980 and gross_margin 40.0000 are both severity 0, giving total_severity 8 and highest_code overdue_receivables"
   ],
   "sample": true
 }

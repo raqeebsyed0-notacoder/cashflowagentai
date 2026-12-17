@@ -133,6 +133,29 @@ in the arithmetic, which is what makes the comparison repeatable.
    python3 fleet/verify_run.py .omh/runtime/runs/expansion-20261217T0544Z
    ```
 
+   The collector writes six things into the run directory: `run.json`,
+   `delegation.json`, `events.jsonl`, `routing.json` (the route each node was
+   observed on, from the ledger's `observed_route`), `cost.json` (tokens and
+   estimated cost per node session, the lead session, and the total, read from
+   `session_model_usage`) and `evidence/` (each node's declared output copied in
+   with its sha256, plus `index.json`). A node that is dispatched twice inside
+   the declared repair budget must be named with `--repair <node>`; the earlier
+   attempt is kept in the record and the unmarked case still fails.
+
+5. Read the transcript a person can follow:
+
+   ```
+   python3 fleet/inspect_run.py --list
+   python3 fleet/inspect_run.py <run-id>
+   python3 fleet/inspect_run.py <run-id> --json
+   ```
+
+   It prints the routing decision, child session, tool calls, evidence digest,
+   every verification verdict and check, what was blocked or left for the
+   Director, and the token and cost lines. It reads only the run directory, so a
+   node missing from `delegation.json` is missing from the view, and a missing
+   file is reported rather than filled in.
+
 ## What the verifier reads, and why it is not self report
 
 The judge is the run directory, never the orchestrator's own status line.

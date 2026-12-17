@@ -1,0 +1,9 @@
+{
+  "area": "risk",
+  "claim": "/home/euphoria/euphoria-v2/work/cashflowagentai/fleet/outbox/risk-analyst.json",
+  "command": "PYTHONPATH=src python3 fleet/nodes/dump.py risk",
+  "engine": "src/cashflow/verification.py recompute()",
+  "match": true,
+  "mismatched_keys": [],
+  "node": "risk-analyst"
+}

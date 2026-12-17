@@ -55,9 +55,9 @@
     "total": "450000.00"
   },
   "interpretation": [
-    "- Total receivables: 450000.00",
-    "- Overdue share: 0.6667",
-    "- Current portion: 150000.00"
+    "Total receivables stand at SAR 450000.00 across four client balances, split 150000.00 current, 120000.00 one to thirty days overdue and 180000.00 thirty-one to sixty days overdue, with nothing in the sixty-one-plus bucket at 0.",
+    "The overdue share is 0.6667 of the total, i.e. 300000.00 of SAR 450000.00 is already past its due date, so roughly two thirds of what the business is owed is not yet collectable in time.",
+    "Exposure is concentrated rather than diffuse: one client at 180000.00 accounts for 40 days overdue and a second at 120000.00 for 5 days, together carrying the whole overdue balance, while the two current balances belong to clients not yet due at all."
   ],
   "sample": true
 }

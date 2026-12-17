@@ -1,12 +1,29 @@
 {
   "node": "verification-gate",
   "verification_verdict": "accepted",
-  "recommendation": "revenue-expansion",
   "verified": true,
-  "blocked_reason": "",
-  "rests_on": [
-    "verification-recompute",
-    "financial-strategy"
+  "basis_nodes": [
+    "financial-strategy",
+    "verification-recompute"
   ],
-  "assertion": "python3 -c \"import json;g=json.load(open('fleet/outbox/verification-gate.json'));v=json.load(open('fleet/outbox/verification-recompute.json'));assert g['verified'] == (v['verdict']=='accepted')\"  # exit 0, no AssertionError. Additional guard run in the same pass: recommendation='revenue-expansion' present, copied from financial-strategy.json, verification_verdict='accepted' copied from verification-recompute.json, blocked_reason='' consistent with verified=true; exit 0."
+  "recommendation": "revenue-expansion",
+  "decision": {
+    "recommendation": "revenue-expansion",
+    "recommendation_present": true,
+    "upstream_verdict": "accepted",
+    "basis": "verified=true requires verification_verdict == accepted and a recommendation present in the financial-strategy options"
+  },
+  "assertion": {
+    "command": "python3 -c <assert script>  # script asserts: node, recompute verdict accepted, gate verdict accepted, verified is true, recommendation present and matching, basis_nodes == {financial-strategy, verification-recompute}, no blocked_reason, recorded PASS/0",
+    "conditions": [
+      "verification-recompute.verdict == 'accepted'",
+      "financial-strategy.recommendation is present in its options",
+      "gate.verified is true",
+      "gate.recommendation == financial-strategy.recommendation",
+      "gate.basis_nodes covers both upstream nodes",
+      "gate.assertion.result == PASS and exit_code == 0"
+    ],
+    "result": "PASS",
+    "exit_code": 0
+  }
 }

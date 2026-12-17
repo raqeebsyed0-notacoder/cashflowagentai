@@ -156,6 +156,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── fleet/dag_lib.py
 ├── fleet/expansion-dag-l14.json
 ├── fleet/expansion-dag.json
+├── fleet/inspect_run.py
 ├── fleet/nodes/dump.py
 ├── fleet/nodes/verify_area.py
 ├── fleet/outbox/cash-flow-analyst.json
@@ -169,6 +170,12 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── fleet/outbox/verification-gate.json
 ├── fleet/outbox/verification-recompute.json
 ├── fleet/outbox/verification-run.json
+├── fleet/outbox/verify-cash-position.json
+├── fleet/outbox/verify-forecast.json
+├── fleet/outbox/verify-margin.json
+├── fleet/outbox/verify-payables.json
+├── fleet/outbox/verify-receivables.json
+├── fleet/outbox/verify-risk.json
 ├── fleet/tests/test_validate_dag.py
 ├── fleet/tests/test_verify_run.py
 ├── fleet/validate_dag.py
@@ -203,6 +210,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── src/cashflow/discount.py
 ├── src/cashflow/engine.py
 ├── src/cashflow/gulf.py
+├── src/cashflow/inspect.py
 ├── src/cashflow/models.py
 ├── src/cashflow/sample.py
 ├── src/cashflow/verification.py
@@ -228,6 +236,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── tests/test_audit.py
 ├── tests/test_demo_cli.py
 ├── tests/test_flow.py
+├── tests/test_inspect.py
 ├── tests/test_readme_paths.py
 ├── tests/test_samples.py
 ├── tests/test_settlement.py
@@ -281,6 +290,37 @@ PYTHONPATH=src python3 -m pytest tests/test_verification_gate.py -q
 Measured on the sample claims: six areas recomputed with zero mismatches, all five crossings `PASS`, the gate `verified` true for recommendation `revenue-expansion`, and one reporting dispatch. Fault injection corrupts one figure in each of the six areas in turn; the comparison fails and the lane stops at the specialists to verification crossing with no downstream dispatch. Removing or emptying a verify node makes `fleet/verify_crossings.py` exit 1, so an analysis figure cannot reach the Director with nothing between the two.
 
 The archived run at `.omh/runtime/runs/expansion-20261217T0544Z` was executed against `fleet/expansion-dag-l14.json`, the eleven node graph of that lane. The current graph adds the six per area verify nodes, and a run is always judged against the graph it ran under.
+
+
+
+## Inspecting a recorded run (L16)
+
+Rule 9 asks that agent work be inspectable. `src/cashflow/inspect.py` reads one recorded run directory and prints a transcript in seven blocks: the run facts, the routing decision for every node, the child session and tool calls behind each node, the artefact each node left with its sha256, every verification verdict and every check that fired, what was blocked or left for the Director, and the tokens and cost spent.
+
+```bash
+PYTHONPATH=src python3 -m cashflow.inspect --list
+PYTHONPATH=src python3 -m cashflow.inspect inspect-20261217T0644Z
+PYTHONPATH=src python3 fleet/inspect_run.py inspect-20261217T0644Z --json
+```
+
+The view is read only and offline: it calls no model and recomputes no figure. A node absent from `delegation.json` is absent from every block, even when `routing.json`, `cost.json` or `evidence/` still name it, and the header counts those records instead of showing them. Where a file is missing the transcript says so rather than filling the gap, so a run with no `routing.json` prints `route not recorded` against every node instead of an invented route.
+
+`fleet/collect_delegation.py` writes the run directory from the Hermes store and the OMH delegation ledger:
+
+| File | Holds |
+|---|---|
+| `run.json` | run id, graph path, goal, node and dispatch counts, provenance paths, declared repairs |
+| `delegation.json` | one record per dispatched node: child session, spawn depth, exit reason, tool calls, attempts |
+| `events.jsonl` | dispatched, tool calls and finished per node, plus `child_repaired` for a declared repair cycle |
+| `routing.json` | the route each node was observed on, from the ledger's `observed_route` |
+| `cost.json` | tokens and estimated cost per node session, for the lead session, and in total |
+| `evidence/` | each node's declared output copied in with its sha256, plus `index.json` |
+
+Measured on the seventeen node run `inspect-20261217T0644Z`, executed against the current graph: 17 of 17 dispatches mapped to real child sessions at spawn depth 1, 17 routes recorded, 17 artefacts present, nine verification verdicts (six per area accepted, the aggregate recomputation accepted, the gate approved for `revenue-expansion`, and the whole run accepted) with four checks C1 to C4 all passing, no blocked node, three workflows prepared and none executed, and 1,059,762 input tokens, 256,463 output tokens and 0.107467 USD estimated cost.
+
+A node that is re-dispatched inside the declared repair budget is recorded as an attempt, not silently as a second dispatch: `--repair NODE` must name it, the superseded session is kept in `repairs`, and the transcript prints the attempt count. Repeating a node without that flag still fails collection, so an accidental duplicate stays visible.
+
+`tests/test_inspect.py` writes a run directory on disk and asserts each block, that a node which only appears in routing, cost or evidence never reaches the view, that every verdict and every check is printed, that a missing file is reported instead of invented, and that the transcript carries no em dash and no en dash.
 
 
 

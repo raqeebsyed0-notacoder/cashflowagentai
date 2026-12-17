@@ -3,12 +3,42 @@
   "recommendation": "revenue-expansion",
   "verified": true,
   "executed": false,
-  "status_sentence": "Nothing has run: these three workflows are only planned and permitted after Director approval, and no workflow has been executed.",
+  "status_sentence": "Nothing ran: these three workflows are only planned and permitted after Director approval, and no workflow has been executed.",
+  "preconditions": {
+    "approval": "Director approval of financial-strategy.recommendation (revenue-expansion)",
+    "verification_gate": {
+      "verification_verdict": "accepted",
+      "verified": true,
+      "recommendation": "revenue-expansion",
+      "basis_nodes": [
+        "financial-strategy",
+        "verification-recompute"
+      ],
+      "assertion_result": "PASS",
+      "assertion_exit_code": 0
+    },
+    "gate_conditions_must_hold": [
+      "verification-recompute.verdict == 'accepted'",
+      "financial-strategy.recommendation is present in its options",
+      "gate.verified is true",
+      "gate.recommendation == financial-strategy.recommendation",
+      "gate.basis_nodes covers both upstream nodes",
+      "gate.assertion.result == PASS and exit_code == 0",
+      "no blocked_reason"
+    ]
+  },
   "workflows": [
     {
       "id": "wf-01-revenue-expansion-scenario",
       "label": "Re-run the revenue-expansion scenario forecast (monthly revenue, gross margin, break-even)",
-      "approval_required": true,
+      "approval_required": "Director approval of the revenue-expansion recommendation (financial-strategy.recommendation = revenue-expansion), recorded only while the verification gate remains accepted with verified true and no blocked_reason",
+      "figures_it_uses": {
+        "monthly_revenue": "300000.00 from financial-analyst",
+        "break_even_revenue": "212500.00 from financial-analyst",
+        "gross_margin_pct": "40.00 from financial-analyst",
+        "operating_margin_pct": "11.67 from financial-analyst",
+        "conservative_closing_cash": "817450.00 from forecasting"
+      },
       "audit_fields": {
         "written": [
           "node",
@@ -20,15 +50,25 @@
           "approved_at",
           "generated_at",
           "inputs_digest",
-          "output"
+          "output",
+          "monthly_revenue 300000.00",
+          "break_even_revenue 212500.00",
+          "gross_margin_pct 40.00",
+          "operating_margin_pct 11.67"
         ],
         "record": "fleet/outbox/forecast.json"
-      }
+      },
+      "executed": false
     },
     {
       "id": "wf-02-revenue-expansion-risk-check",
       "label": "Re-run the risk assessment for overdue receivables and customer concentration under the growth scenario",
-      "approval_required": true,
+      "approval_required": "The Director approval recorded by wf-01-revenue-expansion-scenario, plus fresh Director approval only if financial-strategy or verification-gate changes after that approval",
+      "figures_it_uses": {
+        "overdue_receivables": "severity 3, measure 0.6667 from risk-analyst",
+        "customer_concentration": "severity 2, measure 0.4000 from risk-analyst",
+        "coverage_ratio": "3.0980 from cash-flow-analyst"
+      },
       "audit_fields": {
         "written": [
           "node",
@@ -40,15 +80,28 @@
           "approved_at",
           "generated_at",
           "inputs_digest",
-          "output"
+          "output",
+          "overdue_receivables severity 3 measure 0.6667",
+          "customer_concentration severity 2 measure 0.4000",
+          "coverage_ratio 3.0980"
         ],
         "record": "fleet/outbox/risk-analyst.json"
-      }
+      },
+      "executed": false
     },
     {
       "id": "wf-03-revenue-expansion-verification",
       "label": "Re-run verification recompute and the verification-gate assertion for revenue-expansion",
-      "approval_required": true,
+      "approval_required": "The Director approval recorded by wf-01-revenue-expansion-scenario, plus the gate assertion re-run and required to return PASS with exit_code 0 before this workflow is released",
+      "preconditions": [
+        "verification-recompute.verdict == 'accepted'",
+        "financial-strategy.recommendation is present in its options",
+        "gate.verified is true",
+        "gate.recommendation == financial-strategy.recommendation",
+        "gate.basis_nodes covers both upstream nodes",
+        "gate.assertion.result == PASS and exit_code == 0",
+        "no blocked_reason"
+      ],
       "audit_fields": {
         "written": [
           "node",
@@ -60,10 +113,15 @@
           "approved_at",
           "generated_at",
           "inputs_digest",
-          "output"
+          "output",
+          "verification_verdict accepted",
+          "basis_nodes financial-strategy, verification-recompute",
+          "assertion_result PASS",
+          "assertion_exit_code 0"
         ],
         "record": "fleet/outbox/verification-gate.json"
-      }
+      },
+      "executed": false
     }
   ]
 }

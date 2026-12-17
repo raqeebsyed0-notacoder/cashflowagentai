@@ -1,0 +1,9 @@
+{
+  "area": "receivables",
+  "claim": "/home/euphoria/euphoria-v2/work/cashflowagentai/fleet/outbox/receivables.json",
+  "command": "PYTHONPATH=src python3 fleet/nodes/dump.py receivables",
+  "engine": "src/cashflow/verification.py recompute()",
+  "match": true,
+  "mismatched_keys": [],
+  "node": "receivables"
+}

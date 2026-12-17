@@ -1,0 +1,9 @@
+{
+  "area": "forecast",
+  "claim": "/home/euphoria/euphoria-v2/work/cashflowagentai/fleet/outbox/forecasting.json",
+  "command": "PYTHONPATH=src python3 fleet/nodes/dump.py forecast",
+  "engine": "src/cashflow/verification.py recompute()",
+  "match": true,
+  "mismatched_keys": [],
+  "node": "forecasting"
+}
