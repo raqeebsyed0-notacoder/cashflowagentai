@@ -16,9 +16,9 @@
     "net_position": "535000.00"
   },
   "interpretation": [
-    "- Coverage of the 30-day window is 3.0980: available cash of SAR 400000.00 plus expected inflows of SAR 390000.00 meets due outflows of SAR 255000.00 with more than threefold room before any expansion spend.",
-    "- Expected inflows of SAR 390000.00 exceed due outflows of SAR 255000.00, so the net_position before expansion is SAR 535000.00.",
-    "- Against a monthly_operating_outflow of SAR 265000.00, cash alone covers months_covered of 1.5094, a runway of about a month and a half."
+    "Available cash is 400000.00 SAR across two sample accounts and 390000.00 SAR of receivables fall inside the window, leaving 535000.00 SAR net after 255000.00 SAR of due outflows.",
+    "Coverage of 3.0980 says cash plus expected inflows meet the due outflows more than three times over, while the monthly operating outflow of 265000.00 SAR leaves 1.5094 months of cash on hand.",
+    "The net position is positive but the 1.5094 month horizon is thin for expansion, so the case rests on collecting overdue receivables before new commitments are taken; this is an invented sample business, not a real company."
   ],
   "sample": true
 }
