@@ -169,6 +169,13 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── skills/cfo/scripts/check_readme_role_mapping.py
 ├── skills/cfo/scripts/validate_skills.py
 ├── src/cashflow/__init__.py
+├── src/cashflow/analysis/__init__.py
+├── src/cashflow/analysis/cash_position.py
+├── src/cashflow/analysis/cost_margin.py
+├── src/cashflow/analysis/dataset.py
+├── src/cashflow/analysis/forecast.py
+├── src/cashflow/analysis/payables.py
+├── src/cashflow/analysis/risk.py
 ├── src/cashflow/audit.py
 ├── src/cashflow/discount.py
 ├── src/cashflow/engine.py
@@ -183,6 +190,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── src/demo/README.md
 ├── src/demo/demo.py
 ├── src/demo/samples/gcc_sme.json
+├── src/demo/samples/financials/sample_company.json
 ├── src/demo/samples/saudi_enterprise.json
 ├── technical.md
 ├── tests/check_readme_paths.py
@@ -192,6 +200,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── tests/pins/test_def_l8.py
 ├── tests/pins/test_def_l9.py
 ├── tests/test_approval_guard.py
+├── tests/test_analysis.py
 ├── tests/test_audit.py
 ├── tests/test_demo_cli.py
 ├── tests/test_flow.py
@@ -203,6 +212,23 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── tests/test_web_probe.py
 ├── tests/test_web_server_lifecycle.py
 ```
+
+
+## Deterministic analysis modules (L13)
+
+`src/cashflow/analysis` holds the financial analysis the specialist agents read. Every function is pure Python over the labelled sample dataset: no model call, no network and no clock read in the computation path. Each figure can therefore be recomputed independently by a verifier instead of being taken on trust.
+
+The input is `src/demo/samples/financials/sample_company.json`. Every record in it carries `"sample": true` and a `label` that starts with `SAMPLE`, and `validate_sample_labels()` returns the ids of any record that is missing either, so an unlabelled figure cannot slip through.
+
+| Module | Function | Returns |
+|---|---|---|
+| `cash_position.py` | `cash_position(dataset, as_of, horizon_days)` | available cash, expected inflows, due outflows, net position, coverage ratio, months of operating cost covered |
+| `payables.py` | `payables_schedule(dataset, as_of)` | payables ordered by priority score then due date, with a running total |
+| `cost_margin.py` | `margin_report(dataset)` | gross margin, operating profit, margin percentages, break-even revenue |
+| `risk.py` | `risk_summary(dataset, as_of)` | five scored risk signals with the record ids behind each one |
+| `forecast.py` | `forecast_scenarios(dataset, as_of)` | conservative, expected and optimistic closing cash, month by month |
+
+The sample business is invented and labelled as such: cash 400,000.00, receivables 450,000.00, payables 285,000.00, monthly revenue 300,000.00, cost of sales 180,000.00 and operating expenses 85,000.00, as of 2026-10-15. `tests/test_analysis.py` asserts a hand-computed value for each area, including every scenario's closing cash.
 
 ## Running the existing prototype
 

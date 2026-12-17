@@ -1,0 +1,136 @@
+{
+  "label": "SAMPLE - Euphoria Trading Co. (invented sample business, not a real company)",
+  "sample": true,
+  "currency": "SAR",
+  "as_of": "2026-10-15",
+  "cash_accounts": [
+    {
+      "id": "CASH-001",
+      "label": "SAMPLE cash account - operating",
+      "sample": true,
+      "balance": "250000.00"
+    },
+    {
+      "id": "CASH-002",
+      "label": "SAMPLE cash account - reserve",
+      "sample": true,
+      "balance": "150000.00"
+    }
+  ],
+  "receivables": [
+    {
+      "id": "AR-001",
+      "label": "SAMPLE receivable - overdue 40 days",
+      "sample": true,
+      "client": "Al Noor Retail",
+      "amount": "180000.00",
+      "due_date": "2026-09-05"
+    },
+    {
+      "id": "AR-002",
+      "label": "SAMPLE receivable - overdue 5 days",
+      "sample": true,
+      "client": "Gulf Build Co",
+      "amount": "120000.00",
+      "due_date": "2026-10-10"
+    },
+    {
+      "id": "AR-003",
+      "label": "SAMPLE receivable - due in 20 days",
+      "sample": true,
+      "client": "Marina Foods",
+      "amount": "90000.00",
+      "due_date": "2026-11-04"
+    },
+    {
+      "id": "AR-004",
+      "label": "SAMPLE receivable - due in 60 days",
+      "sample": true,
+      "client": "Desert Star",
+      "amount": "60000.00",
+      "due_date": "2026-12-14"
+    }
+  ],
+  "payables": [
+    {
+      "id": "AP-001",
+      "label": "SAMPLE payable - rent, overdue",
+      "sample": true,
+      "supplier": "National Rent",
+      "category": "rent",
+      "amount": "45000.00",
+      "due_date": "2026-10-01"
+    },
+    {
+      "id": "AP-002",
+      "label": "SAMPLE payable - payroll, due in 13 days",
+      "sample": true,
+      "supplier": "Staff Payroll",
+      "category": "payroll",
+      "amount": "120000.00",
+      "due_date": "2026-10-28"
+    },
+    {
+      "id": "AP-003",
+      "label": "SAMPLE payable - supplier, due in 21 days",
+      "sample": true,
+      "supplier": "Prime Materials",
+      "category": "supplier",
+      "amount": "75000.00",
+      "due_date": "2026-11-05"
+    },
+    {
+      "id": "AP-004",
+      "label": "SAMPLE payable - utilities, due in 3 days",
+      "sample": true,
+      "supplier": "Utilities Co",
+      "category": "utilities",
+      "amount": "15000.00",
+      "due_date": "2026-10-18"
+    },
+    {
+      "id": "AP-005",
+      "label": "SAMPLE payable - supplier, due in 66 days",
+      "sample": true,
+      "supplier": "Logistics Partner",
+      "category": "supplier",
+      "amount": "30000.00",
+      "due_date": "2026-12-20"
+    }
+  ],
+  "costs": {
+    "label": "SAMPLE monthly cost base",
+    "sample": true,
+    "monthly_revenue": "300000.00",
+    "cost_of_sales": "180000.00",
+    "operating_expenses": "85000.00"
+  },
+  "forecast_assumptions": {
+    "label": "SAMPLE forecast assumptions",
+    "sample": true,
+    "horizon_months": 3,
+    "scenarios": {
+      "conservative": {
+        "label": "SAMPLE scenario - conservative",
+        "sample": true,
+        "collection_rate": "0.70",
+        "revenue_growth_monthly": "0.00",
+        "cost_growth_monthly": "0.01"
+      },
+      "expected": {
+        "label": "SAMPLE scenario - expected",
+        "sample": true,
+        "collection_rate": "0.90",
+        "revenue_growth_monthly": "0.01",
+        "cost_growth_monthly": "0.01"
+      },
+      "optimistic": {
+        "label": "SAMPLE scenario - optimistic",
+        "sample": true,
+        "collection_rate": "0.98",
+        "revenue_growth_monthly": "0.02",
+        "cost_growth_monthly": "0.00"
+      }
+    }
+  }
+}
