@@ -197,6 +197,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── requirements-dev.txt
 ├── requirements.txt
 ├── scripts/check_hermes_surface.py
+├── scripts/check_skills.py
 ├── scripts/demo.sh
 ├── skills/cfo/cfo-cash-flow-analyst/SKILL.md
 ├── skills/cfo/cfo-financial-analyst/SKILL.md
