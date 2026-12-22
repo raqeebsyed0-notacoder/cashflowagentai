@@ -94,6 +94,20 @@ def test_cash_position_10_day_horizon():
     assert cp.coverage_ratio == Decimal("11.6667")
 
 
+def test_cash_position_zero_outflows():
+    d = deepcopy(dataset())
+    d["payables"] = []
+    cp = cash_position(d, as_of=date(2026, 10, 15), horizon_days=30)
+    assert cp.available_cash == Decimal("400000.00")
+    assert cp.expected_inflows == Decimal("390000.00")
+    assert cp.due_outflows == Decimal("0.00")
+    assert cp.net_position == Decimal("790000.00")
+    # No outflows to cover: the guard returns 0 instead of dividing by zero.
+    assert cp.coverage_ratio == Decimal("0")
+    assert cp.monthly_operating_outflow == Decimal("265000.00")
+    assert cp.months_covered == Decimal("1.5094")
+
+
 def test_payables_priority_order():
     d = dataset()
     schedule = payables_schedule(d, as_of=date(2026, 10, 15))
@@ -116,6 +130,23 @@ def test_payable_priority_unknown_category():
     assert result.base_score == 0
     assert result.score == 0
     assert result.level == "LOW"
+
+
+def test_payable_priority_boundary_days():
+    as_of = date(2026, 10, 15)
+    template = {"id": "AP-B", "supplier": "B", "category": "supplier", "amount": "1000.00"}
+    # exactly 7 days: base 2 (due within 7), supplier weight 0 -> score 2, MEDIUM
+    seven = payable_priority({**template, "due_date": "2026-10-22"}, as_of)
+    assert (seven.base_score, seven.category_weight, seven.score, seven.level) == (2, 0, 2, "MEDIUM")
+    # exactly 30 days: base 1 -> score 1, MEDIUM
+    thirty = payable_priority({**template, "due_date": "2026-11-14"}, as_of)
+    assert (thirty.base_score, thirty.score, thirty.level) == (1, 1, "MEDIUM")
+    # 31 days: base 0 -> score 0, LOW
+    thirty_one = payable_priority({**template, "due_date": "2026-11-15"}, as_of)
+    assert (thirty_one.base_score, thirty_one.score, thirty_one.level) == (0, 0, "LOW")
+    # due today: not overdue, base 2
+    due_today = payable_priority({**template, "due_date": "2026-10-15"}, as_of)
+    assert (due_today.base_score, due_today.score) == (2, 2)
 
 
 def test_margin_report_figures():
@@ -209,6 +240,17 @@ def test_forecast_scenarios_ordered_conservative_expected_optimistic():
     d = dataset()
     fs = forecast_scenarios(d, as_of=date(2026, 10, 15))
     assert fs["conservative"].closing_cash < fs["expected"].closing_cash < fs["optimistic"].closing_cash
+
+
+def test_forecast_basis_inputs():
+    basis = forecast_basis(dataset())
+    assert basis["opening_cash"] == Decimal("400000.00")
+    assert basis["receivables_total"] == Decimal("450000.00")
+    assert basis["monthly_revenue"] == Decimal("300000.00")
+    # 180000.00 / 300000.00
+    assert basis["cogs_ratio"] == Decimal("0.6000")
+    assert basis["operating_expenses"] == Decimal("85000.00")
+    assert basis["currency"] == "SAR"
 
 
 def test_forecast_unknown_scenario_raises():
