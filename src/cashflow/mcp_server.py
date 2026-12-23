@@ -66,6 +66,7 @@ INVOICE_ID = demo_case.LARGE_INVOICE.invoice_id
 INVOICE_TOTAL = aed(demo_case.LARGE_INVOICE.total_fils)
 DUE_DATE = demo_case.LARGE_INVOICE_DUE_DATE.isoformat()
 EARLY_DATE = demo_case.EARLY_PAYMENT_DATE.isoformat()
+CONFIRM_BY_DATE = demo_case.CONFIRMATION_DEADLINE_DATE.isoformat()
 CAP_TEXT = f"{DIRECTOR_CAP_PERCENT} percent"
 
 
@@ -218,11 +219,21 @@ def _actions() -> list[dict]:
             "lowest": aed(base.lowest_fils),
             "lowest_date": base.lowest_date.isoformat(),
             "effect": (
-                f"No discount cost. If the invoice still arrives {demo_case.LATE_DAYS} days late, "
-                f"cash first goes negative on {late.first_negative_date.isoformat()} "
-                f"and bottoms at {aed(late.lowest_fils)}."
+                "No discount cost. This gives early warning only and "
+                "prevents no shortfall by itself. Confirming a date does "
+                "not protect against late payment. If the invoice still "
+                f"arrives {demo_case.LATE_DAYS} days late, cash first goes "
+                f"negative on {late.first_negative_date.isoformat()} and "
+                f"bottoms at {aed(late.lowest_fils)}. If the customer has "
+                f"not confirmed by {CONFIRM_BY_DATE}, ask the director to "
+                f"decide on the {CAP_TEXT} offer before {EARLY_DATE}."
             ),
-            "depends_on": f"Customer confirming and then paying on {DUE_DATE}.",
+            "depends_on": (
+                f"Customer confirming by {CONFIRM_BY_DATE} and then paying "
+                f"on {DUE_DATE}. No confirmation by {CONFIRM_BY_DATE} "
+                f"escalates to a director decision on the {CAP_TEXT} offer "
+                f"before {EARLY_DATE}."
+            ),
         },
         {
             "action_id": "offer_early_payment_2pct",
@@ -361,10 +372,11 @@ def prepare_pack(action_id: str) -> dict:
         )
     else:
         draft = (
-            f"Dear customer, please confirm that invoice {INVOICE_ID} of "
-            f"{INVOICE_TOTAL} will be paid on {DUE_DATE} as agreed. Early "
-            "confirmation helps us plan payroll and rent. Sample data, "
-            "simulated sending."
+            f"Dear customer, please confirm by {CONFIRM_BY_DATE} that "
+            f"invoice {INVOICE_ID} of {INVOICE_TOTAL} will be paid on "
+            f"{DUE_DATE} as agreed. Your confirmation gives us early "
+            "warning to plan payroll and rent. Sample data, simulated "
+            "sending."
         )
     pack = {
         "pack_id": f"pack-{uuid.uuid4().hex[:12]}",
@@ -375,7 +387,17 @@ def prepare_pack(action_id: str) -> dict:
             "Invented sample data only.",
             f"Director discount cap is {CAP_TEXT}.",
             "Nothing is sent for real. Sending is simulated after approval.",
-        ],
+        ] + (
+            [
+                "Confirming a date gives early warning only and prevents "
+                "no shortfall by itself.",
+                f"If the customer has not confirmed by {CONFIRM_BY_DATE}, "
+                f"ask the director to decide on the {CAP_TEXT} offer "
+                f"before {EARLY_DATE}.",
+            ]
+            if action_id == "confirm_payment_date"
+            else []
+        ),
         "label": SAMPLE_LABEL,
     }
     pack["content_hash"] = _content_hash(pack)

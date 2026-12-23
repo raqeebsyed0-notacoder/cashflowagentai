@@ -90,6 +90,13 @@ def test_actions_within_cap(tmp_path):
     actions = {a["action_id"]: a for a in out["actions"]}
     assert set(actions) == {"confirm_payment_date", "offer_early_payment_2pct"}
     assert actions["confirm_payment_date"]["cost_fils"] == 0
+    confirm = actions["confirm_payment_date"]
+    assert "early warning only" in confirm["effect"]
+    assert "prevents no shortfall by itself" in confirm["effect"]
+    assert "2027-01-08" in confirm["effect"]
+    assert "2027-01-15" in confirm["effect"]
+    assert "2027-01-08" in confirm["depends_on"]
+    assert "2027-01-15" in confirm["depends_on"]
     offer = actions["offer_early_payment_2pct"]
     assert offer["cost_fils"] == 1_920 * AED
     assert offer["receipt_fils"] == 94_080 * AED

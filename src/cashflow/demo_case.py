@@ -24,7 +24,7 @@ from .timeline import CashEvent, Invoice, Timeline, build_timeline, early_collec
 __all__ = [
     "DemoResult", "build_demo_timeline", "START_DATE", "OPENING_FILS",
     "LARGE_INVOICE", "LARGE_INVOICE_DUE_DATE", "EARLY_PAYMENT_DATE",
-    "LATE_DAYS", "DIRECTOR_CAP_PERCENT",
+    "CONFIRMATION_DEADLINE_DATE", "LATE_DAYS", "DIRECTOR_CAP_PERCENT",
 ]
 
 AED = 100
@@ -33,6 +33,9 @@ OPENING_FILS = 145_000 * AED
 HORIZON_DAYS = 90
 LARGE_INVOICE_DUE_DATE = date(2027, 2, 6)
 EARLY_PAYMENT_DATE = date(2027, 1, 15)
+# Escalation point: no confirmation by here, director decides on the
+# early payment offer before EARLY_PAYMENT_DATE. 2027-01-08.
+CONFIRMATION_DEADLINE_DATE = EARLY_PAYMENT_DATE - timedelta(days=7)
 LATE_DAYS = 30
 DIRECTOR_CAP_PERCENT = Decimal("2")
 
