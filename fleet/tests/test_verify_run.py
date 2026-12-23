@@ -1,19 +1,21 @@
-"""End-to-end tests for the fleet collector and the run verifier.
+"""End-to-end tests for the fleet run verifier.
 
 The recorded run was executed against fleet/expansion-dag-l14.json, the graph
 that run ran under. A run is always judged against its own graph: the current
 graph adds the per area verify nodes from L15, and a later run is collected
-against that one.
+against that one. The verifier therefore takes the graph from run.json when no
+--graph is given, and an explicit --graph still wins.
 
-The session fixture runs the real collector against the live Hermes session
-store and OMH delegation ledger into a temporary repository, then the
-verifier must accept that run.  Four tampered copies must each be rejected:
-a deleted dispatch record, a duplicated dispatch record, a spawn depth of
-two, and an emptied events.jsonl.
+The fixture loads the recorded run directory (run.json, delegation.json and
+events.jsonl) into a temporary repository, with run.json pointing at the copy
+of the L14 graph in that repository, then the verifier must accept it. The
+archived delegation ledger was rotated away, so the run cannot be re-collected
+here; the recorded files are the evidence. Four tampered copies must each be
+rejected: a deleted dispatch record, a duplicated dispatch record, a spawn
+depth of two, and an emptied events.jsonl.
 """
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -22,21 +24,11 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-COLLECTOR = REPO / "fleet" / "collect_delegation.py"
 VERIFIER = REPO / "fleet" / "verify_run.py"
 GRAPH = REPO / "fleet" / "expansion-dag-l14.json"
-
-STATE_DB = Path(
-    os.environ.get(
-        "FLEET_STATE_DB",
-        "/home/euphoria/euphoria-v2/.hermes/profiles/techie-the-full-stack-developer/state.db",
-    )
-)
-LEDGER = Path(
-    os.environ.get(
-        "FLEET_LEDGER",
-        "/home/euphoria/euphoria-v2/.omh/runtime/delegation/local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7c-6e539cbf9428f3bc.json",
-    )
+CURRENT_GRAPH = REPO / "fleet" / "expansion-dag.json"
+ARCHIVED_RUN = Path(
+    "/home/euphoria/euphoria-v2/work/cashflowagentai/.omh/runtime/runs/expansion-20261217T0544Z"
 )
 RUN_ID = "test-expansion-20261217T0000Z"
 
@@ -49,51 +41,50 @@ CHECK_NAMES = (
 )
 
 
-def run_command(command):
-    return subprocess.run(command, capture_output=True, text=True)
+def run_command(command, cwd=None):
+    return subprocess.run(command, capture_output=True, text=True, cwd=cwd)
 
 
-def collector_command(run_id, repo):
-    return [
-        sys.executable,
-        str(COLLECTOR),
-        "--run-id",
-        run_id,
-        "--repo",
-        str(repo),
-        "--graph",
-        "fleet/expansion-dag.json",
-        "--state-db",
-        str(STATE_DB),
-        "--ledger",
-        str(LEDGER),
-    ]
+def verifier_command(run_dir, graph=None):
+    command = [sys.executable, str(VERIFIER), str(run_dir)]
+    if graph:
+        command += ["--graph", str(graph)]
+    return command
 
 
-def verifier_command(run_dir):
-    return [sys.executable, str(VERIFIER), str(run_dir), "--graph", str(GRAPH)]
+def load_archived_run(repo, run_graph_name):
+    """Copy the recorded run into repo and point its run.json at that repository's graph."""
+    run_dir = repo / ".omh" / "runtime" / "runs" / RUN_ID
+    shutil.copytree(ARCHIVED_RUN, run_dir)
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    run["dag_file"] = str(repo / "fleet" / run_graph_name)
+    (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+    return run_dir
 
 
 @pytest.fixture(scope="session")
 def good_run(tmp_path_factory):
-    """Collect the real expansion run into a temporary repository."""
+    """The recorded expansion run in a repository whose default graph is the L14 graph it ran under."""
     workspace = tmp_path_factory.mktemp("fleet-run")
     repo = workspace / "repo"
     (repo / "fleet").mkdir(parents=True)
     shutil.copyfile(GRAPH, repo / "fleet" / "expansion-dag.json")
+    return load_archived_run(repo, "expansion-dag.json")
 
-    result = run_command(collector_command(RUN_ID, repo))
-    assert result.returncode == 0, (
-        f"collector exited {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-    )
 
-    run_dir = repo / ".omh" / "runtime" / "runs" / RUN_ID
-    assert run_dir.is_dir(), f"missing run directory {run_dir}"
-    return run_dir
+@pytest.fixture(scope="session")
+def good_run_repo(tmp_path_factory):
+    """The recorded expansion run under the L14 graph, in a repository whose default graph is the current 17 node one."""
+    workspace = tmp_path_factory.mktemp("fleet-run-default")
+    repo = workspace / "repo"
+    (repo / "fleet").mkdir(parents=True)
+    shutil.copyfile(CURRENT_GRAPH, repo / "fleet" / "expansion-dag.json")
+    shutil.copyfile(GRAPH, repo / "fleet" / "expansion-dag-l14.json")
+    return repo, load_archived_run(repo, "expansion-dag-l14.json")
 
 
 def copy_run(source, tmp_path):
-    """Copy a collected run into a per-test temporary directory."""
+    """Copy a recorded run into a per-test temporary directory."""
     destination = tmp_path / "run"
     shutil.copytree(source, destination)
     return destination
@@ -175,3 +166,39 @@ def test_empty_events(good_run, tmp_path):
 
     result = expect_failure(run_dir, "tool_calls_present")
     assert "FAIL events_cover_nodes" in result.stdout
+
+
+def test_verifier_defaults_to_the_graph_the_run_used(good_run_repo):
+    """No --graph: the verifier must judge the run with the graph run.json records, not the current default."""
+    repo, run_dir = good_run_repo
+    result = run_command(verifier_command(run_dir))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "RESULT PASS" in result.stdout
+    assert "run.json dag_file" in result.stdout
+    assert "expansion-dag-l14.json" in result.stdout
+
+
+def test_current_graph_is_wrong_for_an_older_run(good_run_repo):
+    """The same run fails when explicitly judged against the current 17 node graph, which is the old default."""
+    repo, run_dir = good_run_repo
+    result = run_command(verifier_command(run_dir, graph=repo / "fleet" / "expansion-dag.json"))
+    assert result.returncode == 1, result.stdout
+    assert "RESULT FAIL" in result.stdout
+    assert "FAIL one_dispatch_per_specialist" in result.stdout
+
+
+def test_verifier_falls_back_to_default_graph_without_dag_file(good_run, tmp_path):
+    """A run that names no graph falls back to the repository default rather than failing on a missing path."""
+    run_dir = copy_run(good_run, tmp_path)
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    run.pop("dag_file", None)
+    (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+
+    default_repo = tmp_path / "default-repo"
+    (default_repo / "fleet").mkdir(parents=True)
+    shutil.copyfile(GRAPH, default_repo / "fleet" / "expansion-dag.json")
+
+    result = run_command(verifier_command(run_dir), cwd=str(default_repo))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "RESULT PASS" in result.stdout
+    assert "(default)" in result.stdout

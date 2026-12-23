@@ -167,14 +167,44 @@ def resolve_graph(graph_arg):
     return here if here.exists() else candidate
 
 
+DEFAULT_GRAPH = "fleet/expansion-dag.json"
+
+
+def resolve_run_graph(run_dir, graph_arg):
+    """The graph a run was judged against.
+
+    An explicit --graph wins. Otherwise the graph named by run.json's dag_file
+    wins: a run is always judged against the graph it ran under, and the
+    default graph can gain nodes (L15 added six verify nodes) that an older
+    run never dispatched. Only when the run names no readable graph does the
+    repository default apply.
+    """
+    if graph_arg:
+        return resolve_graph(graph_arg), "argument"
+    try:
+        run = load_json(run_dir / "run.json")
+    except (OSError, json.JSONDecodeError):
+        run = {}
+    dag_file = run.get("dag_file") if isinstance(run, dict) else None
+    if isinstance(dag_file, str) and dag_file:
+        candidate = Path(dag_file)
+        if not candidate.is_absolute():
+            candidate = Path.cwd() / candidate
+        if candidate.exists():
+            return candidate, "run.json dag_file"
+        print(f"warning: run.json dag_file does not exist ({candidate}); using {DEFAULT_GRAPH}", file=sys.stderr)
+    return resolve_graph(DEFAULT_GRAPH), "default"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Verify a collected fleet run directory against its dag graph.")
     parser.add_argument("run_dir", help="directory holding run.json, delegation.json and events.jsonl")
-    parser.add_argument("--graph", default="fleet/expansion-dag.json", help="dag graph json (default: fleet/expansion-dag.json)")
+    parser.add_argument("--graph", default=None, help="dag graph json (default: the graph run.json records, else fleet/expansion-dag.json)")
     args = parser.parse_args(argv)
 
     run_dir = Path(args.run_dir)
-    graph_path = resolve_graph(args.graph)
+    graph_path, graph_source = resolve_run_graph(run_dir, args.graph)
+    print(f"graph: {graph_path} ({graph_source})")
 
     try:
         graph = load_json(graph_path)

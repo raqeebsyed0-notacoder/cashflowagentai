@@ -133,6 +133,10 @@ in the arithmetic, which is what makes the comparison repeatable.
    python3 fleet/verify_run.py .omh/runtime/runs/expansion-20261217T0544Z
    ```
 
+   The verifier reads the graph path from `run.json` when `--graph` is not given, so
+   a run is always judged against the graph it ran under even after the current graph
+   gains nodes; pass `--graph` to override.
+
    The collector writes six things into the run directory: `run.json`,
    `delegation.json`, `events.jsonl`, `routing.json` (the route each node was
    observed on, from the ledger's `observed_route`), `cost.json` (tokens and
@@ -200,6 +204,11 @@ written by the process being judged, so it never decides the verdict alone.
   That run was executed against `fleet/expansion-dag-l14.json`, the eleven node
   graph of that lane; the current graph adds the six per area verify nodes, and
   a run is judged against the graph it ran under.
+- Both recorded runs pass with the default command. The eleven node run against
+  `expansion-dag-l14.json` and the seventeen node run `inspect-20261217T0644Z`
+  against `expansion-dag.json` each print `RESULT PASS`. Before this, the verifier
+  defaulted to the current seventeen node graph and rejected the eleven node run,
+  although `run.json` has recorded `dag_file` since it was collected.
 - Every one of the ten specialist figures was recomputed by the verification
   node and again by the lead with the same command: zero mismatches.
 - Real spawn depth 1: fifteen distinct children were dispatched from this
