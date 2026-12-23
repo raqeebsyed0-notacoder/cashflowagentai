@@ -1,6 +1,8 @@
-# CashFlowEngine AI — demo core dependencies.
+# CashFlowEngine AI dependencies.
 #
-# The engine itself is stdlib-only (no FastAPI, no DB, no network): it runs
-# entirely in-process. Tests need pytest only.
+# The calculation engine is stdlib-only. The MCP server
+# (cashflow.mcp_server) uses the official Python mcp SDK over stdio.
+# Tests need pytest, declared here and in requirements-dev.txt.
 
+mcp==2.4.1
 pytest>=8.0

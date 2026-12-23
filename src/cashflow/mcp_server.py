@@ -1,0 +1,445 @@
+"""CashFlow MCP server. Four tools, no approval tool.
+
+Sample data only, simulated sending only. Every figure comes from the
+timeline and demo case code. The agent using these tools cannot approve
+anything: approval is written only by the separate director command
+(cashflow.director_approve), a labelled stand-in for the portal, which
+binds approval to pack_id plus content hash. simulate_send refuses
+without that approval, refuses if the pack changed after approval, and
+works once.
+
+State (packs, approvals, sends) lives in a runtime JSON file, default
+data/mcp_state.json in the repo, overridable with CASHFLOW_MCP_STATE_FILE.
+The state file is director territory and unsigned: anyone with write
+access to it can forge an approval. That is accepted for this sample data
+prototype only, it is not production and approval here is not tamper
+proof. A portal with authenticated director identity replaces it before
+real data. State writes hold a file lock and the file is saved 0600 where
+the OS allows.
+
+Every tool call that reaches tool code, refusal, approval and simulated
+send is appended to the existing hash chained audit trail. Unhandled
+errors inside a tool become logged refusals, not crashes. Argument
+validation failures raised by the MCP SDK happen before tool code runs
+and are not audit logged.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import functools
+import hashlib
+import json
+import os
+import uuid
+from contextlib import contextmanager
+from datetime import timedelta
+from pathlib import Path
+
+from mcp.server.mcpserver import MCPServer
+
+from . import demo_case
+from .audit import AuditTrail, default_audit_path
+from .timeline import early_collection
+
+__all__ = [
+    "mcp", "main", "state_path", "load_state", "save_state", "state_lock",
+    "audit_log",
+]
+
+SCENARIOS = {
+    "base": "base",
+    "late_30": "large_invoice_30_days_late",
+    "early_2pct": "early_payment_2_percent",
+}
+DIRECTOR_CAP_PERCENT = demo_case.DIRECTOR_CAP_PERCENT
+SAMPLE_LABEL = "Sample data, simulated sending"
+
+
+def aed(fils: int) -> str:
+    sign = "-" if fils < 0 else ""
+    whole, rem = divmod(abs(fils), 100)
+    return f"AED {sign}{whole:,}.{rem:02d}"
+
+
+INVOICE_ID = demo_case.LARGE_INVOICE.invoice_id
+INVOICE_TOTAL = aed(demo_case.LARGE_INVOICE.total_fils)
+DUE_DATE = demo_case.LARGE_INVOICE_DUE_DATE.isoformat()
+EARLY_DATE = demo_case.EARLY_PAYMENT_DATE.isoformat()
+CAP_TEXT = f"{DIRECTOR_CAP_PERCENT} percent"
+
+
+def state_path() -> Path:
+    override = os.environ.get("CASHFLOW_MCP_STATE_FILE")
+    if override:
+        return Path(override)
+    repo_root = Path(__file__).resolve().parents[2]
+    return repo_root / "data" / "mcp_state.json"
+
+
+def load_state() -> dict:
+    path = state_path()
+    if not path.exists():
+        return {"packs": {}, "approvals": {}, "sends": {}}
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(state, dict) or any(
+        not isinstance(state.get(key), dict)
+        for key in ("packs", "approvals", "sends")
+    ):
+        raise ValueError(
+            "State file is corrupt: expected packs, approvals and sends objects."
+        )
+    return state
+
+
+def save_state(state: dict) -> None:
+    path = state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+    try:
+        tmp.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        tmp.replace(path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+@contextmanager
+def state_lock():
+    """Exclusive file lock around load, modify, save of the state file.
+
+    Linux demo scope, stdlib fcntl flock on a lock file beside the state.
+    """
+    path = state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = Path(str(path) + ".lock")
+    with open(lock_path, "a+", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def audit_log(tool: str, outcome: str, **extra) -> None:
+    AuditTrail(default_audit_path()).append(
+        kind="mcp_tool_call", by="cashflow-mcp", detail=outcome, tool=tool, **extra
+    )
+
+
+def _source_rows(scenario: str) -> list[dict]:
+    rows = [
+        {
+            "date": when.isoformat(),
+            "label": label,
+            "amount_fils": amount * demo_case.AED,
+            "amount": aed(amount * demo_case.AED),
+            "source_id": source_id,
+        }
+        for when, amount, label, source_id in demo_case._LEDGER
+    ]
+    invoice = demo_case.LARGE_INVOICE
+    due = demo_case.START_DATE + timedelta(days=invoice.due_day)
+    if scenario == "base":
+        rows.append(_invoice_row(due, invoice.total_fils, f"{INVOICE_ID} collected"))
+    elif scenario == "late_30":
+        rows.append(_invoice_row(due + timedelta(days=demo_case.LATE_DAYS), invoice.total_fils,
+                                 f"{INVOICE_ID} collected {demo_case.LATE_DAYS} days late"))
+    elif scenario == "early_2pct":
+        offer = early_collection(
+            invoice,
+            pay_day=(demo_case.EARLY_PAYMENT_DATE - demo_case.START_DATE).days,
+            discount_percent=DIRECTOR_CAP_PERCENT,
+            cap_percent=DIRECTOR_CAP_PERCENT,
+        )
+        rows.append(_invoice_row(demo_case.EARLY_PAYMENT_DATE, offer.receipt_fils,
+                                 f"{INVOICE_ID} paid early at {CAP_TEXT} discount"))
+    return sorted(rows, key=lambda r: r["date"])
+
+
+def _invoice_row(when: date, fils: int, label: str) -> dict:
+    return {
+        "date": when.isoformat(),
+        "label": label,
+        "amount_fils": fils,
+        "amount": aed(fils),
+        "source_id": INVOICE_ID,
+    }
+
+
+def _forecast(scenario: str) -> dict:
+    result = demo_case.build_demo_timeline(SCENARIOS[scenario])
+    return {
+        "ok": True,
+        "scenario": scenario,
+        "sample_data": True,
+        "label": SAMPLE_LABEL,
+        "opening_fils": demo_case.OPENING_FILS,
+        "opening": aed(demo_case.OPENING_FILS),
+        "start_date": demo_case.START_DATE.isoformat(),
+        "first_negative_date": (
+            result.first_negative_date.isoformat()
+            if result.first_negative_date
+            else None
+        ),
+        "lowest_fils": result.lowest_fils,
+        "lowest": aed(result.lowest_fils),
+        "lowest_date": result.lowest_date.isoformat(),
+        "source_rows": _source_rows(scenario),
+    }
+
+
+def _actions() -> list[dict]:
+    base = demo_case.build_demo_timeline("base")
+    late = demo_case.build_demo_timeline("large_invoice_30_days_late")
+    early = demo_case.build_demo_timeline("early_payment_2_percent")
+    offer = early_collection(
+        demo_case.LARGE_INVOICE,
+        pay_day=(demo_case.EARLY_PAYMENT_DATE - demo_case.START_DATE).days,
+        discount_percent=DIRECTOR_CAP_PERCENT,
+        cap_percent=DIRECTOR_CAP_PERCENT,
+    )
+    return [
+        {
+            "action_id": "confirm_payment_date",
+            "title": f"Confirm the {INVOICE_TOTAL} payment date with the customer",
+            "cost_fils": 0,
+            "cost": aed(0),
+            "receipt_fils": demo_case.LARGE_INVOICE.total_fils,
+            "lowest_fils": base.lowest_fils,
+            "lowest": aed(base.lowest_fils),
+            "lowest_date": base.lowest_date.isoformat(),
+            "effect": (
+                f"No discount cost. If the invoice still arrives {demo_case.LATE_DAYS} days late, "
+                f"cash first goes negative on {late.first_negative_date.isoformat()} "
+                f"and bottoms at {aed(late.lowest_fils)}."
+            ),
+            "depends_on": f"Customer confirming and then paying on {DUE_DATE}.",
+        },
+        {
+            "action_id": "offer_early_payment_2pct",
+            "title": f"Offer {CAP_TEXT} discount for payment on {EARLY_DATE}",
+            "cost_fils": offer.discount_fils,
+            "cost": aed(offer.discount_fils),
+            "receipt_fils": offer.receipt_fils,
+            "receipt": aed(offer.receipt_fils),
+            "discount_percent": str(DIRECTOR_CAP_PERCENT),
+            "director_cap_percent": str(DIRECTOR_CAP_PERCENT),
+            "lowest_fils": early.lowest_fils,
+            "lowest": aed(early.lowest_fils),
+            "lowest_date": early.lowest_date.isoformat(),
+            "effect": (
+                f"Costs {aed(offer.discount_fils)}. In the base case it buys "
+                f"nothing: the lowest balance falls from {aed(base.lowest_fils)} "
+                f"to {aed(early.lowest_fils)}. It protects against the late "
+                f"case, first negative {late.first_negative_date.isoformat()} "
+                f"and lowest {aed(late.lowest_fils)}, only if the customer "
+                "accepts and pays early."
+            ),
+            "depends_on": f"Customer accepting the offer and paying on {EARLY_DATE}.",
+        },
+    ]
+
+
+def _content_hash(pack: dict) -> str:
+    material = {
+        key: pack[key]
+        for key in ("pack_id", "action_id", "figures", "draft", "assumptions", "label")
+    }
+    canonical = json.dumps(material, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _refusal(tool: str, reason: str, **extra) -> dict:
+    audit_log(tool, "refused", reason=reason, **extra)
+    return {"ok": False, "refused": True, "reason": reason, "label": SAMPLE_LABEL}
+
+
+def _guarded(tool: str):
+    """Unhandled tool errors become audit logged refusals, never crashes."""
+
+    def wrap(fn):
+        @functools.wraps(fn)
+        def inner(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except Exception as exc:  # corrupt state, missing keys, IO errors
+                reason = f"Refused: {type(exc).__name__}: {exc}"
+                try:
+                    audit_log(tool, "refused", reason=reason)
+                except Exception:
+                    pass  # audit itself failing must not crash the tool
+                return {
+                    "ok": False, "refused": True, "reason": reason,
+                    "label": SAMPLE_LABEL,
+                }
+
+        return inner
+
+    return wrap
+
+
+mcp = MCPServer(
+    "cashflow",
+    instructions=(
+        "CashFlow review tools over invented sample data. Figures come from "
+        "code. You cannot approve anything. Sending is simulated only."
+    ),
+)
+
+
+@mcp.tool()
+@_guarded("run_forecast")
+def run_forecast(scenario: str) -> dict:
+    """Run one fixed demo scenario: base, late_30 or early_2pct."""
+    if scenario not in SCENARIOS:
+        return _refusal(
+            "run_forecast",
+            f"Unknown scenario {scenario!r}. Use base, late_30 or early_2pct.",
+            scenario=scenario,
+        )
+    result = _forecast(scenario)
+    audit_log(
+        "run_forecast", "ok", scenario=scenario,
+        lowest_fils=result["lowest_fils"], lowest_date=result["lowest_date"],
+    )
+    return result
+
+
+@mcp.tool()
+@_guarded("list_actions")
+def list_actions() -> dict:
+    """Allowed actions inside the director discount cap, with cost and effect."""
+    actions = _actions()
+    audit_log("list_actions", "ok", action_ids=[a["action_id"] for a in actions])
+    return {
+        "ok": True,
+        "sample_data": True,
+        "label": SAMPLE_LABEL,
+        "director_cap_percent": str(DIRECTOR_CAP_PERCENT),
+        "actions": actions,
+    }
+
+
+@mcp.tool()
+@_guarded("prepare_pack")
+def prepare_pack(action_id: str) -> dict:
+    """Prepare an approval pack for one action. This does not approve or send."""
+    actions = {a["action_id"]: a for a in _actions()}
+    if action_id not in actions:
+        return _refusal(
+            "prepare_pack", f"Unknown action_id {action_id!r}.", action_id=action_id
+        )
+    action = actions[action_id]
+    base = _forecast("base")
+    late = _forecast("late_30")
+    figures = {
+        "action": action,
+        "base_lowest_fils": base["lowest_fils"],
+        "base_lowest": base["lowest"],
+        "base_lowest_date": base["lowest_date"],
+        "late_first_negative_date": late["first_negative_date"],
+        "late_lowest_fils": late["lowest_fils"],
+        "late_lowest": late["lowest"],
+    }
+    if action_id == "offer_early_payment_2pct":
+        draft = (
+            f"Dear customer, if you can pay invoice {INVOICE_ID} of "
+            f"{INVOICE_TOTAL} on {EARLY_DATE} instead of {DUE_DATE}, we "
+            f"will apply a {CAP_TEXT} "
+            f"discount of {aed(action['cost_fils'])}, so you would pay "
+            f"{aed(action['receipt_fils'])}. Please confirm if this works for "
+            "you. Sample data, simulated sending."
+        )
+    else:
+        draft = (
+            f"Dear customer, please confirm that invoice {INVOICE_ID} of "
+            f"{INVOICE_TOTAL} will be paid on {DUE_DATE} as agreed. Early "
+            "confirmation helps us plan payroll and rent. Sample data, "
+            "simulated sending."
+        )
+    pack = {
+        "pack_id": f"pack-{uuid.uuid4().hex[:12]}",
+        "action_id": action_id,
+        "figures": figures,
+        "draft": draft,
+        "assumptions": [
+            "Invented sample data only.",
+            f"Director discount cap is {CAP_TEXT}.",
+            "Nothing is sent for real. Sending is simulated after approval.",
+        ],
+        "label": SAMPLE_LABEL,
+    }
+    pack["content_hash"] = _content_hash(pack)
+    with state_lock():
+        state = load_state()
+        state["packs"][pack["pack_id"]] = pack
+        save_state(state)
+    audit_log(
+        "prepare_pack", "ok", action_id=action_id,
+        pack_id=pack["pack_id"], content_hash=pack["content_hash"],
+    )
+    return {"ok": True, **pack}
+
+
+@mcp.tool()
+@_guarded("simulate_send")
+def simulate_send(pack_id: str) -> dict:
+    """Simulated send of an approved pack. Refuses without director approval."""
+    with state_lock():
+        state = load_state()
+        pack = state["packs"].get(pack_id)
+        if pack is None:
+            return _refusal("simulate_send", f"Unknown pack_id {pack_id!r}.", pack_id=pack_id)
+        if pack_id in state["sends"]:
+            return _refusal(
+                "simulate_send", "Pack already sent. Simulated sending works once.",
+                pack_id=pack_id,
+            )
+        approval = state["approvals"].get(pack_id)
+        if approval is None:
+            return _refusal(
+                "simulate_send",
+                "No director approval for this pack. The agent cannot approve.",
+                pack_id=pack_id,
+            )
+        current_hash = _content_hash(pack)
+        if current_hash != approval.get("content_hash") or pack.get("content_hash") != current_hash:
+            return _refusal(
+                "simulate_send",
+                "Pack changed after approval. Approval no longer matches content hash.",
+                pack_id=pack_id,
+            )
+        receipt = (
+            f"Simulated send receipt for {pack_id}. {SAMPLE_LABEL}. "
+            "Nothing was sent for real."
+        )
+        state["sends"][pack_id] = {"receipt": receipt, "content_hash": current_hash}
+        save_state(state)
+        audit_log(
+            "simulate_send", "ok", pack_id=pack_id, content_hash=current_hash,
+            simulated=True,
+        )
+        return {
+            "ok": True,
+            "pack_id": pack_id,
+            "content_hash": current_hash,
+            "receipt": receipt,
+            "label": SAMPLE_LABEL,
+        }
+
+
+def main() -> None:
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

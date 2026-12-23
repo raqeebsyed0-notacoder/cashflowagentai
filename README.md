@@ -136,6 +136,14 @@ Sample companies, invoices, payment events and simulated integrations are intent
 
 They must be labelled as sample or simulated wherever they appear. The prototype should demonstrate sound agent behaviour and financial reasoning; it is not required to operate as a commercial payment product.
 
+### MCP approval boundary
+
+`cashflow.mcp_server` exposes exactly four tools: `run_forecast`, `list_actions`, `prepare_pack`, `simulate_send`. The agent has no approval tool and cannot approve anything. Approval is written outside the agent by the director-only command `python -m cashflow.director_approve <pack_id>`, a labelled stand-in for the portal. It shows the pack figures, draft, assumptions and content hash, and requires the director to type the pack_id or yes. A `--yes` flag exists for tests and scripted demo only and is labelled in its output. `simulate_send` refuses without a matching approval, refuses if the pack changed after approval, and works once. Sending is simulated, sample data only.
+
+Limit, stated plainly: the MCP state file is director territory and unsigned. Anyone with write access to it can forge an approval. That is accepted for this sample data prototype only. It is not production, and approval here must not be described as tamper proof. A portal with authenticated director identity replaces the stand-in command before any real data. The state file is saved with 0600 permissions where the OS allows, and state writes hold a file lock.
+
+Tool calls that reach tool code, including refusals and unhandled errors turned into refusals, are appended to the hash chained audit trail. Argument validation failures raised by the MCP SDK happen before tool code runs, so those malformed calls are not audit logged. Do not claim literally every malformed call is logged.
+
 ## Current repository structure
 
 **Notes:** `technical.md` has been rewritten to describe the existing system plus the Hermes fleet, with unbuilt platform content moved to the `NOT IMPLEMENTED` appendix. `Technical Implementation Blueprint` has been removed via `git rm`.
@@ -147,6 +155,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── .omh/plans/cashflowengine-ai-readme-target-state.md
 ├── CashFlowEngine_AI.pdf
 ├── DEMO.md
+├── GLOSSARY.md
 ├── Global_AI_Championship_Roadmap.png
 ├── README.md
 ├── artifacts/README.md
@@ -222,12 +231,16 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── src/cashflow/analysis/payables.py
 ├── src/cashflow/analysis/risk.py
 ├── src/cashflow/audit.py
+├── src/cashflow/demo_case.py
+├── src/cashflow/director_approve.py
 ├── src/cashflow/discount.py
 ├── src/cashflow/engine.py
 ├── src/cashflow/gulf.py
 ├── src/cashflow/inspect.py
+├── src/cashflow/mcp_server.py
 ├── src/cashflow/models.py
 ├── src/cashflow/sample.py
+├── src/cashflow/timeline.py
 ├── src/cashflow/verification.py
 ├── src/cashflow/web/README.md
 ├── src/cashflow/web/app.py
@@ -256,14 +269,17 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 ├── tests/test_approval_guard.py
 ├── tests/test_analysis.py
 ├── tests/test_audit.py
+├── tests/test_demo_case.py
 ├── tests/test_demo_cli.py
 ├── tests/test_demo_gate.py
 ├── tests/test_director_review.py
 ├── tests/test_expansion_scenario.py
 ├── tests/test_flow.py
 ├── tests/test_inspect.py
+├── tests/test_mcp_server.py
 ├── tests/test_readme_paths.py
 ├── tests/test_samples.py
+├── tests/test_timeline_acceptance.py
 ├── tests/test_settlement.py
 ├── tests/test_verification_gate.py
 ├── tests/test_web_app_coverage.py
