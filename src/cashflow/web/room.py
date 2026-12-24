@@ -183,17 +183,21 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
         prepare_entries = [e for e in activity if e.get("action") == "prepare"]
         model_entry = prepare_entries[-1] if prepare_entries else last
         connected = bool(model_entry.get("model_connected"))
+        mock = bool(model_entry.get("model_mock"))
         lane = ("Nous Portal Solar model lane connected. Model reasoning and "
                 "draft only, deterministic Qafloor tools own every figure. "
                 if connected else
+                "Mock Solar response, model lane not connected. Reasoning and "
+                "draft are mock proof only. Deterministic Qafloor tools own every figure. "
+                if mock else
                 "Qa deterministic harness connected to Qafloor tools. "
                 "Nous model lane not connected. ")
         model_bits = ""
-        if connected:
+        if connected or mock:
             model_bits = (f"<p><strong>Qa reasoning:</strong> {_esc(model_entry.get('model_reasoning',''))}</p>"
                           f"<p><strong>Qa advisory draft:</strong> {_esc(model_entry.get('model_draft',''))}</p>")
         parts.append(
-            "<section class='card'><p class='eyebrow'>Qa agent connected</p>"
+            f"<section class='card'><p class='eyebrow'>{'Qa mock Solar, not connected' if mock else 'Qa agent connected'}</p>"
             "<h2>Qa last run</h2>"
             f"{model_bits}"
             f"<p>{lane}Qa prepares, director approves. Qa cannot approve. "

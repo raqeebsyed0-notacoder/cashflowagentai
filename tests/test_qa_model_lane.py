@@ -65,7 +65,7 @@ def test_model_numbers_or_unknown_action_rejected():
 
 
 def test_worker_uses_model_choice_no_approve_no_simulate(monkeypatch):
-    monkeypatch.setenv("NOUS_PORTAL_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("NOUS_PORTAL_API_KEY", "mock-key-not-real")
     calls, prepare_payload = [], {}
     def bridge(req, timeout=0):
         calls.append(req.full_url)
@@ -79,8 +79,9 @@ def test_worker_uses_model_choice_no_approve_no_simulate(monkeypatch):
                              model_opener=lambda req, timeout=0: model_resp())
     assert [c.rsplit("/", 1)[-1] for c in calls] == ["forecast", "forecast", "actions", "prepare"]
     assert prepare_payload["action_id"] == "offer_discount"
-    assert prepare_payload["qa_model"]["connected"] is True
-    assert out["model"]["connected"] is True
+    assert prepare_payload["qa_model"]["connected"] is False
+    assert prepare_payload["qa_model"]["mock"] is True
+    assert out["model"]["connected"] is False and out["model"]["mock"] is True
     assert not any("approve" in c or "simulate" in c for c in calls)
 
 

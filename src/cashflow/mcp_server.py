@@ -513,18 +513,20 @@ def record_agent_activity(action: str, result: dict, session_key: str | None = N
     """Visible Qa activity for portal/demo. No secrets, figures from tools."""
     from datetime import datetime, timezone
     meta = model_meta or {}
-    connected = bool(meta.get("connected")) and meta.get("model") == "upstage/solar-mini-4-5:free"
+    mock = bool(meta.get("mock")) and meta.get("model") == "upstage/solar-mini-4-5:free"
+    connected = bool(meta.get("connected")) and not mock and meta.get("model") == "upstage/solar-mini-4-5:free"
     def clean(value, limit):
         text = " ".join(str(value or "").split())[:limit]
         return "" if any(ch.isdigit() for ch in text) else text
-    reasoning = clean(meta.get("reasoning"), 600) if connected else ""
-    draft = clean(meta.get("draft"), 900) if connected else ""
+    reasoning = clean(meta.get("reasoning"), 600) if (connected or mock) else ""
+    draft = clean(meta.get("draft"), 900) if (connected or mock) else ""
     connected = bool(connected and reasoning and draft)
+    mock = bool(mock and reasoning and draft)
     entry = {
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "actor": "Qa Nous Solar agent" if connected else "Qa deterministic harness", "run_id": run_id,
-        "model_lane": "Nous Portal model lane connected (upstage/solar-mini-4-5:free)" if connected else "deterministic harness, Nous model lane not connected",
-        "model_connected": connected, "model": "upstage/solar-mini-4-5:free" if connected else "",
+        "actor": "Qa Nous Solar agent" if connected else ("Qa mock Solar, not connected" if mock else "Qa deterministic harness"), "run_id": run_id,
+        "model_lane": "Nous Portal model lane connected (upstage/solar-mini-4-5:free)" if connected else ("Mock Solar response, model lane not connected (upstage/solar-mini-4-5:free)" if mock else "deterministic harness, Nous model lane not connected"),
+        "model_connected": connected, "model_mock": mock, "model": "upstage/solar-mini-4-5:free" if (connected or mock) else "",
         "model_reasoning": reasoning, "model_draft": draft,
         "tools": ["forecast","actions","prepare","simulate"],
         "action": action,

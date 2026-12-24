@@ -437,12 +437,13 @@ class Handler(BaseHTTPRequestHandler):
             model_entry = prepare_entries[-1] if prepare_entries else last
             model_connected = bool(model_entry.get("model_connected"))
             self._send_json(200, {"ok": bool(activity),
-                "actor": "Qa Nous Solar agent" if model_connected else "Qa deterministic harness",
+                "actor": "Qa Nous Solar agent" if model_connected else ("Qa mock Solar, not connected" if model_entry.get("model_mock") else "Qa deterministic harness"),
                 "model_lane": model_entry.get("model_lane") or "deterministic harness, Nous model lane not connected",
                 "model_connected": model_connected,
-                "model": model_entry.get("model", "") if model_connected else "",
-                "model_reasoning": model_entry.get("model_reasoning", "") if model_connected else "",
-                "model_draft": model_entry.get("model_draft", "") if model_connected else "",
+                "model_mock": bool(model_entry.get("model_mock")),
+                "model": model_entry.get("model", "") if (model_connected or model_entry.get("model_mock")) else "",
+                "model_reasoning": model_entry.get("model_reasoning", "") if (model_connected or model_entry.get("model_mock")) else "",
+                "model_draft": model_entry.get("model_draft", "") if (model_connected or model_entry.get("model_mock")) else "",
                 "tools": ["forecast", "actions", "prepare", "simulate"],
                 "can_approve": False,
                 "run_id": last.get("run_id", ""), "last_run_at": last.get("at", ""),

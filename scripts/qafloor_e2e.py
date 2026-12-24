@@ -188,7 +188,7 @@ def run(base, director, agent, *, local, audit_path=None, shot_dir=None):
         from cashflow import qa_worker
         result = qa_worker.run_once(base, agent, model_opener=mock_solar)
         pack_id = result["pack"]["pack_id"]
-        check("Qa Solar mock run", result["model"]["connected"] is True)
+        check("Qa Solar mock run not connected", result["model"]["connected"] is False and result["model"]["mock"] is True)
         check("Qa forecast deterministic", result["late"]["lowest"] == "AED -82,000.00")
     else:
         status, body, _ = call(base, "GET", "/agent/status")
@@ -203,8 +203,10 @@ def run(base, director, agent, *, local, audit_path=None, shot_dir=None):
 
     status, body, _ = call(base, "GET", "/agent/status")
     agent_status = json.loads(body)
-    check("status model lane truthful", agent_status.get("model_connected") is True and
-          agent_status.get("model") == "upstage/solar-mini-4-5:free")
+    check("status model lane truthful",
+          agent_status.get("model_connected") is (not local) and
+          agent_status.get("model_mock") is local and
+          agent_status.get("model") == "upstage/solar-mini-4-5:free", str({k:agent_status.get(k) for k in ("model_connected","model_mock","model","model_lane")}))
     check("status cannot approve", agent_status.get("can_approve") is False)
     status, body, _ = call(base, "POST", "/agent/approve", json_body={"pack_id": pack_id}, bearer=agent)
     check("agent approve route refused", status == 404, f"status={status}")

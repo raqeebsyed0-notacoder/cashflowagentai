@@ -104,12 +104,15 @@ def choose_action(base: dict, late: dict, actions: dict, *, opener=None,
     if chosen not in ids or not reasoning or not draft:
         fallback["reason"] = "Nous model output rejected by deterministic guardrails"
         return fallback
+    mock = key == "mock-key-not-real" or os.environ.get("QAFLOOR_MODEL_MOCK") == "1"
     return {
-        "connected": True,
+        "connected": not mock,
+        "mock": mock,
         "model": MODEL,
-        "lane": f"Nous Portal model lane connected ({MODEL})",
+        "lane": (f"Mock Solar response, model lane not connected ({MODEL})" if mock
+                 else f"Nous Portal model lane connected ({MODEL})"),
         "action_id": chosen,
         "reasoning": reasoning,
         "draft": draft,
-        "reason": "Successful Nous model call",
+        "reason": "Mock Solar response, not a live model call" if mock else "Successful Nous model call",
     }
