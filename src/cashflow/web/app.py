@@ -22,6 +22,7 @@ Run
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import hmac
 import html
@@ -757,6 +758,22 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- static ------------------------------------------------------------ #
     def serve_static(self, filename: str) -> None:
+        # Northflank deploys from a GitHub text snapshot, which cannot carry
+        # the selected logo PNG binary. Its exact bytes ship as base64 text
+        # beside it; decode and serve/write those bytes unchanged. This is
+        # the selected logo 05 as-is, never a redraw or substitute.
+        if filename == "qafloor-selected-logo-05.png":
+            encoded = STATIC_DIR / "qafloor-selected-logo-05.png.b64"
+            if encoded.is_file():
+                logo = base64.b64decode(encoded.read_text(encoding="ascii"))
+                target = STATIC_DIR / filename
+                if not target.is_file():
+                    try:
+                        target.write_bytes(logo)
+                    except OSError:
+                        pass  # read-only runtime: serving bytes still works
+                self._send(200, logo, "image/png")
+                return
         path = (STATIC_DIR / filename).resolve()
         # Tightened prefix check: must start with STATIC_DIR.resolve() + "/"
         # (trailing separator ensures we don't escape the static root).
