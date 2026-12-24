@@ -4,3 +4,4 @@ __pycache__/
 .env
 fleet/scenarios/expansion/out/
 fleet/outbox/expansion-director/
+data/

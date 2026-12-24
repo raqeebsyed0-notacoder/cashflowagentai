@@ -1,4 +1,4 @@
-# CashFlowEngine AI — An Autonomous AI CFO Fleet
+# CashFlowEngine AI, verified finance brain for Hermes agent
 
 > **Global AI Championship / Create AI Agents Competition prototype**
 > **Focus:** CFO intelligence · **Deployment:** Standalone · **Required agent framework:** Hermes
@@ -12,6 +12,12 @@ A human director sets the objective and remains responsible for direction and ap
 This repository is an evolving championship prototype. The sections below distinguish the intended CFO experience from the financial workflow that is already present in the code.
 
 ---
+
+## Status 2026-12-24, championship prototype
+Sample data only, simulated send, no money moves. Hermes runtime chooses MCP tool calls. CashFlow code computes figures. MCP exposes run_forecast, list_actions, prepare_pack, simulate_send, no approval tool. Director approves in portal room over same pack hash. Per judge instance session key and token. Tests 228 passed 2 skipped at commit 13a2e64. Not production for real customer data.
+UAE first then MENA. English only, Arabic roadmap. Pure portal, no WhatsApp card. AED 199 test price unproven, owner interviews missing, payment last. Host on Raqeeb server, hosted run target 29 Dec 2026, access to May 2027, freeze 1 Jan, rehearse 2 to 3 Jan, submission 4 Jan 2027 23:59 GST.
+Demo lanes, do not mix figures: expansion scenario below, and late payment timeline opening AED 145,000, AED 96,000 arriving 30 days late, first negative 2027-02-15, low minus AED 82,000 on 2027-03-05, approval pack hash, simulated send once, second refused.
+Limits: shared token per judge instance, unsigned state forgeable by write access, approval hash binds content not identity, PDPL review before real data. Qafloor is chosen product name, CashFlow is internal repo and championship working name until rename scope directed.
 
 ## The problem we are exploring
 
@@ -144,6 +150,10 @@ Limit, stated plainly: the MCP state file is director territory and unsigned. An
 
 Tool calls that reach tool code, including refusals and unhandled errors turned into refusals, are appended to the hash chained audit trail. Argument validation failures raised by the MCP SDK happen before tool code runs, so those malformed calls are not audit logged. Do not claim literally every malformed call is logged.
 
+### Portal approval room
+
+`GET /room` in the existing web layer is the director approval room over the same MCP pack, content hash and state file. The director signs in with the existing credential, sees the prepared pack figures, draft, assumptions, hash and status, and approves or rejects by click. Simulated send then works once through the same code as the MCP tool, a second send is refused, rejection executes nothing, and a pack changed after approval is refused. `POST /room/reset` clears sample state, director only. `GET /health` returns `ok` only. If no pack exists the room says so plainly. No agent runs in the room and no fixed script pretends to be one. Sample data, simulated sending, no money has moved.
+
 ## Current repository structure
 
 **Notes:** `technical.md` has been rewritten to describe the existing system plus the Hermes fleet, with unbuilt platform content moved to the `NOT IMPLEMENTED` appendix. `Technical Implementation Blueprint` has been removed via `git rm`.
@@ -155,7 +165,9 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── .omh/plans/cashflowengine-ai-readme-target-state.md
 ├── CashFlowEngine_AI.pdf
 ├── DEMO.md
+├── Dockerfile
 ├── GLOSSARY.md
+├── HOSTING.md
 ├── Global_AI_Championship_Roadmap.png
 ├── README.md
 ├── artifacts/README.md
@@ -245,15 +257,18 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/README.md
 ├── src/cashflow/web/app.py
 ├── src/cashflow/web/review.py
+├── src/cashflow/web/room.py
 ├── src/cashflow/web/static/euphoria-logo.svg
 ├── src/cashflow/web/static/fonts/PlayfairDisplay-Bold.ttf
 ├── src/cashflow/web/static/fonts/PlayfairDisplay-Regular.ttf
 ├── src/cashflow/web/static/fonts/Questrial-Regular.ttf
 ├── src/cashflow/web/static/review.css
+├── src/cashflow/web/static/room.css
 ├── src/cashflow/web/static/style.css
 ├── src/cashflow/web/technical.md
 ├── src/cashflow/web/templates/approval.html
 ├── src/cashflow/web/templates/review.html
+├── src/cashflow/web/templates/room.html
 ├── src/demo/README.md
 ├── src/demo/demo.py
 ├── src/demo/samples/gcc_sme.json
@@ -277,9 +292,11 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_flow.py
 ├── tests/test_inspect.py
 ├── tests/test_mcp_server.py
+├── tests/test_portal_room.py
 ├── tests/test_readme_paths.py
 ├── tests/test_samples.py
 ├── tests/test_timeline_acceptance.py
+├── tests/test_session_env_wiring.py
 ├── tests/test_settlement.py
 ├── tests/test_verification_gate.py
 ├── tests/test_web_app_coverage.py

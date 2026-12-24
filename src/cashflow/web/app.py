@@ -30,6 +30,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -54,6 +55,7 @@ from cashflow.web.review import (  # noqa: E402
     ReviewSession,
     page_context as review_page_context,
 )
+from cashflow.web import room as portal_room  # noqa: E402
 
 ALLOWED_DECISIONS = ("approve", "reject")
 REVIEW_PREFIX = "/review"
@@ -78,6 +80,9 @@ CASHFLOW_DIRECTOR_TOKEN = os.environ.get("CASHFLOW_DIRECTOR_TOKEN", "")
 _CSRF_TOKENS: dict[str, str] = {}
 
 DIRECTOR_COOKIE = "cashflow_director"
+_LOGIN_FAILS: dict[str, list[float]] = {}
+_LOGIN_FAIL_LIMIT = 10
+_LOGIN_WINDOW_SECONDS = 300
 
 # Response headers applied to every reply from this surface.  They close the
 # header-hygiene findings of the ZAP baseline scan (clickjacking, CSP,
@@ -321,7 +326,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _read_form(self) -> dict[str, str]:
-        length = int(self.headers.get("Content-Length") or 0)
+        length = min(int(self.headers.get("Content-Length") or 0), 65536)
         raw = self.rfile.read(length).decode("utf-8", errors="replace") if length else ""
         out: dict[str, str] = {}
         for pair in raw.split("&"):
@@ -343,7 +348,11 @@ class Handler(BaseHTTPRequestHandler):
     # -- routing ------------------------------------------------------------ #
     def do_GET(self) -> None:  # noqa: N802 (matches http.server)
         path = urlparse(self.path).path
-        if path.startswith("/approval/"):
+        if path == "/health":
+            self._send(200, "ok", "text/plain; charset=utf-8")
+        elif path == "/room":
+            self.handle_room_get()
+        elif path.startswith("/approval/"):
             self.handle_approval_get(path.split("/", 2)[2])
         elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
             self.handle_review_get(path)
@@ -358,7 +367,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802 (matches http.server)
         path = urlparse(self.path).path
-        if path.startswith("/approval/"):
+        if path.startswith("/room/"):
+            self.handle_room_post(path[len("/room/"):])
+        elif path.startswith("/approval/"):
             self.handle_approval_post(path.split("/", 2)[2])
         elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
             self.handle_review_post(path)
@@ -583,6 +594,42 @@ class Handler(BaseHTTPRequestHandler):
 
         self.handle_review_get(f"{REVIEW_PREFIX}/{review.scenario_id}")
 
+    def _room_session_key(self) -> str | None:
+        """Judge instance key, shared with MCP via CASHFLOW_SESSION_KEY."""
+        from cashflow.mcp_server import env_session_key
+        return env_session_key()
+
+    # -- portal approval room -------------------------------------------- #
+    def handle_room_get(self, notice: str = "", status: int = 200) -> None:
+        if not self._director_authenticated():
+            return
+        body = render_template(
+            "room.html",
+            ROOM_BODY=portal_room.room_body(self.session._csrf_token, notice, session_key=self._room_session_key()),
+        )
+        self._send(status, body)
+
+    def handle_room_post(self, action: str) -> None:
+        if not self._director_authenticated():
+            return
+        form = self._read_form()
+        if not self._csrf_valid(form):
+            return
+        pack_id = form.get("pack_id", "")
+        if action == "approve":
+            ok, notice = portal_room.approve_pack(pack_id, session_key=self._room_session_key())
+        elif action == "reject":
+            ok, notice = portal_room.reject_pack(pack_id, session_key=self._room_session_key())
+        elif action == "send":
+            ok, notice = portal_room.send_pack(pack_id, session_key=self._room_session_key())
+        elif action == "reset":
+            portal_room.reset_sample(session_key=self._room_session_key())
+            ok, notice = True, "Sample state reset."
+        else:
+            self._send(404, "<html><body><h1>404 not found</h1></body></html>")
+            return
+        self.handle_room_get(notice, status=200 if ok else 409)
+
     # -- static ------------------------------------------------------------ #
     def serve_static(self, filename: str) -> None:
         path = (STATIC_DIR / filename).resolve()
@@ -604,7 +651,7 @@ class Handler(BaseHTTPRequestHandler):
             '<h1>Director Login</h1>'
             '<p>Enter the director token to authenticate.</p>'
             '<form method="post" action="/login">'
-            '<input type="text" name="director_token" placeholder="CASHFLOW_DIRECTOR_TOKEN">'
+            '<input type="password" name="director_token" autocomplete="current-password" placeholder="Director token">'
             '<button class="btn btn--primary" type="submit">Login</button>'
             '</form>'
             '</body></html>'
@@ -616,8 +663,16 @@ class Handler(BaseHTTPRequestHandler):
     def handle_login_post(self) -> None:
         form = self._read_form()
         token = form.get("director_token", "")
+        ip = self.client_address[0] if self.client_address else "unknown"
+        now = time.monotonic()
+        fails = [t for t in _LOGIN_FAILS.get(ip, []) if now - t < _LOGIN_WINDOW_SECONDS]
+        _LOGIN_FAILS[ip] = fails
+        if len(fails) >= _LOGIN_FAIL_LIMIT:
+            self._send(429, '<html><body><h1>429 too many attempts</h1></body></html>')
+            return
         # Verify the submitted token against the configured credential.
         if not CASHFLOW_DIRECTOR_TOKEN or not hmac.compare_digest(token, CASHFLOW_DIRECTOR_TOKEN):
+            _LOGIN_FAILS.setdefault(ip, []).append(now)
             self._send(
                 401,
                 '<html><body><h1>401 unauthorized</h1>'
@@ -629,11 +684,12 @@ class Handler(BaseHTTPRequestHandler):
         # HMAC digest of the credential, never the credential itself.
         self.session._director_identity = token
         self.send_response(302)
-        self.send_header("Location", "/approval/{}".format(self.session.invoice.id))
+        self.send_header("Location", "/room")
         self.send_header(
             "Set-Cookie",
-            "{}={}; HttpOnly; SameSite=Strict; Path=/".format(
-                DIRECTOR_COOKIE, director_session_value(token)
+            "{}={}; HttpOnly; SameSite=Strict; Path=/{}".format(
+                DIRECTOR_COOKIE, director_session_value(token),
+                "; Secure" if os.environ.get("CASHFLOW_COOKIE_SECURE") == "1" else "",
             ),
         )
         self.send_header("Content-Length", "0")
@@ -659,8 +715,8 @@ class Server(ThreadingHTTPServer):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="CashFlowEngine approval screen (stdlib-only)")
-    parser.add_argument("--host", default="127.0.0.1", help="bind address (default 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"bind port (default {DEFAULT_PORT})")
+    parser.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"), help="bind address (default 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", DEFAULT_PORT)), help=f"bind port (default {DEFAULT_PORT})")
     args = parser.parse_args()
 
     # Origin/host check: refuse non-loopback without explicit opt-in.

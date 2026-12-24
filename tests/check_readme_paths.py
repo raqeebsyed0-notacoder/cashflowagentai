@@ -81,6 +81,8 @@ def looks_like_path(token):
         return True
     if "/" in token:
         return True
+    if token in {"Dockerfile", "Makefile", "LICENSE"}:
+        return True
     # A file reference must end with an extension: <name>.<suffix>
     # (e.g. README.md, requirements.txt). Prose like '1.', '2.' or 'RULES:'
     # does not match this and is ignored.

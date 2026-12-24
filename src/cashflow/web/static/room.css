@@ -1,0 +1,30 @@
+/* Approval room. Bright clean, Euphoria blue #3290ED, no dark panels. */
+@font-face { font-family: "Questrial"; src: url("/static/fonts/Questrial-Regular.ttf") format("truetype"); font-display: swap; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f7fbff; color: #12202e; font-family: "Questrial", "Helvetica Neue", Arial, sans-serif; font-size: 16px; line-height: 1.55; }
+.top { display: flex; align-items: center; gap: 12px; padding: 16px 20px; background: #3290ed; color: #ffffff; font-size: 20px; }
+.logo { height: 34px; width: auto; }
+main { max-width: 880px; margin: 0 auto; padding: 24px 20px 40px; }
+h1 { font-size: 30px; margin: 8px 0 12px; }
+h2 { font-size: 21px; margin: 0 0 10px; }
+h3 { font-size: 17px; margin: 20px 0 6px; }
+.label { display: inline-block; background: #e8f2fd; color: #1f6fbd; border: 1px solid #3290ed; border-radius: 999px; padding: 4px 14px; margin: 0; }
+.card { background: #ffffff; border: 1px solid #d7e7f7; border-radius: 14px; padding: 22px; margin: 20px 0; }
+.notice { background: #e8f2fd; border-left: 4px solid #3290ed; padding: 12px 16px; border-radius: 8px; }
+.figures { margin: 0; }
+.figures .row { display: grid; grid-template-columns: 210px 1fr; gap: 14px; padding: 9px 0; border-bottom: 1px solid #eef4fb; }
+.figures dt { color: #48657e; }
+.figures dd { margin: 0; }
+.draft { background: #f7fbff; border: 1px solid #d7e7f7; border-radius: 10px; padding: 14px 16px; }
+.hash code { word-break: break-all; font-size: 13px; }
+.receipt { background: #e8f4ea; border-radius: 8px; padding: 12px 16px; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.btn { border-radius: 999px; padding: 11px 24px; font-size: 16px; cursor: pointer; font-family: inherit; }
+.btn--primary { background: #3290ed; color: #ffffff; border: 1px solid #3290ed; }
+.btn--plain { background: #ffffff; color: #1f6fbd; border: 1px solid #3290ed; }
+footer { max-width: 880px; margin: 0 auto; padding: 0 20px 32px; color: #48657e; }
+@media (max-width: 640px) {
+  .figures .row { grid-template-columns: 1fr; gap: 2px; }
+  h1 { font-size: 25px; }
+  .actions form, .actions .btn { width: 100%; }
+}

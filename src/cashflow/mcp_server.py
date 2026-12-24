@@ -43,8 +43,9 @@ from .audit import AuditTrail, default_audit_path
 from .timeline import early_collection
 
 __all__ = [
-    "mcp", "main", "state_path", "load_state", "save_state", "state_lock",
-    "audit_log",
+    "mcp", "main", "state_path", "resolve_state_path",
+    "load_state", "save_state", "state_lock",
+    "audit_log", "env_session_key",
 ]
 
 SCENARIOS = {
@@ -70,18 +71,46 @@ CONFIRM_BY_DATE = demo_case.CONFIRMATION_DEADLINE_DATE.isoformat()
 CAP_TEXT = f"{DIRECTOR_CAP_PERCENT} percent"
 
 
-def state_path() -> Path:
+def resolve_state_path(session_key: str | None = None) -> Path:
+    """Single resolution point for state files.
+
+    No session key means the default shared MCP state file, unchanged.
+    A session key selects its own file beside the default, so one judge
+    session cannot see or reset another session's packs.
+    """
     override = os.environ.get("CASHFLOW_MCP_STATE_FILE")
     if override:
-        return Path(override)
-    repo_root = Path(__file__).resolve().parents[2]
-    return repo_root / "data" / "mcp_state.json"
+        base = Path(override)
+    else:
+        repo_root = Path(__file__).resolve().parents[2]
+        base = repo_root / "data" / "mcp_state.json"
+    if session_key is None:
+        return base
+    safe = "".join(c for c in session_key if c.isalnum() or c in "-_")[:64]
+    if not safe:
+        return base
+    return base.parent / f"{base.stem}.{safe}{base.suffix}"
 
 
-def load_state() -> dict:
-    path = state_path()
+def env_session_key() -> str | None:
+    """Per-instance session key from CASHFLOW_SESSION_KEY, else None.
+
+    Hosted deployment sets one key per judge instance for both the MCP
+    process and the portal, so prepare_pack and the approval room read
+    and write the same isolated state file. Unset keeps local default.
+    """
+    value = os.environ.get("CASHFLOW_SESSION_KEY", "").strip()
+    return value or None
+
+
+def state_path() -> Path:
+    return resolve_state_path(env_session_key())
+
+
+def load_state(session_key: str | None = None) -> dict:
+    path = resolve_state_path(session_key)
     if not path.exists():
-        return {"packs": {}, "approvals": {}, "sends": {}}
+        return {"packs": {}, "approvals": {}, "sends": {}, "rejections": {}}
     state = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(state, dict) or any(
         not isinstance(state.get(key), dict)
@@ -90,11 +119,12 @@ def load_state() -> dict:
         raise ValueError(
             "State file is corrupt: expected packs, approvals and sends objects."
         )
+    state.setdefault("rejections", {})
     return state
 
 
-def save_state(state: dict) -> None:
-    path = state_path()
+def save_state(state: dict, session_key: str | None = None) -> None:
+    path = resolve_state_path(session_key)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.parent / f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
     try:
@@ -114,12 +144,12 @@ def save_state(state: dict) -> None:
 
 
 @contextmanager
-def state_lock():
+def state_lock(session_key: str | None = None):
     """Exclusive file lock around load, modify, save of the state file.
 
     Linux demo scope, stdlib fcntl flock on a lock file beside the state.
     """
-    path = state_path()
+    path = resolve_state_path(session_key)
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = Path(str(path) + ".lock")
     with open(lock_path, "a+", encoding="utf-8") as handle:
@@ -401,10 +431,11 @@ def prepare_pack(action_id: str) -> dict:
         "label": SAMPLE_LABEL,
     }
     pack["content_hash"] = _content_hash(pack)
-    with state_lock():
-        state = load_state()
+    session_key = env_session_key()
+    with state_lock(session_key):
+        state = load_state(session_key)
         state["packs"][pack["pack_id"]] = pack
-        save_state(state)
+        save_state(state, session_key)
     audit_log(
         "prepare_pack", "ok", action_id=action_id,
         pack_id=pack["pack_id"], content_hash=pack["content_hash"],
@@ -416,14 +447,24 @@ def prepare_pack(action_id: str) -> dict:
 @_guarded("simulate_send")
 def simulate_send(pack_id: str) -> dict:
     """Simulated send of an approved pack. Refuses without director approval."""
-    with state_lock():
-        state = load_state()
+    return _simulate_send(pack_id, env_session_key())
+
+
+def _simulate_send(pack_id: str, session_key: str | None = None) -> dict:
+    with state_lock(session_key):
+        state = load_state(session_key)
         pack = state["packs"].get(pack_id)
         if pack is None:
             return _refusal("simulate_send", f"Unknown pack_id {pack_id!r}.", pack_id=pack_id)
         if pack_id in state["sends"]:
             return _refusal(
                 "simulate_send", "Pack already sent. Simulated sending works once.",
+                pack_id=pack_id,
+            )
+        if pack_id in state.get("rejections", {}):
+            return _refusal(
+                "simulate_send",
+                "Pack was rejected by the director. Nothing sent.",
                 pack_id=pack_id,
             )
         approval = state["approvals"].get(pack_id)
@@ -445,7 +486,7 @@ def simulate_send(pack_id: str) -> dict:
             "Nothing was sent for real."
         )
         state["sends"][pack_id] = {"receipt": receipt, "content_hash": current_hash}
-        save_state(state)
+        save_state(state, session_key)
         audit_log(
             "simulate_send", "ok", pack_id=pack_id, content_hash=current_hash,
             simulated=True,
