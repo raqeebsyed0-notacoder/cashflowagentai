@@ -15,11 +15,11 @@ import time
 import urllib.request
 
 
-def _post(base_url: str, token: str, action: str, payload: dict, opener=None) -> dict:
+def _post(base_url: str, token: str, action: str, payload: dict, opener=None, run_id: str = "") -> dict:
     request = urllib.request.Request(
         base_url.rstrip("/") + f"/agent/{action}",
         data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}", "X-Qa-Run-Id": run_id},
         method="POST",
     )
     open_url = opener or urllib.request.urlopen
@@ -29,14 +29,16 @@ def _post(base_url: str, token: str, action: str, payload: dict, opener=None) ->
 
 def run_once(base_url: str, token: str, opener=None) -> dict:
     """One Qa run through the real HTTP bridge. Stops before approval."""
-    base = _post(base_url, token, "forecast", {"scenario": "base"}, opener)
-    late = _post(base_url, token, "forecast", {"scenario": "late_30"}, opener)
-    actions = _post(base_url, token, "actions", {}, opener)
+    import uuid
+    run_id = "qa-" + uuid.uuid4().hex[:12]
+    base = _post(base_url, token, "forecast", {"scenario": "base"}, opener, run_id)
+    late = _post(base_url, token, "forecast", {"scenario": "late_30"}, opener, run_id)
+    actions = _post(base_url, token, "actions", {}, opener, run_id)
     ids = [a["action_id"] for a in actions.get("actions", [])]
     # Safest first: zero-cost confirmation before any discount offer.
     chosen = "confirm_payment_date" if "confirm_payment_date" in ids else ids[0]
-    pack = _post(base_url, token, "prepare", {"action_id": chosen}, opener)
-    return {"base": base, "late": late, "actions": actions, "pack": pack,
+    pack = _post(base_url, token, "prepare", {"action_id": chosen}, opener, run_id)
+    return {"run_id": run_id, "base": base, "late": late, "actions": actions, "pack": pack,
             "status": "Prepared, waiting for director"}
 
 

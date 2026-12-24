@@ -186,7 +186,10 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
             "<p>Qa deterministic harness connected to Qafloor tools. "
             "Hermes/Nous model lane not connected yet. Qa prepares, "
             "director approves. Qa cannot approve.</p>"
-            f"<p>Last run <span class='mono'>{_esc(last.get('at',''))}</span></p>"
+            f"<p>Last run <span class='mono'>{_esc(last.get('at',''))}</span> "
+            f"Run <span class='mono'>{_esc(last.get('run_id',''))}</span></p>"
+            "<p>Model lane: deterministic harness, Hermes/Nous not connected. "
+            "Tools: forecast, actions, prepare, simulate. No approve tool.</p>"
             f"<ul>{rows}</ul></section>"
         )
     else:

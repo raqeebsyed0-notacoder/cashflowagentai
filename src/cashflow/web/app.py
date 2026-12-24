@@ -375,6 +375,20 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/health":
             self._send(200, "ok", "text/plain; charset=utf-8")
+        elif path == "/agent/status":
+            from cashflow import mcp_server
+            try:
+                state = mcp_server.load_state(mcp_server.env_session_key())
+                activity = state.get("agent_activity", [])
+            except Exception:
+                activity = []
+            last = activity[-1] if activity else {}
+            self._send_json(200, {"ok": bool(activity), "actor": "Qa deterministic harness",
+                "model_lane": "deterministic harness, Hermes/Nous not connected",
+                "tools": ["forecast", "actions", "prepare", "simulate"],
+                "run_id": last.get("run_id", ""), "last_run_at": last.get("at", ""),
+                "pack_id": last.get("pack_id", ""), "content_hash": last.get("content_hash", ""),
+                "activity": activity[-6:]})
         elif path == "/room":
             self.handle_room_get()
         elif path == "/demo":
@@ -488,7 +502,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"ok": False, "reason": "Unknown agent action. No approval route exists for agents."})
             return
         try:
-            mcp_server.record_agent_activity(action, result, session_key=session_key)
+            mcp_server.record_agent_activity(action, result, session_key=session_key, run_id=self.headers.get("X-Qa-Run-Id", ""))
         except Exception:
             pass
         self._send_json(200 if result.get("ok") else 409, result)

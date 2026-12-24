@@ -509,12 +509,12 @@ if __name__ == "__main__":
     main()
 
 
-def record_agent_activity(action: str, result: dict, session_key: str | None = None) -> None:
+def record_agent_activity(action: str, result: dict, session_key: str | None = None, run_id: str = "") -> None:
     """Visible Qa activity for portal/demo. No secrets, figures from tools."""
     from datetime import datetime, timezone
     entry = {
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "actor": "Qa deterministic harness",
+        "actor": "Qa deterministic harness", "run_id": run_id, "model_lane": "deterministic harness, Hermes/Nous not connected", "tools": ["forecast","actions","prepare","simulate"],
         "action": action,
         "ok": bool(result.get("ok")),
         "pack_id": result.get("pack_id", ""),
