@@ -372,7 +372,7 @@ def list_actions() -> dict:
 
 @mcp.tool()
 @_guarded("prepare_pack")
-def prepare_pack(action_id: str) -> dict:
+def prepare_pack(action_id: str, session_key: str | None = None) -> dict:
     """Prepare an approval pack for one action. This does not approve or send."""
     actions = {a["action_id"]: a for a in _actions()}
     if action_id not in actions:
@@ -431,7 +431,7 @@ def prepare_pack(action_id: str) -> dict:
         "label": SAMPLE_LABEL,
     }
     pack["content_hash"] = _content_hash(pack)
-    session_key = env_session_key()
+    session_key = session_key or env_session_key()
     with state_lock(session_key):
         state = load_state(session_key)
         state["packs"][pack["pack_id"]] = pack

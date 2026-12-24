@@ -1,0 +1,744 @@
+"""Invite-only multi-tenant store for Qa (Qafloor).
+
+Stdlib only. SQLite is the local/persistent store (WAL for file databases);
+``db/schema_postgres.sql`` is the Postgres-ready mirror with ``tenant_id``
+on every table and row-level-security policies.
+
+Security model
+--------------
+* Invite-only: there is no self-signup and no password. A user exists only
+  after accepting a single-use, expiring invite token for a tenant.
+* Invite and session tokens are returned to the caller exactly once, in
+  plaintext. Only their SHA-256 hashes are stored, so a database leak does
+  not leak usable tokens.
+* Every tenant-scoped read filters by ``tenant_id`` in SQL. Asking tenant A
+  for tenant B's pack returns ``None`` / ``[]``, never B's row.
+* Roles are ranked ``viewer < director < owner``. Approval records require
+  director or above; viewers are denied.
+* A tenant has an expiry and a daily Qa quota. A per-tenant kill switch and
+  a global kill switch block auth and Qa quota consumption immediately.
+  Disabling a tenant revokes all of its sessions (re-enabling does not
+  resurrect them).
+* Mutations append to a per-tenant audit log.
+
+The store object itself is trusted backend code: methods without a
+``session_token`` argument are operator/system calls (create tenant, invite,
+kill switch, export, delete) and must only be exposed behind an operator
+gate by the caller. Methods that act for a user (``authorize``,
+``record_approval``, and optionally ``create_pack`` / ``consume_quota``)
+check the session, tenant, and role.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import sqlite3
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+__all__ = [
+    "ROLES",
+    "TenantStore",
+    "TenancyError",
+    "NotFound",
+    "PermissionDenied",
+    "InvalidToken",
+    "Expired",
+    "QuotaExceeded",
+    "KillSwitchActive",
+    "TenantInactive",
+]
+
+ROLES = ("viewer", "director", "owner")
+_ROLE_RANK = {role: rank for rank, role in enumerate(ROLES)}
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_GLOBAL_KILL_KEY = "global_kill_switch"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS tenants (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+    kill_switch INTEGER NOT NULL DEFAULT 0 CHECK (kill_switch IN (0,1)),
+    daily_qa_quota INTEGER NOT NULL CHECK (daily_qa_quota >= 0),
+    expires_at REAL NOT NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS system_flags (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at REAL NOT NULL,
+    UNIQUE (tenant_id, key)
+);
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('viewer','director','owner')),
+    created_at REAL NOT NULL,
+    UNIQUE (tenant_id, email)
+);
+CREATE TABLE IF NOT EXISTS invites (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('viewer','director','owner')),
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at REAL NOT NULL,
+    used_at REAL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at REAL NOT NULL,
+    revoked_at REAL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS quota_usage (
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    usage_date TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0 CHECK (used >= 0),
+    PRIMARY KEY (tenant_id, usage_date)
+);
+CREATE TABLE IF NOT EXISTS packs (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS approvals (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    pack_id TEXT REFERENCES packs(id) ON DELETE CASCADE,
+    actor_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    decision TEXT NOT NULL CHECK (decision IN ('approved','rejected')),
+    note TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    actor TEXT NOT NULL DEFAULT 'system',
+    action TEXT NOT NULL,
+    details TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_invites_tenant ON invites(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_tenant ON sessions(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_packs_tenant ON packs(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_approvals_tenant ON approvals(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_audit_tenant ON audit_log(tenant_id, created_at);
+"""
+
+
+class TenancyError(Exception):
+    """Base class for all tenancy failures."""
+
+
+class NotFound(TenancyError):
+    pass
+
+
+class PermissionDenied(TenancyError):
+    pass
+
+
+class InvalidToken(TenancyError):
+    pass
+
+
+class Expired(TenancyError):
+    pass
+
+
+class QuotaExceeded(TenancyError):
+    pass
+
+
+class KillSwitchActive(TenancyError):
+    pass
+
+
+class TenantInactive(TenancyError):
+    """Tenant is disabled or past its expiry."""
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _iso(epoch: float | None) -> str | None:
+    if epoch is None:
+        return None
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
+
+
+def _to_epoch(value, *, now: float, ttl_seconds: float | None, default_ttl: float) -> float:
+    """Resolve an expiry from an explicit value or a TTL.
+
+    ``value`` may be epoch seconds, a ``datetime``, or an ISO-8601 string.
+    """
+    if value is not None:
+        if isinstance(value, datetime):
+            dt = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        if isinstance(value, (int, float)):
+            return float(value)
+        if isinstance(value, str):
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        raise ValueError(f"unsupported expiry value: {value!r}")
+    ttl = default_ttl if ttl_seconds is None else ttl_seconds
+    if ttl <= 0:
+        raise ValueError("ttl must be positive")
+    return now + ttl
+
+
+class TenantStore:
+    """Persistent invite-only tenant store backed by SQLite.
+
+    ``path`` is a filesystem path (created if missing, WAL journal) or
+    ``":memory:"``. ``clock`` is a callable returning epoch seconds; tests
+    inject a fake clock to exercise expiry and daily quota reset.
+    """
+
+    def __init__(self, path: str | Path = ":memory:", *, clock=None):
+        self._clock = clock or time.time
+        self._lock = threading.RLock()
+        if str(path) != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(str(path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA foreign_keys = ON")
+            self._conn.execute("PRAGMA busy_timeout = 5000")
+            if str(path) != ":memory:":
+                self._conn.execute("PRAGMA journal_mode = WAL")
+            self._conn.executescript(_SCHEMA)
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def __enter__(self) -> "TenantStore":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    # -- internals ---------------------------------------------------------
+
+    def _now(self) -> float:
+        return float(self._clock())
+
+    def _tenant_row(self, tenant_id: str) -> sqlite3.Row:
+        row = self._conn.execute(
+            "SELECT * FROM tenants WHERE id = ?", (tenant_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFound(f"tenant not found: {tenant_id}")
+        return row
+
+    def _audit(self, tenant_id, action, actor="system", details=None) -> None:
+        self._conn.execute(
+            "INSERT INTO audit_log (id, tenant_id, actor, action, details, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (uuid.uuid4().hex, tenant_id, str(actor), action,
+             json.dumps(details or {}, sort_keys=True), self._now()),
+        )
+
+    def _global_kill(self) -> bool:
+        row = self._conn.execute(
+            "SELECT value FROM system_flags WHERE tenant_id IS NULL AND key = ?",
+            (_GLOBAL_KILL_KEY,),
+        ).fetchone()
+        return bool(row) and row["value"] == "1"
+
+    def _check_tenant_live(self, row: sqlite3.Row, *, check_kill: bool = True) -> None:
+        """Raise if the tenant may not operate right now."""
+        if self._global_kill():
+            raise KillSwitchActive("global kill switch is on")
+        if check_kill and row["kill_switch"]:
+            raise KillSwitchActive("tenant kill switch is on")
+        if row["status"] != "active":
+            raise TenantInactive("tenant is disabled")
+        if row["expires_at"] <= self._now():
+            raise Expired("tenant has expired")
+
+    @staticmethod
+    def _tenant_dict(row: sqlite3.Row) -> dict:
+        return {
+            "id": row["id"],
+            "tenant_id": row["tenant_id"],
+            "name": row["name"],
+            "status": row["status"],
+            "kill_switch": bool(row["kill_switch"]),
+            "daily_qa_quota": row["daily_qa_quota"],
+            "expires_at": _iso(row["expires_at"]),
+            "created_at": _iso(row["created_at"]),
+        }
+
+    # -- tenants -----------------------------------------------------------
+
+    def create_tenant(self, name, *, daily_qa_quota=20, expires_at=None,
+                      ttl_days=None) -> dict:
+        name = str(name).strip()
+        if not name:
+            raise ValueError("tenant name must not be empty")
+        if not isinstance(daily_qa_quota, int) or daily_qa_quota < 0:
+            raise ValueError("daily_qa_quota must be a non-negative int")
+        now = self._now()
+        expiry = _to_epoch(
+            expires_at, now=now,
+            ttl_seconds=None if ttl_days is None else ttl_days * 86400,
+            default_ttl=30 * 86400,
+        )
+        tenant_id = uuid.uuid4().hex
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO tenants (id, tenant_id, name, daily_qa_quota,"
+                " expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (tenant_id, tenant_id, name, daily_qa_quota, expiry, now),
+            )
+            self._audit(tenant_id, "tenant.created",
+                        details={"name": name, "daily_qa_quota": daily_qa_quota})
+        return self.get_tenant(tenant_id)
+
+    def get_tenant(self, tenant_id) -> dict:
+        with self._lock:
+            return self._tenant_dict(self._tenant_row(tenant_id))
+
+    def disable_tenant(self, tenant_id) -> dict:
+        """Disable a tenant and revoke every live session it holds."""
+        now = self._now()
+        with self._lock, self._conn:
+            self._tenant_row(tenant_id)
+            self._conn.execute(
+                "UPDATE tenants SET status = 'disabled' WHERE id = ?", (tenant_id,))
+            cur = self._conn.execute(
+                "UPDATE sessions SET revoked_at = ?"
+                " WHERE tenant_id = ? AND revoked_at IS NULL",
+                (now, tenant_id))
+            self._audit(tenant_id, "tenant.disabled",
+                        details={"sessions_revoked": cur.rowcount})
+        return self.get_tenant(tenant_id)
+
+    def enable_tenant(self, tenant_id) -> dict:
+        """Re-enable a tenant. Revoked sessions stay revoked."""
+        with self._lock, self._conn:
+            self._tenant_row(tenant_id)
+            self._conn.execute(
+                "UPDATE tenants SET status = 'active' WHERE id = ?", (tenant_id,))
+            self._audit(tenant_id, "tenant.enabled")
+        return self.get_tenant(tenant_id)
+
+    def delete_tenant(self, tenant_id) -> None:
+        """Delete a tenant and, by cascade, all of its rows."""
+        with self._lock, self._conn:
+            self._tenant_row(tenant_id)
+            self._conn.execute("DELETE FROM tenants WHERE id = ?", (tenant_id,))
+
+    def export_tenant(self, tenant_id) -> dict:
+        """JSON-serializable export of one tenant. Token hashes never export."""
+        with self._lock, self._conn:
+            tenant = self._tenant_dict(self._tenant_row(tenant_id))
+            self._audit(tenant_id, "tenant.exported")
+
+            def rows(sql):
+                return [dict(r) for r in self._conn.execute(sql, (tenant_id,))]
+
+            users = rows("SELECT id, tenant_id, email, role, created_at"
+                         " FROM users WHERE tenant_id = ? ORDER BY created_at")
+            invites = rows("SELECT id, tenant_id, email, role, expires_at, used_at,"
+                           " created_at FROM invites WHERE tenant_id = ?"
+                           " ORDER BY created_at")
+            packs = [self._pack_dict(r) for r in self._conn.execute(
+                "SELECT * FROM packs WHERE tenant_id = ? ORDER BY created_at",
+                (tenant_id,))]
+            approvals = rows("SELECT * FROM approvals WHERE tenant_id = ?"
+                             " ORDER BY created_at")
+            quota = rows("SELECT tenant_id, usage_date, used FROM quota_usage"
+                         " WHERE tenant_id = ? ORDER BY usage_date")
+            audit = self.list_audit(tenant_id)
+        for group in (users, invites, approvals):
+            for row in group:
+                for key in ("created_at", "expires_at", "used_at"):
+                    if key in row:
+                        row[key] = _iso(row[key])
+        return {
+            "tenant": tenant,
+            "users": users,
+            "invites": invites,
+            "packs": packs,
+            "approvals": approvals,
+            "quota_usage": quota,
+            "audit_log": audit,
+            "exported_at": _iso(self._now()),
+        }
+
+    # -- kill switches -------------------------------------------------------
+
+    def set_tenant_kill_switch(self, tenant_id, enabled: bool) -> dict:
+        with self._lock, self._conn:
+            self._tenant_row(tenant_id)
+            self._conn.execute(
+                "UPDATE tenants SET kill_switch = ? WHERE id = ?",
+                (1 if enabled else 0, tenant_id))
+            self._audit(tenant_id, "tenant.kill_switch",
+                        details={"enabled": bool(enabled)})
+        return self.get_tenant(tenant_id)
+
+    def set_global_kill_switch(self, enabled: bool) -> bool:
+        with self._lock, self._conn:
+            # Fixed id: SQLite/Postgres UNIQUE treats NULL tenant_id rows as
+            # distinct, so conflict must key on the primary key instead.
+            self._conn.execute(
+                "INSERT INTO system_flags (id, tenant_id, key, value, updated_at)"
+                " VALUES (?, NULL, ?, ?, ?)"
+                " ON CONFLICT (id) DO UPDATE SET"
+                " value = excluded.value, updated_at = excluded.updated_at",
+                (f"flag:{_GLOBAL_KILL_KEY}", _GLOBAL_KILL_KEY,
+                 "1" if enabled else "0", self._now()))
+        return bool(enabled)
+
+    def global_kill_switch_on(self) -> bool:
+        with self._lock:
+            return self._global_kill()
+
+    # -- invites, users, sessions -------------------------------------------
+
+    def invite_user(self, tenant_id, email, role, *, expires_at=None,
+                    ttl_hours=None) -> dict:
+        """Create a single-use invite. The plaintext token is returned once."""
+        email = str(email).strip().lower()
+        if not _EMAIL_RE.match(email):
+            raise ValueError(f"invalid email: {email!r}")
+        if role not in _ROLE_RANK:
+            raise ValueError(f"role must be one of {ROLES}")
+        now = self._now()
+        expiry = _to_epoch(
+            expires_at, now=now,
+            ttl_seconds=None if ttl_hours is None else ttl_hours * 3600,
+            default_ttl=72 * 3600)
+        token = secrets.token_urlsafe(32)
+        invite_id = uuid.uuid4().hex
+        with self._lock, self._conn:
+            row = self._tenant_row(tenant_id)
+            self._check_tenant_live(row, check_kill=False)
+            self._conn.execute(
+                "INSERT INTO invites (id, tenant_id, email, role, token_hash,"
+                " expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (invite_id, tenant_id, email, role, _hash_token(token), expiry, now))
+            self._audit(tenant_id, "invite.created",
+                        details={"email": email, "role": role})
+        return {
+            "invite_id": invite_id,
+            "tenant_id": tenant_id,
+            "email": email,
+            "role": role,
+            "token": token,
+            "expires_at": _iso(expiry),
+        }
+
+    def accept_invite(self, token, *, email=None, session_ttl_hours=12) -> dict:
+        """Consume an invite (single-use) and open a session for the user.
+
+        If ``email`` is given it must match the invited address. Accepting a
+        second invite for an existing user updates their role.
+        """
+        now = self._now()
+        session_token = secrets.token_urlsafe(32)
+        with self._lock, self._conn:
+            invite = self._conn.execute(
+                "SELECT * FROM invites WHERE token_hash = ?",
+                (_hash_token(str(token)),)).fetchone()
+            if invite is None:
+                raise InvalidToken("invite token not recognized")
+            if invite["used_at"] is not None:
+                raise InvalidToken("invite token already used")
+            if invite["expires_at"] <= now:
+                raise Expired("invite token has expired")
+            if email is not None and str(email).strip().lower() != invite["email"]:
+                raise PermissionDenied("invite was issued to a different email")
+            tenant = self._tenant_row(invite["tenant_id"])
+            self._check_tenant_live(tenant)
+            # Atomic single-use claim: only one accept can flip used_at.
+            cur = self._conn.execute(
+                "UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL",
+                (now, invite["id"]))
+            if cur.rowcount != 1:
+                raise InvalidToken("invite token already used")
+            user = self._conn.execute(
+                "SELECT * FROM users WHERE tenant_id = ? AND email = ?",
+                (invite["tenant_id"], invite["email"])).fetchone()
+            if user is None:
+                user_id = uuid.uuid4().hex
+                self._conn.execute(
+                    "INSERT INTO users (id, tenant_id, email, role, created_at)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (user_id, invite["tenant_id"], invite["email"],
+                     invite["role"], now))
+            else:
+                user_id = user["id"]
+                self._conn.execute(
+                    "UPDATE users SET role = ? WHERE id = ?",
+                    (invite["role"], user_id))
+            session_id = self._insert_session(
+                invite["tenant_id"], user_id, session_token,
+                now + session_ttl_hours * 3600)
+            self._audit(invite["tenant_id"], "invite.accepted", actor=user_id,
+                        details={"email": invite["email"], "role": invite["role"]})
+        return {
+            "user_id": user_id,
+            "tenant_id": invite["tenant_id"],
+            "email": invite["email"],
+            "role": invite["role"],
+            "session_id": session_id,
+            "session_token": session_token,
+            "session_expires_at": _iso(now + session_ttl_hours * 3600),
+        }
+
+    def _insert_session(self, tenant_id, user_id, token, expires_at) -> str:
+        session_id = uuid.uuid4().hex
+        self._conn.execute(
+            "INSERT INTO sessions (id, tenant_id, user_id, token_hash,"
+            " expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (session_id, tenant_id, user_id, _hash_token(token),
+             expires_at, self._now()))
+        return session_id
+
+    def create_session(self, tenant_id, user_id, *, ttl_hours=12) -> dict:
+        """Open a fresh session for an existing user (e.g. re-login link)."""
+        token = secrets.token_urlsafe(32)
+        now = self._now()
+        with self._lock, self._conn:
+            tenant = self._tenant_row(tenant_id)
+            self._check_tenant_live(tenant)
+            user = self._conn.execute(
+                "SELECT * FROM users WHERE id = ? AND tenant_id = ?",
+                (user_id, tenant_id)).fetchone()
+            if user is None:
+                raise NotFound("user not found in tenant")
+            session_id = self._insert_session(
+                tenant_id, user_id, token, now + ttl_hours * 3600)
+            self._audit(tenant_id, "session.created", actor=user_id)
+        return {
+            "session_id": session_id,
+            "session_token": token,
+            "tenant_id": tenant_id,
+            "user_id": user_id,
+            "role": user["role"],
+            "session_expires_at": _iso(now + ttl_hours * 3600),
+        }
+
+    def revoke_session(self, session_token) -> bool:
+        """Revoke one session by its plaintext token. True if one was live."""
+        now = self._now()
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT * FROM sessions WHERE token_hash = ?",
+                (_hash_token(str(session_token)),)).fetchone()
+            if row is None or row["revoked_at"] is not None:
+                return False
+            self._conn.execute(
+                "UPDATE sessions SET revoked_at = ? WHERE id = ?", (now, row["id"]))
+            self._audit(row["tenant_id"], "session.revoked", actor=row["user_id"])
+        return True
+
+    def authorize(self, session_token, tenant_id, required_role="viewer") -> dict:
+        """Auth check: session valid, belongs to ``tenant_id``, role enough.
+
+        Also enforces tenant expiry, disabled state, and both kill switches.
+        Returns the principal: user_id, tenant_id, email, role.
+        """
+        if required_role not in _ROLE_RANK:
+            raise ValueError(f"role must be one of {ROLES}")
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT s.*, u.email AS email, u.role AS role FROM sessions s"
+                " JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+                (_hash_token(str(session_token)),)).fetchone()
+            if row is None or row["revoked_at"] is not None:
+                raise InvalidToken("session not recognized or revoked")
+            if row["expires_at"] <= self._now():
+                raise Expired("session has expired")
+            if row["tenant_id"] != tenant_id:
+                raise PermissionDenied("session belongs to a different tenant")
+            self._check_tenant_live(self._tenant_row(tenant_id))
+            if _ROLE_RANK[row["role"]] < _ROLE_RANK[required_role]:
+                raise PermissionDenied(
+                    f"role {row['role']} is below required {required_role}")
+        return {
+            "user_id": row["user_id"],
+            "tenant_id": row["tenant_id"],
+            "email": row["email"],
+            "role": row["role"],
+        }
+
+    # Alias matching the brief's wording.
+    auth_check = authorize
+    authenticate = authorize
+
+    # -- Qa quota ------------------------------------------------------------
+
+    def consume_quota(self, tenant_id, amount=1, *, session_token=None) -> dict:
+        """Consume ``amount`` Qa runs from today's (UTC) quota, atomically."""
+        if not isinstance(amount, int) or amount <= 0:
+            raise ValueError("amount must be a positive int")
+        if session_token is not None:
+            self.authorize(session_token, tenant_id, "viewer")
+        today = datetime.fromtimestamp(self._now(), tz=timezone.utc).date().isoformat()
+        with self._lock, self._conn:
+            tenant = self._tenant_row(tenant_id)
+            self._check_tenant_live(tenant)
+            self._conn.execute(
+                "INSERT OR IGNORE INTO quota_usage (tenant_id, usage_date, used)"
+                " VALUES (?, ?, 0)", (tenant_id, today))
+            cur = self._conn.execute(
+                "UPDATE quota_usage SET used = used + ?"
+                " WHERE tenant_id = ? AND usage_date = ? AND used + ? <= ?",
+                (amount, tenant_id, today, amount, tenant["daily_qa_quota"]))
+            if cur.rowcount != 1:
+                raise QuotaExceeded(
+                    f"daily Qa quota of {tenant['daily_qa_quota']} exhausted")
+            used = self._conn.execute(
+                "SELECT used FROM quota_usage WHERE tenant_id = ? AND usage_date = ?",
+                (tenant_id, today)).fetchone()["used"]
+            self._audit(tenant_id, "quota.consumed",
+                        details={"amount": amount, "used": used, "date": today})
+        return {
+            "tenant_id": tenant_id,
+            "date": today,
+            "used": used,
+            "daily_qa_quota": tenant["daily_qa_quota"],
+            "remaining": tenant["daily_qa_quota"] - used,
+        }
+
+    consume_qa_run = consume_quota
+
+    def quota_status(self, tenant_id) -> dict:
+        today = datetime.fromtimestamp(self._now(), tz=timezone.utc).date().isoformat()
+        with self._lock:
+            tenant = self._tenant_row(tenant_id)
+            row = self._conn.execute(
+                "SELECT used FROM quota_usage WHERE tenant_id = ? AND usage_date = ?",
+                (tenant_id, today)).fetchone()
+        used = row["used"] if row else 0
+        return {"tenant_id": tenant_id, "date": today, "used": used,
+                "daily_qa_quota": tenant["daily_qa_quota"],
+                "remaining": tenant["daily_qa_quota"] - used}
+
+    # -- packs ---------------------------------------------------------------
+
+    @staticmethod
+    def _pack_dict(row: sqlite3.Row) -> dict:
+        return {
+            "id": row["id"],
+            "tenant_id": row["tenant_id"],
+            "title": row["title"],
+            "data": json.loads(row["data"]),
+            "created_by": row["created_by"],
+            "created_at": _iso(row["created_at"]),
+        }
+
+    def create_pack(self, tenant_id, title, data=None, *, session_token=None) -> dict:
+        created_by = None
+        if session_token is not None:
+            created_by = self.authorize(session_token, tenant_id, "viewer")["user_id"]
+        pack_id = uuid.uuid4().hex
+        with self._lock, self._conn:
+            self._tenant_row(tenant_id)
+            self._conn.execute(
+                "INSERT INTO packs (id, tenant_id, title, data, created_by, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (pack_id, tenant_id, str(title),
+                 json.dumps(data or {}, sort_keys=True), created_by, self._now()))
+            self._audit(tenant_id, "pack.created", actor=created_by or "system",
+                        details={"pack_id": pack_id, "title": str(title)})
+        return self.get_pack(tenant_id, pack_id)
+
+    def get_pack(self, tenant_id, pack_id) -> dict | None:
+        """Tenant-scoped get: another tenant's pack reads as missing."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM packs WHERE id = ? AND tenant_id = ?",
+                (pack_id, tenant_id)).fetchone()
+        return self._pack_dict(row) if row else None
+
+    def list_packs(self, tenant_id) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM packs WHERE tenant_id = ? ORDER BY created_at",
+                (tenant_id,)).fetchall()
+        return [self._pack_dict(r) for r in rows]
+
+    # -- approvals -------------------------------------------------------------
+
+    def record_approval(self, tenant_id, session_token, *, decision="approved",
+                        pack_id=None, note="") -> dict:
+        """Record a director decision. Viewers are denied."""
+        if decision not in ("approved", "rejected"):
+            raise ValueError("decision must be 'approved' or 'rejected'")
+        principal = self.authorize(session_token, tenant_id, "director")
+        approval_id = uuid.uuid4().hex
+        now = self._now()
+        with self._lock, self._conn:
+            if pack_id is not None and self.get_pack(tenant_id, pack_id) is None:
+                raise NotFound("pack not found in tenant")
+            self._conn.execute(
+                "INSERT INTO approvals (id, tenant_id, pack_id, actor_user_id,"
+                " decision, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (approval_id, tenant_id, pack_id, principal["user_id"],
+                 decision, str(note), now))
+            self._audit(tenant_id, "approval.recorded", actor=principal["user_id"],
+                        details={"approval_id": approval_id, "decision": decision,
+                                 "pack_id": pack_id})
+        return {
+            "id": approval_id,
+            "tenant_id": tenant_id,
+            "pack_id": pack_id,
+            "actor_user_id": principal["user_id"],
+            "decision": decision,
+            "note": str(note),
+            "created_at": _iso(now),
+        }
+
+    def list_approvals(self, tenant_id) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM approvals WHERE tenant_id = ? ORDER BY created_at",
+                (tenant_id,)).fetchall()
+        return [{**dict(r), "created_at": _iso(r["created_at"])} for r in rows]
+
+    # -- audit -----------------------------------------------------------------
+
+    def append_audit(self, tenant_id, action, *, actor="system", details=None) -> None:
+        with self._lock, self._conn:
+            self._tenant_row(tenant_id)
+            self._audit(tenant_id, str(action), actor=actor, details=details)
+
+    def list_audit(self, tenant_id) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM audit_log WHERE tenant_id = ?"
+                " ORDER BY created_at, rowid", (tenant_id,)).fetchall()
+        return [{
+            "id": r["id"], "tenant_id": r["tenant_id"], "actor": r["actor"],
+            "action": r["action"], "details": json.loads(r["details"]),
+            "created_at": _iso(r["created_at"]),
+        } for r in rows]

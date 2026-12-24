@@ -62,6 +62,7 @@ REVIEW_PREFIX = "/review"
 STATIC_CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
+    ".png": "image/png",
     ".ttf": "font/ttf",
     ".woff2": "font/woff2",
 }
@@ -83,6 +84,23 @@ DIRECTOR_COOKIE = "cashflow_director"
 _LOGIN_FAILS: dict[str, list[float]] = {}
 _LOGIN_FAIL_LIMIT = 10
 _LOGIN_WINDOW_SECONDS = 300
+_RATE_HITS: dict[str, list[float]] = {}
+TENANT_COOKIE = "qafloor_tenant_session"
+TENANT_ID_COOKIE = "qafloor_tenant_id"
+
+def _rate_limited(key: str, limit: int = 60, window: float = 60.0) -> bool:
+    now = time.time()
+    hits = [t for t in _RATE_HITS.get(key, []) if now - t < window]
+    hits.append(now); _RATE_HITS[key] = hits
+    return len(hits) > limit
+
+def _tenant_store():
+    db = os.environ.get("QAFLOOR_TENANT_DB", "")
+    if not db:
+        return None
+    from cashflow.tenancy import TenantStore
+    return TenantStore(db)
+
 
 # Response headers applied to every reply from this surface.  They close the
 # header-hygiene findings of the ZAP baseline scan (clickjacking, CSP,
@@ -101,6 +119,7 @@ SECURITY_HEADERS = {
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "no-store",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
 }
 
 
@@ -205,7 +224,7 @@ class AppraisalSession:
         self._restore_saved_decision()
         self._decided = False
         self._lock = threading.Lock()
-        self._csrf_token = os.urandom(32).hex()  # per‑session CSRF token
+        self._csrf_token = (hmac.new(CASHFLOW_DIRECTOR_TOKEN.encode(), b"cashflow-csrf", hashlib.sha256).hexdigest() if CASHFLOW_DIRECTOR_TOKEN else os.urandom(32).hex())
         _CSRF_TOKENS[id(self)] = self._csrf_token  # register globally
 
     # -- lifecycle ---------------------------------------------------------- #
@@ -309,6 +328,7 @@ def audit_list_html(audit: list[dict]) -> str:
 # --------------------------------------------------------------------------- #
 class Handler(BaseHTTPRequestHandler):
     session: AppraisalSession = None  # set by Server.launch
+    _tenant_principal = None
     # Do not advertise the interpreter and its patch level in the Server header.
     server_version = "CashFlowEngine"
     sys_version = ""
@@ -356,6 +376,17 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_approval_get(path.split("/", 2)[2])
         elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
             self.handle_review_get(path)
+        elif path == "/invite":
+            self._send(200, "<h1>Qafloor invite</h1><form method=post action=/invite/accept>"
+                       "<label>Email <input name=email type=email required></label>"
+                       "<label>Invite token <input name=token required></label>"
+                       "<button>Accept invite</button></form>")
+        elif path == "/logout":
+            store = _tenant_store()
+            if store is not None:
+                try: store.revoke_session(self._cookies().get(TENANT_COOKIE, ""))
+                finally: store.close()
+            self._redirect("/login")
         elif path == "/login":
             self.handle_login_get()
         elif path.startswith("/static/"):
@@ -367,27 +398,107 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802 (matches http.server)
         path = urlparse(self.path).path
-        if path.startswith("/room/"):
+        if path.startswith("/agent/"):
+            self.handle_agent_post(path[len("/agent/"):])
+        elif path.startswith("/room/"):
             self.handle_room_post(path[len("/room/"):])
         elif path.startswith("/approval/"):
             self.handle_approval_post(path.split("/", 2)[2])
         elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
             self.handle_review_post(path)
+        elif path == "/invite/accept":
+            self.handle_invite_accept()
         elif path == "/login":
             self.handle_login_post()
         else:
             self._send(404, b"<html><body><h1>404 not found</h1></body></html>")
 
+
+    # -- agent HTTP bridge (test deployment) ------------------------------ #
+    def _send_json(self, status, obj):
+        self._send(status, json.dumps(obj), "application/json; charset=utf-8")
+
+    def handle_agent_post(self, action):
+        """Authenticated agent bridge sharing portal state. No approval route.
+
+        Bearer CASHFLOW_AGENT_TOKEN required. Actions mirror the four MCP
+        tools only: forecast, actions, prepare, simulate. Director approval
+        stays portal only. State is the same file the room reads, so on a
+        persistent host agent and portal share it; on serverless /tmp it is
+        ephemeral per instance and labelled as such in docs.
+        """
+        if _rate_limited(f"agent:{self.client_address[0]}", 60, 60):
+            self._send_json(429, {"ok": False, "reason": "Rate limited."}); return
+        supplied = self.headers.get("Authorization", "")
+        tenant_id = self.headers.get("X-Tenant-Id", "")
+        session_key = None
+        store = _tenant_store()
+        if store is not None and tenant_id:
+            token = supplied.removeprefix("Bearer ").strip()
+            try:
+                store.authorize(token, tenant_id, "viewer")
+                store.consume_quota(tenant_id, 1, session_token=token)
+            except Exception as exc:
+                store.close()
+                self._send_json(403, {"ok": False, "reason": f"Tenant agent denied: {type(exc).__name__}"})
+                return
+            store.close()
+            session_key = f"tenant-{tenant_id}"
+        else:
+            expected = os.environ.get("CASHFLOW_AGENT_TOKEN", "")
+            if not expected or not hmac.compare_digest(supplied, f"Bearer {expected}"):
+                self._send_json(401, {"ok": False, "reason": "Agent token required."})
+                return
+        length = min(int(self.headers.get("Content-Length") or 0), 65536)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            payload = json.loads(raw or b"{}")
+        except json.JSONDecodeError:
+            self._send_json(400, {"ok": False, "reason": "JSON body required."})
+            return
+        from cashflow import mcp_server
+        if action == "forecast":
+            result = mcp_server.run_forecast(str(payload.get("scenario", "late_30")))
+        elif action == "actions":
+            result = mcp_server.list_actions()
+        elif action == "prepare":
+            result = mcp_server.prepare_pack(str(payload.get("action_id", "")), session_key=session_key)
+            if result.get("ok"):
+                try:
+                    from cashflow.notify import notify_pack_ready
+                    notify_pack_ready(pack_id=result["pack_id"], content_hash=result.get("content_hash", ""))
+                except Exception:
+                    pass
+        elif action == "simulate":
+            result = mcp_server._simulate_send(str(payload.get("pack_id", "")), session_key)
+        else:
+            self._send_json(404, {"ok": False, "reason": "Unknown agent action. No approval route exists for agents."})
+            return
+        self._send_json(200 if result.get("ok") else 409, result)
+
     # -- auth and CSRF gates ------------------------------------------------- #
     def _cookies(self) -> dict[str, str]:
         return parse_cookie_header(self.headers.get("Cookie", ""))
 
-    def _director_authenticated(self) -> bool:
+    def _director_authenticated(self, required_role: str = "director") -> bool:
         """True when the request carries a Director session cookie that matches
         the configured credential digest.  Sends 401 and returns False when not.
         """
+        cookies = self._cookies()
+        if cookies.get(TENANT_COOKIE) and cookies.get(TENANT_ID_COOKIE):
+            store = _tenant_store()
+            if store is not None:
+                try:
+                    principal = store.authorize(cookies[TENANT_COOKIE], cookies[TENANT_ID_COOKIE], required_role)
+                    self._tenant_principal = principal
+                    return True
+                except Exception:
+                    self._send(401, "<h1>401 unauthorized</h1><p>Tenant session invalid, expired, or role too low.</p>")
+                    return False
+                finally:
+                    store.close()
         expected_token = CASHFLOW_DIRECTOR_TOKEN
-        supplied = self._cookies().get(DIRECTOR_COOKIE, "")
+        supplied = cookies.get(DIRECTOR_COOKIE, "")
         if not expected_token or not supplied:
             self._send(
                 401,
@@ -595,13 +706,18 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_review_get(f"{REVIEW_PREFIX}/{review.scenario_id}")
 
     def _room_session_key(self) -> str | None:
-        """Judge instance key, shared with MCP via CASHFLOW_SESSION_KEY."""
+        """Tenant-scoped state key; legacy judge key only without tenant."""
+        if self._tenant_principal:
+            return f"tenant-{self._tenant_principal['tenant_id']}"
+        tid = self._cookies().get(TENANT_ID_COOKIE)
+        if tid and self._cookies().get(TENANT_COOKIE):
+            return f"tenant-{tid}"
         from cashflow.mcp_server import env_session_key
         return env_session_key()
 
     # -- portal approval room -------------------------------------------- #
     def handle_room_get(self, notice: str = "", status: int = 200) -> None:
-        if not self._director_authenticated():
+        if not self._director_authenticated("viewer"):
             return
         body = render_template(
             "room.html",
@@ -616,6 +732,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self._csrf_valid(form):
             return
         pack_id = form.get("pack_id", "")
+        if action == "import":
+            from cashflow.import_csv import preview_csv
+            try:
+                prev = preview_csv(form.get("csv", ""), data_label=form.get("data_label", "sample"))
+                notice = f"Import preview: {len(prev.rows)} rows, {len(prev.errors)} errors, totals in {prev.totals_in} out {prev.totals_out}"
+            except Exception as exc:
+                notice = f"Import refused: {exc}"
+            self.handle_room_get(notice)
+            return
         if action == "approve":
             ok, notice = portal_room.approve_pack(pack_id, session_key=self._room_session_key())
         elif action == "reject":
@@ -645,15 +770,52 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- login GET ----------------------------------------------------- #
 
+    def handle_invite_accept(self) -> None:
+        """Invite-only onboarding: single-use token -> tenant session cookie."""
+        if _rate_limited(f"invite:{self.client_address[0]}", 20, 300):
+            self._send(429, "<h1>429 rate limited</h1>"); return
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<h1>503 invite onboarding not configured</h1>"); return
+        form = self._read_form()
+        try:
+            result = store.accept_invite(form.get("token", ""), email=form.get("email", ""))
+        except Exception:
+            self._send(401, "<h1>401 invite invalid, expired, or already used</h1>"); return
+        finally:
+            store.close()
+        secure = "; Secure" if os.environ.get("CASHFLOW_COOKIE_SECURE") == "1" else ""
+        self.send_response(302)
+        self.send_header("Location", "/room")
+        self.send_header("Set-Cookie", f"{TENANT_COOKIE}={result['session_token']}; HttpOnly; SameSite=Strict; Path=/{secure}")
+        self.send_header("Set-Cookie", f"{TENANT_ID_COOKIE}={result['tenant_id']}; HttpOnly; SameSite=Strict; Path=/{secure}")
+        for n, v in SECURITY_HEADERS.items(): self.send_header(n, v)
+        self.end_headers()
+
     def handle_login_get(self) -> None:
         body = (
-            '<html><body>'
+            '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>qafloor — director login</title>'
+            '<link rel="stylesheet" href="/static/room.css"></head><body>'
+            '<header class="top"><span class="logo-crop logo-crop--light" '
+            'role="img" aria-label="qafloor"><img '
+            'src="/static/qafloor-selected-logo-05.png" alt=""></span>'
+            '<span class="mono sample-tag">SAMPLE DATA</span></header>'
+            '<main><section class="login-wrap">'
+            '<p class="eyebrow">Director approval</p>'
             '<h1>Director Login</h1>'
-            '<p>Enter the director token to authenticate.</p>'
+            '<p>Review one prepared cash move. Nothing sends without your approval.</p>'
+            '<p>Enter the director token to authenticate. '
+            'Nothing is approved or sent from this page.</p>'
             '<form method="post" action="/login">'
-            '<input type="password" name="director_token" autocomplete="current-password" placeholder="Director token">'
+            '<label for="director_token">Director token</label>'
+            '<input id="director_token" type="password" name="director_token" '
+            'autocomplete="current-password" required>'
             '<button class="btn btn--primary" type="submit">Login</button>'
-            '</form>'
+            '</form></section></main>'
+            '<footer class="foot"><span>Sample data, simulated sending. '
+            'No money has moved.</span></footer>'
             '</body></html>'
         )
         self._send(200, body.encode("utf-8"))

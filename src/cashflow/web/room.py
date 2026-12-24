@@ -134,18 +134,41 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None)
         notice = notice or f"State could not be read: {type(exc).__name__}: {exc}"
     pack = latest_pack(state) if state else None
     base = _forecast("base")
+    late = _forecast("late_30")
     parts = [
-        f"<p class='label'>{_esc(SAMPLE_LABEL)}</p>",
-        "<h1>Director approval room</h1>",
-        "<p>Only a director click here can approve. The agent cannot "
+        f"<p class='eyebrow'>{_esc(SAMPLE_LABEL)}</p>",
+        "<h1>Know when cash hits the floor. Move the date.</h1>",
+        "<p class='lede'>Only a director click here can approve. The agent cannot "
         "approve anything. No money has moved, and approval moves none. "
         "Sending is simulated.</p>",
+        "<section class='top-figures'>"
+        "<div><p class='label'>Lowest balance, base case</p>"
+        f"<div class='big mono'>{_esc(base['lowest'])}</div>"
+        f"<div class='big-sub mono'>{_esc(base['lowest_date'])}</div></div>"
+        "<div><p class='label'>Late payment, below floor</p>"
+        f"<div class='big mono'>{_esc(late['lowest'])}</div>"
+        f"<p>First negative {_esc(late['first_negative_date'])} if the "
+        "AED 96,000 invoice pays 30 days late.</p></div></section>",
+        "<svg class='chart' viewBox='0 0 900 340' role='img' "
+        "aria-label='Cash path, base solid, late payment dashed, floor at AED 0'>"
+        "<defs><pattern id='hatch' width='8' height='8' patternUnits='userSpaceOnUse'>"
+        "<path d='M0 8L8 0' stroke='#000'/></pattern></defs>"
+        "<rect x='0' y='220' width='900' height='84' fill='url(#hatch)'/>"
+        "<path d='M0 220H900' stroke='#000' stroke-width='3'/>"
+        "<path d='M0 40 L540 140 L780 204 L900 204' fill='none' stroke='#000' stroke-width='8'/>"
+        "<path d='M540 140 L780 304 L900 304' fill='none' stroke='#000' stroke-width='4' stroke-dasharray='10 8'/>"
+        "<text x='0' y='24'>OPENING AED 145,000 · SOLID BASE AED 14,000</text><text x='560' y='96'>DASHED LATE AED -82,000</text>"
+        "<text x='0' y='212'>FLOOR AED 0</text>"
+        f"<text x='0' y='330'>{_esc(base['start_date'])}</text>"
+        f"<text x='500' y='330'>{_esc(late['first_negative_date'])}</text>"
+        f"<text x='700' y='330'>{_esc(base['lowest_date'])}</text></svg>",
     ]
     if notice:
         parts.append(f"<p class='notice'>{_esc(notice)}</p>")
     if pack is None:
         parts.append(
-            "<section class='card'><h2>No pack prepared yet</h2>"
+            "<section class='decision'><p class='eyebrow'>Director decision</p>"
+            "<h2>No pack prepared yet</h2>"
             "<p>A pack is prepared by the CashFlow agent using the MCP "
             "tools run_forecast, list_actions and prepare_pack. When a "
             "pack exists it appears here for your decision. Nothing is "
@@ -158,22 +181,34 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None)
         )
         send_record = state.get("sends", {}).get(pack["pack_id"])
         parts.append(
-            "<section class='card'>"
-            f"<h2>Pack {_esc(pack['pack_id'])}</h2>"
-            f"<p>Status: <strong>{_esc(status)}</strong></p>"
-            f"{_figures_html(pack)}"
+            "<section class='decision'><p class='eyebrow'>Director decision</p>"
+            f"<h2>{_esc(pack['figures']['action']['title'])}</h2>"
+            f"<p class='mono'>Pack {_esc(pack['pack_id'])}</p>"
+            f"<p>Status: <span class='status-chip'>{_esc(status)}</span></p>"
+            "<p>Step 1 approve or hold. Step 2 simulated send, only after "
+            "approval. Cost as shown. No money moves.</p>"
+            "<div class='decision-grid'><div>"
+            f"{_figures_html(pack)}</div><div>"
             f"<h3>Draft message</h3><p class='draft'>{_esc(pack['draft'])}</p>"
             f"<h3>Assumptions</h3><ul>{assumptions}</ul>"
             f"<p class='hash'>Content hash: <code>{_esc(pack.get('content_hash', ''))}</code></p>"
             + (f"<p class='receipt'>{_esc(send_record['receipt'])}</p>" if send_record else "")
             + "<div class='actions'>"
-            + _form("/room/approve", csrf_token, pack["pack_id"], "Approve", "primary")
-            + _form("/room/reject", csrf_token, pack["pack_id"], "Reject", "plain")
-            + _form("/room/send", csrf_token, pack["pack_id"], "Simulated send", "plain")
+            + _form("/room/approve", csrf_token, pack["pack_id"], "Approve move", "primary")
+            + _form("/room/reject", csrf_token, pack["pack_id"], "Hold / reject", "plain")
+            + (_form("/room/send", csrf_token, pack["pack_id"], "Simulated send", "plain")
+               if status == "Approved" else
+               "<form><button class='btn btn--plain' type='button' disabled>"
+               "Simulated send</button><p class='helper'>Available after "
+               "director approval.</p></form>")
+            + "</div></div></div>"
+            + "<div class='sticky-actions'>"
+            + _form("/room/approve", csrf_token, pack["pack_id"], "Approve move", "primary")
+            + _form("/room/reject", csrf_token, pack["pack_id"], "Hold / reject", "plain")
             + "</div></section>"
         )
     parts.append(
-        "<section class='card'><h2>Forecast rerun, base case</h2>"
+        "<section class='card card--quiet'><h2>Forecast rerun, base case</h2>"
         f"<p>Opening {_esc(base['opening'])} on {_esc(base['start_date'])}. "
         f"Lowest {_esc(base['lowest'])} on {_esc(base['lowest_date'])}. "
         "Approval and simulated sending leave this forecast unchanged. "
