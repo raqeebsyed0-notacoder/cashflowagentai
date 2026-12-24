@@ -256,3 +256,52 @@ def test_packs_in_one_session_invisible_in_another(room):
     assert ok
     ok, _ = portal_room.send_pack(pack["pack_id"], session_key="judge-a")
     assert not ok
+
+
+def test_demo_public_read_only_no_actions(room):
+    pack = prepare()
+    status, body, set_cookie = call(room, "GET", "/demo")
+    assert status == 200, body
+    assert "SAMPLE READ ONLY" in body
+    assert "AED 14,000.00" in body
+    assert "AED -82,000.00" in body
+    assert pack["pack_id"] in body
+    assert "<form" not in body
+    assert "<button" not in body
+    assert "csrf_token" not in body
+    for action in ("/room/approve", "/room/reject", "/room/send", "/room/reset"):
+        assert action not in body
+    assert set_cookie == ""
+    # No POST surface on the demo route.
+    status, _, _ = call(room, "POST", "/demo", {"pack_id": pack["pack_id"]})
+    assert status == 404
+    state = json.loads(room["state"].read_text())
+    assert state["approvals"] == {} and state["sends"] == {}
+
+
+def test_demo_without_pack_still_shows_sample(room):
+    status, body, _ = call(room, "GET", "/demo")
+    assert status == 200, body
+    assert "SAMPLE READ ONLY" in body
+    assert "No sample pack is prepared" in body
+    assert "<form" not in body
+
+
+def test_login_links_to_demo(room):
+    status, body, _ = call(room, "GET", "/login")
+    assert status == 200, body
+    assert 'href="/demo"' in body
+    assert "Open sample demo, no login" in body
+
+
+def test_demo_never_shows_tenant_pack(room):
+    pack = prepare()  # default sample session
+    state = mcp_server.load_state()
+    mcp_server.save_state(state, session_key="tenant-secret")
+    mcp_server.save_state(
+        {"packs": {}, "approvals": {}, "sends": {}, "rejections": {}})
+    status, body, _ = call(room, "GET", "/demo",
+                           cookie="tenant_session=whatever; tenant_id=secret")
+    assert status == 200, body
+    assert pack["pack_id"] not in body
+    assert "SAMPLE READ ONLY" in body

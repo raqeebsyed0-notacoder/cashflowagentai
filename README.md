@@ -152,7 +152,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 
 ### Portal approval room
 
-`GET /room` in the existing web layer is the director approval room over the same MCP pack, content hash and state file. The director signs in with the existing credential, sees the prepared pack figures, draft, assumptions, hash and status, and approves or rejects by click. Simulated send then works once through the same code as the MCP tool, a second send is refused, rejection executes nothing, and a pack changed after approval is refused. `POST /room/reset` clears sample state, director only. `GET /health` returns `ok` only. If no pack exists the room says so plainly. No agent runs in the room and no fixed script pretends to be one. Sample data, simulated sending, no money has moved.
+`GET /room` in the existing web layer is the director approval room over the same MCP pack, content hash and state file. The director signs in with the existing credential, sees the prepared pack figures, draft, assumptions, hash and status, and approves or rejects by click. Simulated send then works once through the same code as the MCP tool, a second send is refused, rejection executes nothing, and a pack changed after approval is refused. `POST /room/reset` clears sample state, director only. `GET /demo` is the public SAMPLE READ ONLY room for mobile viewing: no login, no forms, nothing can approve or send, default sample session only. `GET /health` returns `ok` only. If no pack exists the room says so plainly. No agent runs in the room and no fixed script pretends to be one. Sample data, simulated sending, no money has moved.
 
 ## Current repository structure
 

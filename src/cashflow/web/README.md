@@ -25,7 +25,8 @@ networked.
 
 | Route | Verb | Effect |
 |---|---|---|
-| `/login` | GET | Director login form. |
+| `/login` | GET | Director login form, with a link to the public demo. |
+| `/demo` | GET | Public sample room, SAMPLE READ ONLY, no login, no forms, no approve/reject/send/reset. Default sample session only, never a tenant session. |
 | `/login` | POST | `director_token=...`; on success sets an HttpOnly, SameSite=Strict session cookie and redirects to the approval page. |
 | `/approval/<invoice_id>` | GET | Sample draft + dynamic discount + approve/reject form. Requires the Director session cookie. A saved decision is shown back. |
 | `/approval/<invoice_id>` | POST | `decision=approve|reject`, `by=...` and `csrf_token=...`. Requires the Director session cookie and this session's CSRF token. Saves the receipt to `data/approvals.json` and re-renders with the state change. |

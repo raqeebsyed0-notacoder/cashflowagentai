@@ -377,6 +377,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, "ok", "text/plain; charset=utf-8")
         elif path == "/room":
             self.handle_room_get()
+        elif path == "/demo":
+            self.handle_demo_get()
         elif path.startswith("/approval/"):
             self.handle_approval_get(path.split("/", 2)[2])
         elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
@@ -736,6 +738,16 @@ class Handler(BaseHTTPRequestHandler):
         )
         self._send(status, body)
 
+    def handle_demo_get(self) -> None:
+        """Public sample room for mobile viewing. Read only by construction:
+        no auth, no CSRF token, no forms, and the default sample session
+        only, never a tenant session from cookies."""
+        body = render_template(
+            "room.html",
+            ROOM_BODY=portal_room.room_body("", read_only=True),
+        )
+        self._send(200, body)
+
     def handle_room_post(self, action: str) -> None:
         if not self._director_authenticated():
             return
@@ -835,6 +847,9 @@ class Handler(BaseHTTPRequestHandler):
             '<p>Review one prepared cash move. Nothing sends without your approval.</p>'
             '<p>Enter the director token to authenticate. '
             'Nothing is approved or sent from this page.</p>'
+            '<p><a class="btn demo-link" href="/demo">'
+            'Open sample demo, no login</a></p>'
+            '<p>Read only. The demo cannot approve or send.</p>'
             '<form method="post" action="/login">'
             '<label for="director_token">Director token</label>'
             '<input id="director_token" type="password" name="director_token" '

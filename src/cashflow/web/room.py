@@ -126,7 +126,8 @@ def _figures_html(pack: dict) -> str:
     return f"<dl class='figures'>{items}</dl>"
 
 
-def room_body(csrf_token: str, notice: str = "", session_key: str | None = None) -> str:
+def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
+              read_only: bool = False) -> str:
     try:
         state = load_state(session_key)
     except Exception as exc:  # corrupt state shown plainly, never faked
@@ -137,10 +138,16 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None)
     late = _forecast("late_30")
     parts = [
         f"<p class='eyebrow'>{_esc(SAMPLE_LABEL)}</p>",
+        ("<p class='notice'>SAMPLE READ ONLY. No login. Nothing here can "
+         "approve, reject, reset or send.</p>" if read_only else ""),
         "<h1>Know when cash hits the floor. Move the date.</h1>",
-        "<p class='lede'>Only a director click here can approve. The agent cannot "
-        "approve anything. No money has moved, and approval moves none. "
-        "Sending is simulated.</p>",
+        ("<p class='lede'>Public sample room. Figures and any prepared "
+         "sample pack are shown for reading only. Director approval stays "
+         "behind login. No money has moved. Sending is simulated.</p>"
+         if read_only else
+         "<p class='lede'>Only a director click here can approve. The agent cannot "
+         "approve anything. No money has moved, and approval moves none. "
+         "Sending is simulated.</p>"),
         "<section class='top-figures'>"
         "<div><p class='label'>Lowest balance, base case</p>"
         f"<div class='big mono'>{_esc(base['lowest'])}</div>"
@@ -169,10 +176,14 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None)
         parts.append(
             "<section class='decision'><p class='eyebrow'>Director decision</p>"
             "<h2>No pack prepared yet</h2>"
-            "<p>A pack is prepared by the CashFlow agent using the MCP "
-            "tools run_forecast, list_actions and prepare_pack. When a "
-            "pack exists it appears here for your decision. Nothing is "
-            "shown until then.</p></section>"
+            + ("<p>No sample pack is prepared in this public room yet. "
+             "The sample forecast above is live from the verified demo "
+             "case. Approval is not available here.</p></section>"
+             if read_only else
+             "<p>A pack is prepared by the CashFlow agent using the MCP "
+             "tools run_forecast, list_actions and prepare_pack. When a "
+             "pack exists it appears here for your decision. Nothing is "
+             "shown until then.</p></section>")
         )
     else:
         status = pack_status(state, pack)
@@ -185,27 +196,33 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None)
             f"<h2>{_esc(pack['figures']['action']['title'])}</h2>"
             f"<p class='mono'>Pack {_esc(pack['pack_id'])}</p>"
             f"<p>Status: <span class='status-chip'>{_esc(status)}</span></p>"
-            "<p>Step 1 approve or hold. Step 2 simulated send, only after "
-            "approval. Cost as shown. No money moves.</p>"
-            "<div class='decision-grid'><div>"
+            + ("<p>Read only. A director must log in to approve or hold. "
+             "Cost as shown. No money moves.</p>" if read_only else
+             "<p>Step 1 approve or hold. Step 2 simulated send, only after "
+             "approval. Cost as shown. No money moves.</p>")
+            + "<div class='decision-grid'><div>"
             f"{_figures_html(pack)}</div><div>"
             f"<h3>Draft message</h3><p class='draft'>{_esc(pack['draft'])}</p>"
             f"<h3>Assumptions</h3><ul>{assumptions}</ul>"
             f"<p class='hash'>Content hash: <code>{_esc(pack.get('content_hash', ''))}</code></p>"
             + (f"<p class='receipt'>{_esc(send_record['receipt'])}</p>" if send_record else "")
-            + "<div class='actions'>"
-            + _form("/room/approve", csrf_token, pack["pack_id"], "Approve move", "primary")
-            + _form("/room/reject", csrf_token, pack["pack_id"], "Hold / reject", "plain")
-            + (_form("/room/send", csrf_token, pack["pack_id"], "Simulated send", "plain")
-               if status == "Approved" else
-               "<form><button class='btn btn--plain' type='button' disabled>"
-               "Simulated send</button><p class='helper'>Available after "
-               "director approval.</p></form>")
-            + "</div></div></div>"
-            + "<div class='sticky-actions'>"
-            + _form("/room/approve", csrf_token, pack["pack_id"], "Approve move", "primary")
-            + _form("/room/reject", csrf_token, pack["pack_id"], "Hold / reject", "plain")
-            + "</div></section>"
+            + ("" if read_only else
+               "<div class='actions'>"
+               + _form("/room/approve", csrf_token, pack["pack_id"], "Approve move", "primary")
+               + _form("/room/reject", csrf_token, pack["pack_id"], "Hold / reject", "plain")
+               + (_form("/room/send", csrf_token, pack["pack_id"], "Simulated send", "plain")
+                  if status == "Approved" else
+                  "<form><button class='btn btn--plain' type='button' disabled>"
+                  "Simulated send</button><p class='helper'>Available after "
+                  "director approval.</p></form>")
+               + "</div>")
+            + "</div></div>"
+            + ("" if read_only else
+               "<div class='sticky-actions'>"
+               + _form("/room/approve", csrf_token, pack["pack_id"], "Approve move", "primary")
+               + _form("/room/reject", csrf_token, pack["pack_id"], "Hold / reject", "plain")
+               + "</div>")
+            + "</section>"
         )
     parts.append(
         "<section class='card card--quiet'><h2>Forecast rerun, base case</h2>"
@@ -213,7 +230,8 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None)
         f"Lowest {_esc(base['lowest'])} on {_esc(base['lowest_date'])}. "
         "Approval and simulated sending leave this forecast unchanged. "
         "No money has moved.</p>"
-        + _form("/room/reset", csrf_token, "", "Reset sample state", "plain")
+        + ("" if read_only else
+           _form("/room/reset", csrf_token, "", "Reset sample state", "plain"))
         + "</section>"
     )
     return "\n".join(parts)
