@@ -55,3 +55,6 @@ owner interviews. Any gate missing, sample data only.
 Cross-tenant leak stops invites. Hosted proof fails twice by 30 Dec, local
 demo. 50 LinkedIn notes under 3 replies and 0 interviews parks scale.
 Freeze 1 Jan, submit 4 Jan only with Raqeeb go.
+Qa model lane: set `NOUS_PORTAL_API_KEY` in host env only. Qa calls Nous Portal `https://inference-api.nousresearch.com/v1` model `upstage/solar-mini-4-5:free` for reasoning, listed-action choice and draft only. Deterministic Qafloor tools own figures. Status shows model connected only after a successful validated model call in the latest prepare run, otherwise deterministic not connected. Qa has no approve route and simulate refuses before director approval.
+Muse test credentials: host env carries only `CASHFLOW_DIRECTOR_TOKEN_HASH` and `CASHFLOW_AGENT_TOKEN_HASH` SHA-256 hex. Raw test credentials stay in Muse private files, never repo or chat. No Raqeeb credential is needed for E2E verification.
+E2E: `scripts/qafloor_e2e.py` local mock Solar full loop, or `--base-url` with private director/agent credential files for deployed verification.

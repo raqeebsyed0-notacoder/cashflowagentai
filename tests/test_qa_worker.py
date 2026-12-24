@@ -28,4 +28,4 @@ def test_demo_room_shows_agent_activity(monkeypatch, tmp_path):
     mcp_server.record_agent_activity("prepare", {"ok":True,"pack_id":"pack-x","content_hash":"abc"})
     body=room.room_body("", read_only=True)
     assert "Qa agent connected" in body and "pack-x" in body
-    assert "Hermes/Nous model lane not connected yet" in body
+    assert "Nous model lane not connected" in body

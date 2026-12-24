@@ -83,6 +83,7 @@ _CSRF_TOKENS: dict[str, str] = {}
 
 DIRECTOR_COOKIE = "cashflow_director"
 _LOGIN_FAILS: dict[str, list[float]] = {}
+_DIRECTOR_SESSIONS: set[str] = set()
 _LOGIN_FAIL_LIMIT = 10
 _LOGIN_WINDOW_SECONDS = 300
 _RATE_HITS: dict[str, list[float]] = {}
@@ -134,6 +135,55 @@ def director_session_value(token: str) -> str:
     return hmac.new(
         token.encode("utf-8"), b"cashflow-director-session", hashlib.sha256
     ).hexdigest()
+
+
+def _sha256_hex(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _configured_hash(raw_value: str, hash_env: str) -> str:
+    configured = os.environ.get(hash_env, "").strip().lower()
+    if len(configured) == 64 and all(c in "0123456789abcdef" for c in configured):
+        return configured
+    return _sha256_hex(raw_value) if raw_value else ""
+
+
+def director_credential_hash() -> str:
+    return _configured_hash(CASHFLOW_DIRECTOR_TOKEN, "CASHFLOW_DIRECTOR_TOKEN_HASH")
+
+
+def verify_director_credential(supplied: str) -> bool:
+    expected = director_credential_hash()
+    return bool(supplied and expected and hmac.compare_digest(_sha256_hex(supplied), expected))
+
+
+def verify_agent_credential(supplied_bearer: str) -> bool:
+    if not supplied_bearer.startswith("Bearer "):
+        return False
+    supplied = supplied_bearer[7:]
+    raw = os.environ.get("CASHFLOW_AGENT_TOKEN", "")
+    expected_hash = _configured_hash(raw, "CASHFLOW_AGENT_TOKEN_HASH")
+    return bool(supplied and expected_hash and hmac.compare_digest(_sha256_hex(supplied), expected_hash))
+
+
+def mint_director_session() -> str:
+    import secrets
+    sid = secrets.token_urlsafe(24)
+    _DIRECTOR_SESSIONS.add(sid)
+    sig = hmac.new(director_credential_hash().encode(), sid.encode(), hashlib.sha256).hexdigest()
+    return f"{sid}.{sig}"
+
+
+def director_session_valid(value: str) -> bool:
+    sid, dot, sig = (value or "").partition(".")
+    if not dot or sid not in _DIRECTOR_SESSIONS:
+        return False
+    expected = hmac.new(director_credential_hash().encode(), sid.encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, expected)
+
+
+def revoke_director_session(value: str) -> None:
+    _DIRECTOR_SESSIONS.discard((value or "").partition(".")[0])
 
 
 def parse_cookie_header(header: str) -> dict[str, str]:
@@ -383,9 +433,18 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 activity = []
             last = activity[-1] if activity else {}
-            self._send_json(200, {"ok": bool(activity), "actor": "Qa deterministic harness",
-                "model_lane": "deterministic harness, Hermes/Nous not connected",
+            prepare_entries = [e for e in activity if e.get("action") == "prepare"]
+            model_entry = prepare_entries[-1] if prepare_entries else last
+            model_connected = bool(model_entry.get("model_connected"))
+            self._send_json(200, {"ok": bool(activity),
+                "actor": "Qa Nous Solar agent" if model_connected else "Qa deterministic harness",
+                "model_lane": model_entry.get("model_lane") or "deterministic harness, Nous model lane not connected",
+                "model_connected": model_connected,
+                "model": model_entry.get("model", "") if model_connected else "",
+                "model_reasoning": model_entry.get("model_reasoning", "") if model_connected else "",
+                "model_draft": model_entry.get("model_draft", "") if model_connected else "",
                 "tools": ["forecast", "actions", "prepare", "simulate"],
+                "can_approve": False,
                 "run_id": last.get("run_id", ""), "last_run_at": last.get("at", ""),
                 "pack_id": last.get("pack_id", ""), "content_hash": last.get("content_hash", ""),
                 "activity": activity[-6:]})
@@ -408,7 +467,18 @@ class Handler(BaseHTTPRequestHandler):
             if store is not None:
                 try: store.revoke_session(self._cookies().get(TENANT_COOKIE, ""))
                 finally: store.close()
-            self._redirect("/login")
+            self.send_response(302)
+            self.send_header("Location", "/login")
+            self.send_header("Content-Length", "0")
+            if self.command != "HEAD":
+                revoke_director_session(self._cookies().get(DIRECTOR_COOKIE, ""))
+                secure = "; Secure" if os.environ.get("CASHFLOW_COOKIE_SECURE") == "1" else ""
+                self.send_header("Set-Cookie", f"{DIRECTOR_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
+                self.send_header("Set-Cookie", f"{TENANT_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
+                self.send_header("Set-Cookie", f"{TENANT_ID_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
+            for name, value in SECURITY_HEADERS.items():
+                self.send_header(name, value)
+            self.end_headers()
         elif path == "/login":
             self.handle_login_get()
         elif path.startswith("/static/"):
@@ -472,8 +542,7 @@ class Handler(BaseHTTPRequestHandler):
             store.close()
             session_key = f"tenant-{tenant_id}"
         else:
-            expected = os.environ.get("CASHFLOW_AGENT_TOKEN", "")
-            if not expected or not hmac.compare_digest(supplied, f"Bearer {expected}"):
+            if not verify_agent_credential(supplied):
                 self._send_json(401, {"ok": False, "reason": "Agent token required."})
                 return
         length = min(int(self.headers.get("Content-Length") or 0), 65536)
@@ -502,7 +571,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"ok": False, "reason": "Unknown agent action. No approval route exists for agents."})
             return
         try:
-            mcp_server.record_agent_activity(action, result, session_key=session_key, run_id=self.headers.get("X-Qa-Run-Id", ""))
+            mcp_server.record_agent_activity(action, result, session_key=session_key, run_id=self.headers.get("X-Qa-Run-Id", ""), model_meta=payload.get("qa_model") if isinstance(payload.get("qa_model"), dict) else None)
         except Exception:
             pass
         self._send_json(200 if result.get("ok") else 409, result)
@@ -528,9 +597,9 @@ class Handler(BaseHTTPRequestHandler):
                     return False
                 finally:
                     store.close()
-        expected_token = CASHFLOW_DIRECTOR_TOKEN
+        expected_hash = director_credential_hash()
         supplied = cookies.get(DIRECTOR_COOKIE, "")
-        if not expected_token or not supplied:
+        if not expected_hash or not supplied:
             self._send(
                 401,
                 '<html><body><h1>401 unauthorized</h1>'
@@ -538,8 +607,7 @@ class Handler(BaseHTTPRequestHandler):
                 '</body></html>',
             )
             return False
-        expected = director_session_value(expected_token)
-        if not hmac.compare_digest(supplied, expected):
+        if not director_session_valid(supplied):
             self._send(
                 401,
                 '<html><body><h1>401 unauthorized</h1>'
@@ -866,15 +934,15 @@ class Handler(BaseHTTPRequestHandler):
             '<p>Review one prepared cash move. Nothing sends without your approval.</p>'
             '<p>Enter the director token to authenticate. '
             'Nothing is approved or sent from this page.</p>'
-            '<p><a class="btn demo-link" href="/demo">'
-            'Open sample demo, no login</a></p>'
-            '<p>Read only. The demo cannot approve or send.</p>'
             '<form method="post" action="/login">'
             '<label for="director_token">Director token</label>'
             '<input id="director_token" type="password" name="director_token" '
             'autocomplete="current-password" required>'
             '<button class="btn btn--primary" type="submit">Login</button>'
-            '</form></section></main>'
+            '</form>'
+            '<p><a href="/demo">Open sample demo, no login</a>. '
+            'Read only. The demo cannot approve or send.</p>'
+            '</section></main>'
             '<footer class="foot"><span>Sample data, simulated sending. '
             'No money has moved.</span></footer>'
             '</body></html>'
@@ -894,7 +962,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(429, '<html><body><h1>429 too many attempts</h1></body></html>')
             return
         # Verify the submitted token against the configured credential.
-        if not CASHFLOW_DIRECTOR_TOKEN or not hmac.compare_digest(token, CASHFLOW_DIRECTOR_TOKEN):
+        if not verify_director_credential(token):
             _LOGIN_FAILS.setdefault(ip, []).append(now)
             self._send(
                 401,
@@ -905,13 +973,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         # Set the session cookie: HTTP-only, SameSite=Strict.  The value is the
         # HMAC digest of the credential, never the credential itself.
-        self.session._director_identity = token
+        self.session._director_identity = "director (portal)"
         self.send_response(302)
         self.send_header("Location", "/room")
         self.send_header(
             "Set-Cookie",
             "{}={}; HttpOnly; SameSite=Strict; Path=/{}".format(
-                DIRECTOR_COOKIE, director_session_value(token),
+                DIRECTOR_COOKIE, mint_director_session(),
                 "; Secure" if os.environ.get("CASHFLOW_COOKIE_SECURE") == "1" else "",
             ),
         )

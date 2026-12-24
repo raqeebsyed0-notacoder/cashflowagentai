@@ -145,7 +145,7 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
          "sample pack are shown for reading only. Director approval stays "
          "behind login. No money has moved. Sending is simulated.</p>"
          if read_only else
-         "<p class='lede'>Only a director click here can approve. The agent cannot "
+         "<p class='lede'>Only the director can approve here. The agent cannot "
          "approve anything. No money has moved, and approval moves none. "
          "Sending is simulated.</p>"),
         "<section class='top-figures'>"
@@ -164,11 +164,11 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
         "<path d='M0 220H900' stroke='#000' stroke-width='3'/>"
         "<path d='M0 40 L540 140 L780 204 L900 204' fill='none' stroke='#000' stroke-width='8'/>"
         "<path d='M540 140 L780 304 L900 304' fill='none' stroke='#000' stroke-width='4' stroke-dasharray='10 8'/>"
-        "<text x='0' y='24'>OPENING AED 145,000 · SOLID BASE AED 14,000</text><text x='560' y='96'>DASHED LATE AED -82,000</text>"
+        "<text x='0' y='24'>OPENING AED 145,000 · SOLID BASE AED 14,000</text><text x='500' y='96'>DASHED LATE AED -82,000</text>"
         "<text x='0' y='212'>FLOOR AED 0</text>"
         f"<text x='0' y='330'>{_esc(base['start_date'])}</text>"
-        f"<text x='500' y='330'>{_esc(late['first_negative_date'])}</text>"
-        f"<text x='700' y='330'>{_esc(base['lowest_date'])}</text></svg>",
+        f"<text x='455' y='330'>{_esc(late['first_negative_date'])}</text>"
+        f"<text x='745' y='330'>{_esc(base['lowest_date'])}</text></svg>",
     ]
     activity = (state or {}).get("agent_activity", []) if state else []
     if activity:
@@ -180,16 +180,26 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
             for e in activity[-6:]
         )
         last = activity[-1]
+        prepare_entries = [e for e in activity if e.get("action") == "prepare"]
+        model_entry = prepare_entries[-1] if prepare_entries else last
+        connected = bool(model_entry.get("model_connected"))
+        lane = ("Nous Portal Solar model lane connected. Model reasoning and "
+                "draft only, deterministic Qafloor tools own every figure. "
+                if connected else
+                "Qa deterministic harness connected to Qafloor tools. "
+                "Nous model lane not connected. ")
+        model_bits = ""
+        if connected:
+            model_bits = (f"<p><strong>Qa reasoning:</strong> {_esc(model_entry.get('model_reasoning',''))}</p>"
+                          f"<p><strong>Qa advisory draft:</strong> {_esc(model_entry.get('model_draft',''))}</p>")
         parts.append(
             "<section class='card'><p class='eyebrow'>Qa agent connected</p>"
-            "<h2>Agent activity, live from bridge calls</h2>"
-            "<p>Qa deterministic harness connected to Qafloor tools. "
-            "Hermes/Nous model lane not connected yet. Qa prepares, "
-            "director approves. Qa cannot approve.</p>"
-            f"<p>Last run <span class='mono'>{_esc(last.get('at',''))}</span> "
-            f"Run <span class='mono'>{_esc(last.get('run_id',''))}</span></p>"
-            "<p>Model lane: deterministic harness, Hermes/Nous not connected. "
+            "<h2>Qa last run</h2>"
+            f"{model_bits}"
+            f"<p>{lane}Qa prepares, director approves. Qa cannot approve. "
             "Tools: forecast, actions, prepare, simulate. No approve tool.</p>"
+            f"<p>Last Qa run <span class='mono'>{_esc(model_entry.get('at',''))}</span> "
+            f"Run <span class='mono'>{_esc(model_entry.get('run_id',''))}</span></p>"
             f"<ul>{rows}</ul></section>"
         )
     else:
@@ -230,7 +240,7 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
              "approval. Cost as shown. No money moves.</p>")
             + "<div class='decision-grid'><div>"
             f"{_figures_html(pack)}</div><div>"
-            f"<h3>Draft message</h3><p class='draft'>{_esc(pack['draft'])}</p>"
+            f"<h3>Authoritative pack draft, simulated send text</h3><p class='draft'>{_esc(pack['draft'])}</p>"
             f"<h3>Assumptions</h3><ul>{assumptions}</ul>"
             f"<p class='hash'>Content hash: <code>{_esc(pack.get('content_hash', ''))}</code></p>"
             + (f"<p class='receipt'>{_esc(send_record['receipt'])}</p>" if send_record else "")

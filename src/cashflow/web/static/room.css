@@ -17,7 +17,7 @@ h3{font-size:20px;line-height:1.25;margin:24px 0 8px}
 .lede{max-width:720px;margin:0 0 32px}
 .label{font-size:14px;font-weight:700;margin:0 0 8px}
 .top-figures{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:end;border-top:2px solid var(--qa-black);padding-top:24px}
-.big{font-size:48px;font-weight:800;letter-spacing:-.02em;line-height:1.05}
+.big{font-family:var(--qa-font-sans);font-variant-numeric:tabular-nums;font-size:48px;font-weight:800;letter-spacing:-.04em;line-height:1.05}
 .big-sub{font-size:20px;margin-top:8px}
 .chart{width:100%;height:auto;display:block;margin:32px 0 0}
 .chart text{font-family:var(--qa-font-mono);font-size:15px;fill:var(--qa-black)}
@@ -57,7 +57,7 @@ h3{font-size:20px;line-height:1.25;margin:24px 0 8px}
  .top-figures,.decision-grid{grid-template-columns:1fr}
  .big{font-size:40px}
  .decision{margin:32px -16px 0;padding:24px 16px}
- .chart text{font-size:30px}
+ .chart text{font-size:23px}
  .figures .row{grid-template-columns:1fr;gap:4px}
  .figures dd{text-align:left}
  .foot{padding:16px;flex-wrap:wrap}
@@ -67,22 +67,14 @@ h3{font-size:20px;line-height:1.25;margin:24px 0 8px}
 .decision .figures .row{border-color:var(--qa-grey-800)}
 
 .sticky-actions{display:none}
-.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:disabled{opacity:.72;cursor:not-allowed}
 .helper{font-size:13px;margin:8px 0 0}
 body{display:flex;flex-direction:column;min-height:100vh}
 main{flex:1;width:100%}
 .card--quiet{padding:16px 24px}
 .card--quiet h2{font-size:20px}
 .card--quiet .actions form{flex:0 1 auto}
-@media(max-width:800px){
- .sticky-actions{display:flex;gap:8px;position:fixed;left:0;right:0;bottom:0;background:var(--qa-black);padding:12px 16px;z-index:10}
- .sticky-actions form{flex:1}
- .sticky-actions .btn{border-color:var(--qa-white)}
- .sticky-actions .btn--primary{background:var(--qa-white);color:var(--qa-black)}
- .sticky-actions .btn--plain{background:transparent;color:var(--qa-white)}
- body{padding-bottom:72px}
- .chart{min-height:220px}
-}
+/* No sticky approve bar: director sees evidence before action controls. */
 @media(max-width:800px){.logo-crop img{width:150px;height:56px}.logo-crop--dark img{margin-left:-75px}}
 
 .demo-link{display:block;text-align:center;text-decoration:none;box-sizing:border-box}
