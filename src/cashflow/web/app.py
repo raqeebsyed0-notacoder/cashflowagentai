@@ -344,7 +344,11 @@ class Handler(BaseHTTPRequestHandler):
         for name, value in SECURITY_HEADERS.items():
             self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        # HEAD mirrors GET headers (including Content-Length) with no body.
+        # Without do_HEAD, BaseHTTPRequestHandler answers 501, which health
+        # checkers and link unfurlers read as a dead site.
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _read_form(self) -> dict[str, str]:
         length = min(int(self.headers.get("Content-Length") or 0), 65536)
@@ -383,7 +387,8 @@ class Handler(BaseHTTPRequestHandler):
                        "<label>Invite token <input name=token required></label>"
                        "<button>Accept invite</button></form>")
         elif path == "/logout":
-            store = _tenant_store()
+            # HEAD must stay side-effect free: never revoke on a probe.
+            store = _tenant_store() if self.command != "HEAD" else None
             if store is not None:
                 try: store.revoke_session(self._cookies().get(TENANT_COOKIE, ""))
                 finally: store.close()
@@ -396,6 +401,11 @@ class Handler(BaseHTTPRequestHandler):
             self._redirect(f"/approval/{self.session.invoice.id}")
         else:
             self._send(404, b"<html><body><h1>404 not found</h1></body></html>")
+
+    def do_HEAD(self) -> None:  # noqa: N802 (matches http.server)
+        # Same routing and headers as GET; _send suppresses the body and
+        # /logout skips its side effect, so probes cannot change state.
+        self.do_GET()
 
     def do_POST(self) -> None:  # noqa: N802 (matches http.server)
         path = urlparse(self.path).path
