@@ -170,6 +170,31 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
         f"<text x='500' y='330'>{_esc(late['first_negative_date'])}</text>"
         f"<text x='700' y='330'>{_esc(base['lowest_date'])}</text></svg>",
     ]
+    activity = (state or {}).get("agent_activity", []) if state else []
+    if activity:
+        rows = "".join(
+            f"<li><span class='mono'>{_esc(e.get('at',''))}</span> "
+            f"<strong>{_esc(e.get('action',''))}</strong> "
+            f"{'ok' if e.get('ok') else 'refused'} {_esc(e.get('detail',''))} "
+            f"<span class='mono'>{_esc(e.get('pack_id',''))}</span></li>"
+            for e in activity[-6:]
+        )
+        last = activity[-1]
+        parts.append(
+            "<section class='card'><p class='eyebrow'>Qa agent connected</p>"
+            "<h2>Agent activity, live from bridge calls</h2>"
+            "<p>Qa deterministic harness connected to Qafloor tools. "
+            "Hermes/Nous model lane not connected yet. Qa prepares, "
+            "director approves. Qa cannot approve.</p>"
+            f"<p>Last run <span class='mono'>{_esc(last.get('at',''))}</span></p>"
+            f"<ul>{rows}</ul></section>"
+        )
+    else:
+        parts.append(
+            "<section class='card'><p class='eyebrow'>Qa agent</p>"
+            "<h2>No agent run recorded yet</h2><p>Qa worker runs on hosted "
+            "startup and every 6 hours. Refresh shortly.</p></section>"
+        )
     if notice:
         parts.append(f"<p class='notice'>{_esc(notice)}</p>")
     if pack is None:

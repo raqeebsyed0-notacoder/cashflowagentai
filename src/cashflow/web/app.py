@@ -487,6 +487,10 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send_json(404, {"ok": False, "reason": "Unknown agent action. No approval route exists for agents."})
             return
+        try:
+            mcp_server.record_agent_activity(action, result, session_key=session_key)
+        except Exception:
+            pass
         self._send_json(200 if result.get("ok") else 409, result)
 
     # -- auth and CSRF gates ------------------------------------------------- #
@@ -744,7 +748,8 @@ class Handler(BaseHTTPRequestHandler):
         only, never a tenant session from cookies."""
         body = render_template(
             "room.html",
-            ROOM_BODY=portal_room.room_body("", read_only=True),
+            ROOM_BODY=portal_room.room_body("", read_only=True,
+                session_key=__import__("cashflow.mcp_server", fromlist=["env_session_key"]).env_session_key()),
         )
         self._send(200, body)
 
@@ -931,6 +936,9 @@ def main() -> None:
     # request threads, one sample invoice per server instance).
     Handler.session = session
     server = Server(Handler, args.host, args.port)
+    if os.environ.get("CASHFLOW_ALLOW_NON_LOCAL"):
+        from cashflow.qa_worker import start_background
+        start_background(args.port)
     print(f"\nCashFlowEngine approval screen -> http://{args.host}:{args.port}/approval/{session.invoice.id}\n", flush=True)
     try:
         server.serve_forever()

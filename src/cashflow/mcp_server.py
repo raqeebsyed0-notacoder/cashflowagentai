@@ -110,7 +110,7 @@ def state_path() -> Path:
 def load_state(session_key: str | None = None) -> dict:
     path = resolve_state_path(session_key)
     if not path.exists():
-        return {"packs": {}, "approvals": {}, "sends": {}, "rejections": {}}
+        return {"packs": {}, "approvals": {}, "sends": {}, "rejections": {}, "agent_activity": []}
     state = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(state, dict) or any(
         not isinstance(state.get(key), dict)
@@ -120,6 +120,7 @@ def load_state(session_key: str | None = None) -> dict:
             "State file is corrupt: expected packs, approvals and sends objects."
         )
     state.setdefault("rejections", {})
+    state.setdefault("agent_activity", [])
     return state
 
 
@@ -506,3 +507,22 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def record_agent_activity(action: str, result: dict, session_key: str | None = None) -> None:
+    """Visible Qa activity for portal/demo. No secrets, figures from tools."""
+    from datetime import datetime, timezone
+    entry = {
+        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "actor": "Qa deterministic harness",
+        "action": action,
+        "ok": bool(result.get("ok")),
+        "pack_id": result.get("pack_id", ""),
+        "content_hash": result.get("content_hash", ""),
+        "detail": result.get("lowest", "") or result.get("reason", ""),
+    }
+    session_key = session_key or env_session_key()
+    with state_lock(session_key):
+        state = load_state(session_key)
+        state["agent_activity"] = (state.get("agent_activity", []) + [entry])[-20:]
+        save_state(state, session_key)
