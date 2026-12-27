@@ -58,8 +58,30 @@ def _message_html(message: dict) -> str:
     )
 
 
-def chat_page(messages: list[dict], csrf_token: str) -> str:
-    """The chat page body: transcript, plain-language limits, composer."""
+def chat_page(messages: list[dict], csrf_token: str,
+              brain_status: dict | None = None) -> str:
+    """The chat page body: transcript, plain-language limits, composer.
+
+    ``brain_status`` is the tenant's model brain status (masked key only).
+    It is display status, never a model call.
+    """
+    if brain_status is None:
+        brain_line = ("The tenant model lane is not connected yet, so "
+                    "no model text appears here.")
+    elif brain_status.get("connected"):
+        brain_line = (
+            f"Your model brain is connected "
+            f"({_esc(brain_status.get('provider_name', ''))}, "
+            f"{_esc(brain_status.get('masked_key', ''))}, last checked "
+            f"{_esc(brain_status.get('last_checked_at') or 'unknown')}). "
+            "This chat still answers from Qafloor tools only, so every "
+            "figure comes from a tool."
+        )
+    else:
+        brain_line = (
+            "Your model brain is not connected, so Qa answers "
+            "deterministically and no model text appears here."
+        )
     items = "".join(_message_html(message) for message in messages)
     if not items:
         items = ("<li class='chat-message chat-message--tenant'>"
@@ -87,8 +109,7 @@ def chat_page(messages: list[dict], csrf_token: str) -> str:
         'placeholder="e.g. what is the lowest balance, and when does cash go negative?"></textarea>'
         '<button class="btn btn--primary" type="submit">Ask Qa</button>'
         f"<p class='helper'>Max {MAX_MESSAGE_CHARS} characters per question. "
-        f"Deterministic wording. The tenant model lane is not connected yet, so "
-        f"no model text appears here.</p>"
+        f"Deterministic wording. {_esc(brain_line)}</p>"
         f"</form>"
         "</section>"
         "<p class='helper'><a href='/room'>Back to the approval room</a></p>"

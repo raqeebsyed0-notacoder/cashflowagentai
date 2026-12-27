@@ -65,8 +65,9 @@ def test_model_numbers_or_unknown_action_rejected():
 
 
 def test_worker_uses_model_choice_no_approve_no_simulate(monkeypatch):
-    monkeypatch.setenv("NOUS_PORTAL_API_KEY", "mock-key-not-real")
-    calls, prepare_payload = [], {}
+    monkeypatch.setenv("NOUS_PORTAL_API_KEY", "host-canary-must-not-leave")
+    calls, prepare_payload, model_seen = [], {}, {}
+
     def bridge(req, timeout=0):
         calls.append(req.full_url)
         if req.full_url.endswith("/actions"):
@@ -75,14 +76,48 @@ def test_worker_uses_model_choice_no_approve_no_simulate(monkeypatch):
             prepare_payload.update(json.loads(req.data.decode()))
             return Resp({"ok": True, "pack_id": "pack-x", "content_hash": "abc"})
         return Resp({"ok": True, "lowest": "AED 14,000.00"})
+
+    def model(req, timeout=0):
+        model_seen["url"] = req.full_url
+        model_seen["auth"] = req.headers.get("Authorization")
+        model_seen["payload"] = json.loads(req.data.decode())
+        return model_resp()
+
     out = qa_worker.run_once("https://example.test", "agent-token", opener=bridge,
-                             model_opener=lambda req, timeout=0: model_resp())
+                             model_opener=model, model_key="tenant-brain-key")
     assert [c.rsplit("/", 1)[-1] for c in calls] == ["forecast", "forecast", "actions", "prepare"]
     assert prepare_payload["action_id"] == "offer_discount"
-    assert prepare_payload["qa_model"]["connected"] is False
-    assert prepare_payload["qa_model"]["mock"] is True
-    assert out["model"]["connected"] is False and out["model"]["mock"] is True
+    assert prepare_payload["qa_model"]["connected"] is True
+    assert prepare_payload["qa_model"]["model"] == "upstage/solar-mini-4-5:free"
+    assert out["model"]["connected"] is True and out["model"]["mock"] is False
+    assert model_seen["auth"] == "Bearer tenant-brain-key"
+    assert model_seen["url"] == "https://inference-api.nousresearch.com/v1/chat/completions"
+    assert "host-canary-must-not-leave" not in json.dumps(prepare_payload)
     assert not any("approve" in c or "simulate" in c for c in calls)
+
+
+def test_worker_without_key_is_deterministic_and_never_uses_host_key(monkeypatch):
+    monkeypatch.setenv("NOUS_PORTAL_API_KEY", "host-canary-must-not-leave")
+    calls = []
+
+    def bridge(req, timeout=0):
+        calls.append(req.full_url)
+        if req.full_url.endswith("/actions"):
+            return Resp(ACTIONS)
+        if req.full_url.endswith("/prepare"):
+            return Resp({"ok": True, "pack_id": "pack-x", "content_hash": "abc"})
+        return Resp({"ok": True, "lowest": "AED 14,000.00"})
+
+    def forbidden_model(req, timeout=0):
+        raise AssertionError("a model call was made without a tenant brain key")
+
+    out = qa_worker.run_once("https://example.test", "agent-token", opener=bridge,
+                             model_opener=forbidden_model)
+    assert out["model"]["connected"] is False
+    assert out["model"]["mock"] is False
+    assert "No tenant model brain key supplied" in out["model"]["reason"]
+    assert out["pack"]["pack_id"] == "pack-x"
+    assert not any("host-canary" in c for c in calls)
 
 
 def test_hash_only_director_and_agent_credentials(monkeypatch):

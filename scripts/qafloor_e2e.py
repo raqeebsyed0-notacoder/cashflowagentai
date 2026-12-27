@@ -184,16 +184,18 @@ def run(base, director, agent, *, local, audit_path=None, shot_dir=None):
     check("reset before run", status == 200)
 
     if local:
-        os.environ["NOUS_PORTAL_API_KEY"] = "mock-key-not-real"
         from cashflow import qa_worker
-        result = qa_worker.run_once(base, agent, model_opener=mock_solar)
+        result = qa_worker.run_once(base, agent, model_opener=mock_solar,
+                                    model_key="mock-key-not-real")
         pack_id = result["pack"]["pack_id"]
         check("Qa Solar mock run not connected", result["model"]["connected"] is False and result["model"]["mock"] is True)
         check("Qa forecast deterministic", result["late"]["lowest"] == "AED -82,000.00")
     else:
         status, body, _ = call(base, "GET", "/agent/status")
         agent_status = json.loads(body)
-        check("hosted Qa Solar connected", status == 200 and agent_status.get("model_connected") is True,
+        check("hosted Qa deterministic without tenant brain",
+              status == 200 and agent_status.get("model_connected") is False
+              and "not connected" in str(agent_status.get("model_lane", "")),
               str(agent_status.get("model_lane", "")))
         pack_id = agent_status.get("pack_id", "")
         check("hosted Qa pack prepared", bool(pack_id), pack_id)
@@ -204,9 +206,9 @@ def run(base, director, agent, *, local, audit_path=None, shot_dir=None):
     status, body, _ = call(base, "GET", "/agent/status")
     agent_status = json.loads(body)
     check("status model lane truthful",
-          agent_status.get("model_connected") is (not local) and
-          agent_status.get("model_mock") is local and
-          agent_status.get("model") == "upstage/solar-mini-4-5:free", str({k:agent_status.get(k) for k in ("model_connected","model_mock","model","model_lane")}))
+          agent_status.get("model_connected") is False
+          and agent_status.get("model_mock") is False,
+          str({k:agent_status.get(k) for k in ("model_connected","model_mock","model","model_lane")}))
     check("status cannot approve", agent_status.get("can_approve") is False)
     status, body, _ = call(base, "POST", "/agent/approve", json_body={"pack_id": pack_id}, bearer=agent)
     check("agent approve route refused", status == 404, f"status={status}")
@@ -214,7 +216,8 @@ def run(base, director, agent, *, local, audit_path=None, shot_dir=None):
     check("simulate before approval refused", status == 409, f"status={status}")
 
     body = room(base, cookie)
-    check("room shows Qa reasoning", "Qa reasoning" in body)
+    check("room shows Qa lane truthfully",
+          ("Qa reasoning" in body) or ("Nous model lane not connected" in body))
     check("room shows pack", pack_id in body)
     if shot_dir:
         screenshots(base, cookie, shot_dir)

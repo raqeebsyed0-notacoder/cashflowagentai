@@ -13,7 +13,7 @@ import re
 import urllib.error
 import urllib.request
 
-ENV_KEY = "NOUS_PORTAL_API_KEY"
+ENV_KEY = None  # no host key is read anywhere; the caller supplies the tenant key
 BASE_URL = "https://inference-api.nousresearch.com/v1"
 MODEL = "upstage/solar-mini-4-5:free"
 
@@ -30,25 +30,32 @@ def _clean_text(value: object, limit: int) -> str:
 
 
 def choose_action(base: dict, late: dict, actions: dict, *, opener=None,
-                  api_key: str | None = None) -> dict:
+                  api_key: str | None = None, base_url: str | None = None,
+                  model: str | None = None) -> dict:
     """Return model choice/reasoning/draft, or deterministic fallback state.
 
     ``connected`` is true only after a successful HTTP model response whose
     JSON names a listed action and contains number-free reasoning/draft.
-    The key is read from the environment and is never returned or logged.
+    The key is supplied by the caller (the tenant's brain) and is never
+    returned or logged. With no key there is no host fallback: the answer is
+    deterministic and the reason says so.
     """
     action_rows = actions.get("actions", []) if isinstance(actions, dict) else []
     ids = [str(row.get("action_id", "")) for row in action_rows if row.get("action_id")]
+    resolved_model = model or MODEL
+    resolved_base = base_url or BASE_URL
     fallback = {
         "connected": False,
-        "model": MODEL,
-        "lane": "deterministic harness, Nous model lane not connected",
+        "mock": False,
+        "model": resolved_model,
+        "lane": (f"Model lane not connected ({resolved_model})" if resolved_base == BASE_URL
+                 else f"Model lane not connected ({resolved_model}) at {resolved_base}"),
         "action_id": "confirm_payment_date" if "confirm_payment_date" in ids else (ids[0] if ids else ""),
         "reasoning": "",
         "draft": "",
-        "reason": "NOUS_PORTAL_API_KEY not configured",
+        "reason": "No tenant model brain key supplied",
     }
-    key = os.environ.get(ENV_KEY, "") if api_key is None else api_key
+    key = api_key
     if not key:
         return fallback
     if not ids:
@@ -75,7 +82,7 @@ def choose_action(base: dict, late: dict, actions: dict, *, opener=None,
         "max_tokens": 350,
     }
     request = urllib.request.Request(
-        BASE_URL + "/chat/completions",
+        resolved_base + "/chat/completions",
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
         method="POST",
@@ -105,14 +112,24 @@ def choose_action(base: dict, late: dict, actions: dict, *, opener=None,
         fallback["reason"] = "Nous model output rejected by deterministic guardrails"
         return fallback
     mock = key == "mock-key-not-real" or os.environ.get("QAFLOOR_MODEL_MOCK") == "1"
+    if resolved_base == BASE_URL:
+        lane = (f"Mock Solar response, model lane not connected ({resolved_model})" if mock
+                else f"Nous Portal model lane connected ({resolved_model})")
+        reason = ("Mock Solar response, not a live model call" if mock
+                  else "Successful Nous model call")
+    else:
+        lane = (f"Mock response, model lane not connected ({resolved_model})" if mock
+                else f"Model lane connected ({resolved_model}) at {resolved_base}")
+        reason = ("Mock response, not a live model call" if mock
+                  else "Successful model call to the configured provider")
     return {
         "connected": not mock,
         "mock": mock,
-        "model": MODEL,
-        "lane": (f"Mock Solar response, model lane not connected ({MODEL})" if mock
-                 else f"Nous Portal model lane connected ({MODEL})"),
+        "model": resolved_model,
+        "base_url": resolved_base,
+        "lane": lane,
         "action_id": chosen,
         "reasoning": reasoning,
         "draft": draft,
-        "reason": "Mock Solar response, not a live model call" if mock else "Successful Nous model call",
+        "reason": reason,
     }

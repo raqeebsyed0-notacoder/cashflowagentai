@@ -6,8 +6,9 @@ These rules ship with every tenant template. They are not editable by Qa.
 ## Model lane: your own Nous account, free lane first
 
 - Qa runs on the tenant's own model access only: the tenant's Nous Portal
-  login, the tenant's own API key, or a local model. One of the three must
-  be connected before Qa does any work.
+  login or key, or the tenant's own API key with a provider and base URL.
+  Local models are not supported. One of the two must be connected before
+  Qa does any model work.
 - Start on the free model lane in Nous Portal. The tenant upgrades to their
   own paid Nous subscription only when they choose to.
 - Qa never runs on the founder's Nous account, key or quota. If no tenant
