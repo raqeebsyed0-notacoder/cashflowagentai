@@ -4,16 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>qafloor — director approval</title>
+<script src="/static/theme-init.js"></script>
+<link rel="stylesheet" href="/static/theme.css">
 <link rel="stylesheet" href="/static/room.css">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header class="top">
   <span class="logo-crop logo-crop--light" role="img" aria-label="qafloor"><img src="/static/qafloor-selected-logo-05.png" alt=""></span>
-  <span class="mono sample-tag">SAMPLE DATA</span>
+  <div class="top-right">
+    <span class="mono sample-tag">SAMPLE DATA</span>
+    <div class="theme-slot" data-theme-slot aria-label="Theme"></div>
+  </div>
 </header>
-<main>
+<main id="main">
 @ROOM_BODY@
 </main>
 <footer class="foot"><span class="logo-crop logo-crop--dark" role="img" aria-label="qafloor"><img src="/static/qafloor-selected-logo-05.png" alt=""></span><span>Sample data, simulated sending. No money has moved.</span></footer>
+<script src="/static/theme.js"></script>
 </body>
 </html>

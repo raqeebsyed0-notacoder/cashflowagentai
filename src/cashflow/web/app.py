@@ -64,6 +64,7 @@ ALLOWED_DECISIONS = ("approve", "reject")
 REVIEW_PREFIX = "/review"
 STATIC_CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
     ".ttf": "font/ttf",
