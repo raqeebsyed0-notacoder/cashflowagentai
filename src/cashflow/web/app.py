@@ -57,6 +57,8 @@ from cashflow.web.review import (  # noqa: E402
     page_context as review_page_context,
 )
 from cashflow.web import room as portal_room  # noqa: E402
+from cashflow import qa_chat  # noqa: E402
+from cashflow.web import chat as chat_ui  # noqa: E402
 
 ALLOWED_DECISIONS = ("approve", "reject")
 REVIEW_PREFIX = "/review"
@@ -451,6 +453,8 @@ class Handler(BaseHTTPRequestHandler):
                 "activity": activity[-6:]})
         elif path == "/room":
             self.handle_room_get()
+        elif path == "/chat":
+            self.handle_chat_get()
         elif path == "/demo":
             self.handle_demo_get()
         elif path.startswith("/approval/"):
@@ -506,6 +510,8 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_review_post(path)
         elif path == "/invite/accept":
             self.handle_invite_accept()
+        elif path == "/chat":
+            self.handle_chat_post()
         elif path == "/login":
             self.handle_login_post()
         else:
@@ -815,13 +821,166 @@ class Handler(BaseHTTPRequestHandler):
         from cashflow.mcp_server import env_session_key
         return env_session_key()
 
+    # -- Qa chat ---------------------------------------------------------- #
+    def _signed_in_tenant(self) -> dict | None:
+        """The signed-in tenant from the tenant cookies, or None.
+
+        The tenant id always comes from the session, never from the request
+        body, so a tenant cannot name another tenant in a payload.
+        """
+        cookies = self._cookies()
+        store = _tenant_store()
+        if store is None:
+            return None
+        try:
+            if not (cookies.get(TENANT_COOKIE) and cookies.get(TENANT_ID_COOKIE)):
+                return None
+            principal = store.authorize(
+                cookies[TENANT_COOKIE], cookies[TENANT_ID_COOKIE], "viewer"
+            )
+        except Exception:
+            return None
+        finally:
+            store.close()
+        self._tenant_principal = principal
+        return principal
+
+    def _chat_page(self, record: dict | None, status: int = 200) -> None:
+        csrf = record["csrf"] if record else qa_chat.new_csrf()
+        messages = record["messages"] if record else []
+        body = chat_ui.chat_page(messages, csrf)
+        self._send(status, render_template("chat.html", CHAT_BODY=body))
+
+    def handle_chat_get(self) -> None:
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>Sign in with your tenant invite to chat with Qa.</p>"
+                           "<p><a href='/invite'>Get an invite link</a></p>"
+                           "</body></html>")
+            return
+        session_key=f"tenant-{principal['tenant_id']}"
+        record = qa_chat.load_conversation(session_key)
+        if record is None and self.command != "HEAD":
+            # First use of this tenant's chat: create the empty record and its
+            # CSRF token. The only write on a GET, and only when there is no
+            # thread yet. HEAD never writes.
+            record = {
+                "session_key": session_key,
+                "csrf": qa_chat.new_csrf(),
+                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "messages": [],
+            }
+            try:
+                qa_chat.save_conversation(session_key, record)
+            except qa_chat.ChatStateError as exc:
+                self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
+                               f"<p>{type(exc).__name__}. The thread was not changed.</p>"
+                               "</body></html>")
+                return
+        self._chat_page(record)
+
+    def handle_chat_post(self) -> None:
+        # Same size cap and rate limit style as the other agent routes.
+        if _rate_limited(f"chat:{self.client_address[0]}", 20, 60):
+            self._send(429, "<html><body><h1>429 rate limited</h1></body></html>")
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>Sign in with your tenant invite to chat with Qa.</p>"
+                           "</body></html>")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length > 65536:
+            self._send(413, "<html><body><h1>413 payload too large</h1></body></html>")
+            return
+        is_json = "application/json" in (self.headers.get("Content-Type") or "")
+        raw = self.rfile.read(length).decode("utf-8", errors="replace") if (length and is_json) else ""
+        if is_json:
+            try:
+                payload = json.loads(raw or "{}")
+            except json.JSONDecodeError:
+                self._send(400, "<html><body><h1>400 json body required</h1></body></html>")
+                return
+            if not isinstance(payload, dict):
+                self._send(400, "<html><body><h1>400 json body must be an object</h1></body></html>")
+                return
+            message = payload.get("message", "")
+            csrf = str(payload.get("csrf_token", ""))
+        else:
+            form = self._read_form()
+            message = form.get("message", "")
+            csrf = form.get("csrf_token", "")
+        if not isinstance(message, str):
+            self._send(400, "<html><body><h1>400 message must be text</h1></body></html>")
+            return
+        text = " ".join(message.split())
+        if not text:
+            self._send(400, "<html><body><h1>400 a question is required</h1></body></html>")
+            return
+        if len(text) > qa_chat.MAX_MESSAGE_CHARS:
+            self._send(413, "<html><body><h1>413 question too long</h1></body></html>")
+            return
+
+        session_key=f"tenant-{principal['tenant_id']}"
+        try:
+            record = qa_chat.load_conversation(session_key)
+            expected = record["csrf"] if record else ""
+            if not expected or not hmac.compare_digest(csrf, expected):
+                self._send(403, "<html><body><h1>403 forbidden</h1>"
+                               "<p>Missing or invalid CSRF token. Reload the chat page.</p>"
+                               "</body></html>")
+                return
+            reply = qa_chat.answer(text, session_key=session_key)
+            record = qa_chat.append_messages(session_key, text, reply)
+        except qa_chat.ChatStateError as exc:
+            self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
+                           f"<p>{type(exc).__name__}. The thread was not changed.</p>"
+                           "</body></html>")
+            return
+        except Exception:
+            # A chat bug must not drop the connection. Nothing is approved,
+            # rejected or sent by this route, and the traceback is in the log.
+            import traceback
+            traceback.print_exc()
+            self._send(500, "<html><body><h1>500 chat failed</h1>"
+                           "<p>Qa could not produce a reply. Nothing was approved, "
+                           "rejected or sent. Reload the page and try again.</p>"
+                           "</body></html>")
+            return
+
+        if is_json:
+            self._send_json(200, {
+                "ok": True,
+                "reply": reply.text,
+                "mode": reply.mode,
+                "tools": reply.tools,
+                "refused": reply.refused,
+                "figures": reply.figures,
+                "pack_id": reply.pack_id,
+                "content_hash": reply.content_hash,
+                "action_id": reply.action_id,
+                "draft": reply.draft,
+                "messages": len(record["messages"]),
+            })
+            return
+        self._chat_page(record)
+
     # -- portal approval room -------------------------------------------- #
     def handle_room_get(self, notice: str = "", status: int = 200) -> None:
         if not self._director_authenticated("viewer"):
             return
         body = render_template(
             "room.html",
-            ROOM_BODY=portal_room.room_body(self.session._csrf_token, notice, session_key=self._room_session_key()),
+            ROOM_BODY=portal_room.room_body(
+                self.session._csrf_token, notice,
+                session_key=self._room_session_key(),
+                chat_link=self._tenant_principal is not None,
+            ),
         )
         self._send(status, body)
 

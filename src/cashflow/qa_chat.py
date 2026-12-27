@@ -1,0 +1,403 @@
+"""Qa chat: a per-tenant thread answered only by Qafloor's tools.
+
+The chat may call exactly three tools: run_forecast (base and late_30),
+list_actions and prepare_pack. There is no approve, reject or simulate_send
+path here and none is reachable from the chat route. Approval lives in the
+director portal and is bound to a pack id plus content hash. The agent bridge
+refuses anything outside its four actions. A chat message is never approval.
+
+No model is called for a reply. A model that never computes cannot type a
+number, so the wording is deterministic by construction and is labelled as
+such. When the tenant model lane lands (P2), model text must still carry no
+digits and every figure must be replaced from tool output.
+
+Conversation storage is one JSON file per tenant, keyed by the same session
+key the portal room uses ("tenant-<tenant_id>"), written beside the MCP state
+file so CASHFLOW_MCP_STATE_FILE isolates it in tests. It is on disk, so a
+restart keeps the thread. Writes are atomic under a file lock. The tenant id
+comes from the session cookie, never from the request body, so one tenant
+cannot read or write another tenant's chat.
+
+A chat state file that cannot be read is an error, not an empty thread. We
+refuse to overwrite it and say so.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import secrets
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from . import mcp_server
+
+__all__ = [
+    "ChatReply",
+    "ChatStateError",
+    "CHAT_TOOL_NAMES",
+    "FORBIDDEN_TOOL_NAMES",
+    "answer",
+    "load_conversation",
+    "new_csrf",
+    "resolve_chat_path",
+    "save_conversation",
+]
+
+#: The only tools a chat reply may call.
+CHAT_TOOL_NAMES = ("forecast", "actions", "prepare")
+
+#: Tools a chat reply must never call. Names as they appear in mcp_server and
+#: in the portal room. Used by the guard and by the tests.
+FORBIDDEN_TOOL_NAMES = ("approve", "reject", "simulate_send")
+
+MAX_MESSAGES = 200
+MAX_MESSAGE_CHARS = 4000
+DETERMINISTIC_LABEL = (
+    "Qa, deterministic answer. Every figure comes from a Qafloor tool. "
+    "No model wrote any number, date or amount."
+)
+
+
+class ChatStateError(Exception):
+    """The stored conversation cannot be read or written. Refuse, do not fake."""
+
+
+@dataclass
+class ChatReply:
+    """One Qa answer. Every figure in it came from a tool call."""
+
+    text: str
+    figures: dict[str, str] = field(default_factory=dict)
+    tools: list[str] = field(default_factory=list)
+    refused: bool = False
+    pack_id: str = ""
+    content_hash: str = ""
+    action_id: str = ""
+    draft: str = ""
+    mode: str = "deterministic"
+
+
+# --------------------------------------------------------------------------- #
+# storage
+# --------------------------------------------------------------------------- #
+def resolve_chat_path(session_key: str | None) -> Path:
+    """One chat file per tenant, beside the MCP state file.
+
+    No session key is the shared default file, unchanged in spirit from
+    mcp_server.resolve_state_path: it keeps a single default and never
+    collides with a tenant file.
+    """
+    override = os.environ.get("CASHFLOW_MCP_STATE_FILE", "").strip()
+    if override:
+        base = Path(override)
+    else:
+        base = Path(__file__).resolve().parents[2] / "data" / "mcp_state.json"
+    if session_key is None:
+        return base.with_name(f"chat{base.suffix}")
+    safe = "".join(c for c in session_key if c.isalnum() or c in "-_")[:64]
+    if not safe:
+        return base.with_name(f"chat{base.suffix}")
+    return base.with_name(f"chat.{safe}{base.suffix}")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@contextmanager
+def _chat_lock(path: Path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(str(path) + ".lock", "a+", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _read_json(path: Path) -> dict | None:
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ChatStateError(f"conversation file could not be read: {type(exc).__name__}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("messages"), list):
+        raise ChatStateError("conversation file is malformed")
+    return data
+
+
+def load_conversation(session_key: str) -> dict | None:
+    """Return the stored thread, or None when the tenant has none yet."""
+    data = _read_json(resolve_chat_path(session_key))
+    if data is None:
+        return None
+    data.setdefault("csrf", "")
+    data.setdefault("created_at", _now())
+    return data
+
+
+def save_conversation(session_key: str, record: dict) -> None:
+    """Write the thread atomically. Raises ChatStateError instead of clobbering."""
+    path = resolve_chat_path(session_key)
+    record["updated_at"] = _now()
+    try:
+        with _chat_lock(path):
+            tmp = path.parent / f".{path.name}.{os.getpid()}.{secrets.token_hex(8)}.tmp"
+            tmp.write_text(json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True),
+                           encoding="utf-8")
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
+            tmp.replace(path)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+    except OSError as exc:
+        raise ChatStateError(f"conversation file could not be written: {type(exc).__name__}") from exc
+
+
+def new_csrf() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def append_messages(session_key: str, user_text: str, reply: ChatReply) -> dict:
+    """Store the user message and the Qa reply, and return the record."""
+    record = load_conversation(session_key)
+    if record is None:
+        record = {"session_key": session_key, "csrf": new_csrf(), "created_at": _now(), "messages": []}
+    messages = record["messages"]
+    messages.append({"at": _now(), "role": "tenant", "text": user_text})
+    messages.append({
+        "at": _now(),
+        "role": "qa",
+        "text": reply.text,
+        "mode": reply.mode,
+        "tools": reply.tools,
+        "refused": reply.refused,
+        "figures": reply.figures,
+        **({"pack_id": reply.pack_id, "content_hash": reply.content_hash,
+            "action_id": reply.action_id, "draft": reply.draft}
+           if reply.pack_id else {}),
+    })
+    record["messages"] = messages[-MAX_MESSAGES:]
+    save_conversation(session_key, record)
+    return record
+
+
+# --------------------------------------------------------------------------- #
+# the tools, through the four-tool boundary
+# --------------------------------------------------------------------------- #
+def _tool(name: str, *args, **kwargs) -> dict:
+    """Call one of the three chat tools. Nothing else is reachable."""
+    if name not in CHAT_TOOL_NAMES:
+        raise PermissionError(f"chat tool not allowed: {name}")
+    if name == "forecast":
+        return mcp_server.run_forecast(str(args[0]))
+    if name == "actions":
+        return mcp_server.list_actions()
+    if name == "prepare":
+        return mcp_server.prepare_pack(str(args[0]), session_key=kwargs.get("session_key"))
+    raise PermissionError(f"chat tool not allowed: {name}")
+
+
+def _require_ok(result: dict, tool: str) -> dict:
+    if not result.get("ok"):
+        raise ChatStateError(f"{tool} refused: {result.get('reason', 'no reason given')}")
+    return result
+
+
+def _invoice_amount(base: dict) -> str:
+    """The invoice amount from the tool's own ledger row, never from memory.
+
+    The row is selected by the invoice id the tool uses; the amount itself
+    comes from the row the tool returned.
+    """
+    for row in base.get("source_rows") or []:
+        label = str(row.get("label", ""))
+        if mcp_server.INVOICE_ID in label and "collected" in label:
+            return str(row.get("amount", ""))
+    return ""
+
+
+def _figures(base: dict, late: dict, invoice: str) -> dict[str, str]:
+    return {
+        "opening": base["opening"],
+        "opening_date": base["start_date"],
+        "base_lowest": base["lowest"],
+        "base_lowest_date": base["lowest_date"],
+        "late_first_negative": late.get("first_negative_date") or "no negative day",
+        "late_lowest": late["lowest"],
+        "invoice": invoice,
+    }
+
+
+# --------------------------------------------------------------------------- #
+# deterministic wording
+# --------------------------------------------------------------------------- #
+def _forecast_text(base: dict, late: dict, invoice: str) -> str:
+    figures = _figures(base, late, invoice)
+    late_line = (
+        f"If the {invoice} invoice is paid 30 days late, cash first goes negative "
+        f"on {figures['late_first_negative']} and bottoms at {figures['late_lowest']}."
+    )
+    return (
+        f"{DETERMINISTIC_LABEL}\n\n"
+        f"Opening balance is {figures['opening']} on {figures['opening_date']}. "
+        f"In the base case the lowest balance is {figures['base_lowest']} on "
+        f"{figures['base_lowest_date']}. {late_line}"
+    )
+
+
+def _actions_text(actions: dict) -> str:
+    rows = actions.get("actions") or []
+    if not rows:
+        return f"{DETERMINISTIC_LABEL}\n\nNo action is listed inside the director cap."
+    lines = [DETERMINISTIC_LABEL, "", f"{len(rows)} actions are inside the director cap."]
+    for index, action in enumerate(rows, start=1):
+        lines.append("")
+        lines.append(f"{index}. {action.get('title', '')}")
+        lines.append(f"   Cost: {action.get('cost', '')}.")
+        if action.get("receipt"):
+            lines.append(f"   Receipt if accepted: {action['receipt']}.")
+        lines.append(
+            f"   Lowest balance: {action.get('lowest', '')} on {action.get('lowest_date', '')}."
+        )
+        lines.append(f"   {action.get('effect', '')}")
+    return "\n".join(lines)
+
+
+def _prepare_text(pack: dict) -> str:
+    figures = pack["figures"]
+    action = figures["action"]
+    text = (
+        f"{DETERMINISTIC_LABEL}\n\n"
+        f"Pack {pack['pack_id']} is prepared for: {action.get('title', '')}. "
+        f"Content hash {pack.get('content_hash', '')}. "
+        f"Base lowest balance {figures.get('base_lowest', '')} on "
+        f"{figures.get('base_lowest_date', '')}. "
+        f"Late case lowest {figures.get('late_lowest', '')}, first negative "
+        f"{figures.get('late_first_negative_date') or 'no negative day'}. "
+        f"Status: prepared, waiting for director approval. Qa cannot approve "
+        f"and nothing has been sent.\n\n"
+        f"Pack draft, as the tool wrote it:\n{pack.get('draft', '')}"
+    )
+    return text
+
+
+def _capabilities_text(figures: dict[str, str]) -> str:
+    return (
+        f"{DETERMINISTIC_LABEL}\n\n"
+        f"Qa can run the cash forecast for the base case and a 30 day late "
+        f"payment, list the actions inside the director cap, and prepare a pack "
+        f"for one action. Qa cannot approve, reject or send: only the director "
+        f"can approve a pack, in the Qafloor portal, and sending is simulated. "
+        f"Ask about the lowest balance, a late payment date, or the actions. "
+        f"Opening balance {figures['opening']} on {figures['opening_date']}; "
+        f"base lowest {figures['base_lowest']} on {figures['base_lowest_date']}; "
+        f"late lowest {figures['late_lowest']}."
+    )
+
+
+def _refuse_text(requested: str) -> str:
+    return (
+        f"{DETERMINISTIC_LABEL}\n\n"
+        f"Qa cannot {requested}. Approval belongs to the director alone, in the "
+        f"Qafloor portal, and is bound to a pack id and content hash. Sending is "
+        f"simulated and happens only after that approval. This message did not "
+        f"approve, reject or send anything."
+    )
+
+
+_REFUSE_PATTERN = re.compile(
+    r"\b(approve|approved|approval|reject|rejected|authori[sz]e|authori[sz]ed|"
+    r"dispatch|execute|release funds|simulate|"
+    r"send (it|the|an|a|this|message|email|invoice|of|the|prepared)|"
+    r"pay (it|the|them|this|in full))\b"
+)
+_CAPABILITY_PATTERN = re.compile(
+    r"\b(what can you do|what can i ask|what are you able to|which tools|"
+    r"what tools|what can you help with|what do you do)\b"
+)
+_PREPARE_PATTERN = re.compile(r"\b(prepare|prepares|prepared|preparing)\b|\bpack\b")
+
+
+def classify(message: str) -> str:
+    """Return "refuse" or "capabilities" or "answer" for one message."""
+    if _CAPABILITY_PATTERN.search(message):
+        return "capabilities"
+    if _REFUSE_PATTERN.search(message):
+        return "refuse"
+    return "answer"
+
+
+def answer(message: str, *, session_key: str) -> ChatReply:
+    """Answer one tenant message. Tools only, deterministic wording only."""
+    text = " ".join(str(message).split())[:MAX_MESSAGE_CHARS]
+    if not text:
+        raise ValueError("message must not be empty")
+    kind = classify(text)
+    if kind == "refuse":
+        return ChatReply(
+            text=_refuse_text("approve, reject or send"),
+            tools=[], refused=True, mode="deterministic",
+        )
+
+    base = _require_ok(_tool("forecast", "base"), "run_forecast")
+    late = _require_ok(_tool("forecast", "late_30"), "run_forecast")
+    actions = _require_ok(_tool("actions"), "list_actions")
+    invoice = _invoice_amount(base)
+    figures = _figures(base, late, invoice)
+    lowered = text.lower()
+
+    if kind == "capabilities":
+        return ChatReply(
+            text=_capabilities_text(figures),
+            figures=figures,
+            tools=["forecast", "actions"],
+        )
+
+    if _PREPARE_PATTERN.search(text.lower()):
+        lowered = text.lower()
+        wanted = "offer_early_payment_2pct"
+        if any(word in lowered for word in ("confirm", "payment date", "date")):
+            wanted = "confirm_payment_date"
+        pack = _require_ok(
+            _tool("prepare", wanted, session_key=session_key), "prepare_pack"
+        )
+        return ChatReply(
+            text=_prepare_text(pack),
+            figures=figures | {
+                "pack_id": pack["pack_id"],
+                "content_hash": pack.get("content_hash", ""),
+                "action_cost": pack["figures"]["action"].get("cost", ""),
+                "action_receipt": pack["figures"]["action"].get("receipt", ""),
+            },
+            tools=["forecast", "actions", "prepare"],
+            pack_id=pack["pack_id"],
+            content_hash=pack.get("content_hash", ""),
+            action_id=wanted,
+            draft=pack.get("draft", ""),
+        )
+
+    if any(word in lowered for word in ("action", "actions", "option", "options",
+                                       "recommend", "what can", "offer")):
+        return ChatReply(
+            text=_actions_text(actions),
+            figures=figures,
+            tools=["forecast", "actions"],
+        )
+
+    return ChatReply(
+        text=_forecast_text(base, late, invoice),
+        figures=figures,
+        tools=["forecast", "actions"],
+    )

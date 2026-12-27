@@ -127,7 +127,7 @@ def _figures_html(pack: dict) -> str:
 
 
 def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
-              read_only: bool = False) -> str:
+              read_only: bool = False, chat_link: bool = False) -> str:
     try:
         state = load_state(session_key)
     except Exception as exc:  # corrupt state shown plainly, never faked
@@ -136,18 +136,23 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
     pack = latest_pack(state) if state else None
     base = _forecast("base")
     late = _forecast("late_30")
+    public_lede = (
+        "<p class='lede'>Public sample room. Figures and any prepared "
+        "sample pack are shown for reading only. Director approval stays "
+        "behind login. No money has moved. Sending is simulated.</p>"
+    )
+    tenant_lede = (
+        "<p class='lede'>Only the director can approve here. The agent cannot "
+        "approve anything. No money has moved, and approval moves none. "
+        "Sending is simulated.</p>"
+    )
     parts = [
         f"<p class='eyebrow'>{_esc(SAMPLE_LABEL)}</p>",
         ("<p class='notice'>SAMPLE READ ONLY. No login. Nothing here can "
          "approve, reject, reset or send.</p>" if read_only else ""),
         "<h1>Know when cash hits the floor. Move the date.</h1>",
-        ("<p class='lede'>Public sample room. Figures and any prepared "
-         "sample pack are shown for reading only. Director approval stays "
-         "behind login. No money has moved. Sending is simulated.</p>"
-         if read_only else
-         "<p class='lede'>Only the director can approve here. The agent cannot "
-         "approve anything. No money has moved, and approval moves none. "
-         "Sending is simulated.</p>"),
+        public_lede if read_only else tenant_lede,
+        ("<p><a href='/chat'>Chat with Qa</a></p>" if chat_link else ""),
         "<section class='top-figures'>"
         "<div><p class='label'>Lowest balance, base case</p>"
         f"<div class='big mono'>{_esc(base['lowest'])}</div>"

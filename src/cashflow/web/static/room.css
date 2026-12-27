@@ -78,3 +78,20 @@ main{flex:1;width:100%}
 @media(max-width:800px){.logo-crop img{width:150px;height:56px}.logo-crop--dark img{margin-left:-75px}}
 
 .demo-link{display:block;text-align:center;text-decoration:none;box-sizing:border-box}
+
+/* Qa chat transcript and composer */
+.chat-transcript{display:flex;flex-direction:column;gap:16px;margin:0 0 24px;padding:0;list-style:none}
+.chat-message{border:1px solid var(--qa-grey-200);border-radius:8px;padding:16px}
+.chat-message--qa{background:var(--qa-grey-100);border-color:var(--qa-grey-300)}
+.chat-message--tenant{background:var(--qa-black);color:var(--qa-white);border-color:var(--qa-black)}
+.chat-role{font-family:var(--qa-font-mono);font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;margin:0 0 8px}
+.chat-message--tenant .chat-role{color:var(--qa-grey-300)}
+.chat-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.chat-figures{margin:16px 0 0}
+.chat-refused{border-left:4px solid var(--qa-grey-500)}
+.chat-meta{font-size:13px;margin:12px 0 0;overflow-wrap:anywhere}
+.chat-form{display:grid;gap:12px}
+.chat-form label{font-weight:600}
+.chat-form textarea{width:100%;min-height:96px;border:1px solid var(--qa-grey-300);border-radius:4px;padding:12px;font:inherit;resize:vertical}
+.chat-form .btn{width:auto}
+.chat-form .helper{margin:0}
