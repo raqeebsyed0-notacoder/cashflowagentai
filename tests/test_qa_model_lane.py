@@ -131,3 +131,70 @@ def test_hash_only_director_and_agent_credentials(monkeypatch):
     assert not web.verify_director_credential("wrong")
     assert web.verify_agent_credential(f"Bearer {agent}")
     assert not web.verify_agent_credential("Bearer wrong")
+
+
+def compose_resp(prose):
+    return Resp({"choices": [{"message": {"content": json.dumps({"prose": prose})}}]})
+
+
+COMPOSE_FACTS = {"opening": "AED 100,000.00", "base_lowest": "AED 14,000.00"}
+
+
+def test_compose_fills_placeholders_from_facts_only():
+    seen = {}
+
+    def opener(req, timeout=0):
+        seen["auth"] = req.headers.get("Authorization")
+        return compose_resp("Opening is {{opening}} and the lowest is {{base_lowest}}.")
+
+    out = qa_model.compose(
+        COMPOSE_FACTS, api_key="tenant-key-1234",
+        base_url="http://127.0.0.1:1/v1", opener=opener,
+    )
+    assert out["connected"] is True
+    assert out["prose"] == ("Opening is AED 100,000.00 and the lowest is "
+                           "AED 14,000.00.")
+    assert seen["auth"] == "Bearer tenant-key-1234"
+    assert "tenant-key-1234" not in json.dumps(out)
+
+
+def test_compose_rejects_numbers_unknown_placeholders_and_missing_required():
+    base = {"api_key": "x", "base_url": "http://127.0.0.1:1/v1"}
+    invented = qa_model.compose(
+        COMPOSE_FACTS, opener=lambda req, timeout=0: compose_resp("Pay AED 96000."), **base)
+    assert invented["connected"] is False
+    assert "number" in invented["reason"]
+    spelled = qa_model.compose(
+        COMPOSE_FACTS, opener=lambda req, timeout=0: compose_resp("Thirty days later."), **base)
+    assert spelled["connected"] is False
+    unknown = qa_model.compose(
+        COMPOSE_FACTS, opener=lambda req, timeout=0: compose_resp("Use {{nope}}."), **base)
+    assert unknown["connected"] is False
+    missing = qa_model.compose(
+        COMPOSE_FACTS, required_placeholders={"opening"},
+        opener=lambda req, timeout=0: compose_resp("The lowest is {{base_lowest}}."), **base)
+    assert missing["connected"] is False
+    assert "left a required value out" in missing["reason"]
+
+
+def test_compose_hides_numbers_in_the_tenant_question():
+    seen = {}
+
+    def opener(req, timeout=0):
+        seen["payload"] = json.loads(req.data.decode())
+        return compose_resp("The lowest is {{base_lowest}}.")
+
+    qa_model.compose(
+        COMPOSE_FACTS, question="what if it pays 96000 late?", api_key="x",
+        base_url="http://127.0.0.1:1/v1", opener=opener,
+    )
+    content = seen["payload"]["messages"][1]["content"]
+    assert "96000" not in content
+    assert "pays # late" in content
+
+
+def test_compose_without_key_is_not_connected():
+    out = qa_model.compose(
+        COMPOSE_FACTS, api_key=None, base_url="http://127.0.0.1:1/v1")
+    assert out["connected"] is False
+    assert "No tenant model brain key supplied" in out["reason"]

@@ -1,4 +1,5 @@
-"""Qa chat: a per-tenant thread answered only by Qafloor's tools.
+"""Qa chat: a per-tenant thread answered by Qafloor's tools, with optional
+phrasing by the tenant's own verified model brain.
 
 The chat may call exactly three tools: run_forecast (base and late_30),
 list_actions and prepare_pack. There is no approve, reject or simulate_send
@@ -6,10 +7,13 @@ path here and none is reachable from the chat route. Approval lives in the
 director portal and is bound to a pack id plus content hash. The agent bridge
 refuses anything outside its four actions. A chat message is never approval.
 
-No model is called for a reply. A model that never computes cannot type a
-number, so the wording is deterministic by construction and is labelled as
-such. When the tenant model lane lands (P2), model text must still carry no
-digits and every figure must be replaced from tool output.
+When the tenant has a verified brain, Qa may use that brain through the
+existing qa_model compose lane and the tenant key only to write the wording.
+The model never types a number: every value arrives as a {{fact_key}}
+placeholder and is filled from the tool output after the call. If the brain
+is missing or unverified, or the model output is refused for containing a
+number or an unknown value, the reply is the deterministic labelled one. The
+reply records which mode answered, and the page shows it without any key.
 
 Behind every answer, six specialist lanes recompute one area each in pure code
 through ``qa_fleet.specialist_checks`` and the reply carries all six: a figure
@@ -42,7 +46,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import mcp_server, qa_fleet
+from . import mcp_server, qa_fleet, qa_model, tenant_brain
 from .qa_fleet import FleetChecks
 
 __all__ = [
@@ -89,6 +93,8 @@ class ChatReply:
     action_id: str = ""
     draft: str = ""
     mode: str = "deterministic"
+    brain_provider: str = ""
+    brain_model: str = ""
     checks: FleetChecks | None = None
 
 
@@ -214,6 +220,8 @@ def append_messages(session_key: str, user_text: str, reply: ChatReply) -> dict:
         "refused": reply.refused,
         "figures": reply.figures,
         "checks": reply.checks.to_dict() if reply.checks else {},
+        **({"brain_provider": reply.brain_provider, "brain_model": reply.brain_model}
+           if reply.mode == "brain" else {}),
         **({"pack_id": reply.pack_id, "content_hash": reply.content_hash,
             "action_id": reply.action_id, "draft": reply.draft}
            if reply.pack_id else {}),
@@ -391,8 +399,152 @@ def classify(message: str) -> str:
     return "answer"
 
 
-def answer(message: str, *, session_key: str) -> ChatReply:
-    """Answer one tenant message. Tools only, deterministic wording only."""
+# --------------------------------------------------------------------------- #
+# model phrasing: the tenant's verified brain, tenant key only
+# --------------------------------------------------------------------------- #
+#: Answer kinds the model may phrase. Prepare stays deterministic: it carries
+#: the tool's own draft and must stay exactly as the tool wrote it.
+MODEL_SAFE_KINDS = ("answer", "capabilities", "actions")
+
+
+def _intent(text: str, kind: str) -> str:
+    """The answer kind, using the same rules as the deterministic wording.
+
+    classify only separates refuse from capabilities from answer. The wording
+    branches further on prepare and action keywords, so the model lane must
+    use the same intent or it would phrase a prepare or an actions list with
+    the wrong facts.
+    """
+    if kind == "refuse":
+        return "refuse"
+    if kind == "capabilities":
+        return "capabilities"
+    lowered = text.lower()
+    if _PREPARE_PATTERN.search(lowered):
+        return "prepare"
+    if any(word in lowered for word in ("action", "actions", "option", "options",
+                                       "recommend", "what can", "offer")):
+        return "actions"
+    return "answer"
+
+
+def _forecast_facts(base: dict, late: dict, invoice: str) -> dict[str, str]:
+    figures = _figures(base, late, invoice)
+    return {
+        "opening": figures["opening"],
+        "opening_date": figures["opening_date"],
+        "base_lowest": figures["base_lowest"],
+        "base_lowest_date": figures["base_lowest_date"],
+        "late_first_negative": figures["late_first_negative"],
+        "late_lowest": figures["late_lowest"],
+        "invoice": figures["invoice"],
+        "late_delay": "30",
+    }
+
+
+def _capability_facts(base: dict, late: dict, invoice: str) -> dict[str, str]:
+    figures = _figures(base, late, invoice)
+    return {
+        name: figures[name]
+        for name in ("opening", "opening_date", "base_lowest",
+                     "base_lowest_date", "late_lowest", "late_delay")
+    }
+
+
+def _actions_facts(actions: dict) -> tuple[dict[str, str], set[str]]:
+    rows = actions.get("actions") or []
+    facts: dict[str, str] = {"actions_count": str(len(rows))}
+    required: set[str] = set()
+    for index, action in enumerate(rows, start=1):
+        prefix = f"actions_{index}"
+        for field, key in (
+            ("title", "title"),
+            ("cost", "cost"),
+            ("receipt", "receipt"),
+            ("lowest", "lowest"),
+            ("lowest_date", "lowest_date"),
+            ("effect", "effect"),
+        ):
+            facts[f"{prefix}_{key}"] = str(action.get(field, ""))
+        # Every action must be named and costed in the wording, so the page
+        # cannot lose an action because the model skipped it.
+        required.update({f"{prefix}_title", f"{prefix}_cost"})
+    return facts, required
+
+
+def _brain_facts(kind: str, base: dict, late: dict, actions: dict,
+                 invoice: str) -> tuple[dict[str, str] | None, set[str]]:
+    if kind == "actions":
+        return _actions_facts(actions)
+    if kind == "capabilities":
+        return _capability_facts(base, late, invoice), set()
+    return _forecast_facts(base, late, invoice), set()
+
+
+def _compose_with_brain(brain, tenant_id, kind, base, late, actions, invoice,
+                       message, opener=None):
+    """Ask the tenant brain to phrase one answer, or None when it must not.
+
+    Returns a qa_model.compose state dict. A brain that is not verified, a
+    missing key or a model refusal all come back as connected=False with the
+    reason, and the caller uses the deterministic reply.
+    """
+    if brain is None or not brain.connected or not tenant_id:
+        return None
+    if kind not in MODEL_SAFE_KINDS:
+        return None
+    facts, required = _brain_facts(kind, base, late, actions, invoice)
+    try:
+        key = tenant_brain.api_key_for_call(tenant_id) or ""
+    except Exception:
+        return {"connected": False, "prose": "",
+                "reason": "The stored brain key could not be read"}
+    if not key:
+        return {"connected": False, "prose": "",
+                "reason": "The tenant brain has no usable key"}
+    call = {
+        "facts": facts,
+        "question": message,
+        "required_placeholders": required,
+        "api_key": key,
+        "base_url": brain.base_url,
+        "model": brain.model,
+        "opener": opener,
+        "timeout": 20.0,
+    }
+    try:
+        return qa_model.compose(**call)
+    except Exception:
+        return {"connected": False, "prose": "",
+                "reason": "The model lane did not answer"}
+
+
+def _brain_reply(prose: str, brain, checks: FleetChecks | None, figures: dict,
+                 tools: list[str]) -> ChatReply:
+    head = f"Qa answer using your model brain ({brain.provider_name}, {brain.model})."
+    footer = ("Every figure in this answer comes from a Qafloor tool. "
+              "The model wrote no number, date or amount.")
+    return _with_checks(
+        f"{head}\n\n{prose}\n\n{footer}",
+        checks,
+        figures=figures,
+        tools=tools,
+        brain_provider=brain.provider_name,
+        brain_model=brain.model,
+        mode="brain",
+    )
+
+
+def answer(message: str, *, session_key: str, brain=None,
+           tenant_id: str | None = None, opener=None) -> ChatReply:
+    """Answer one tenant message.
+
+    With a verified brain and a tenant id, the wording may come from that
+    brain through qa_model.compose with the tenant key. The reply is
+    deterministic when there is no verified brain, when the model output is
+    refused, or for a prepare, whose draft must stay exactly as the tool wrote
+    it. Every figure in either path comes from a tool call or a recompute.
+    """
     text = " ".join(str(message).split())[:MAX_MESSAGE_CHARS]
     if not text:
         raise ValueError("message must not be empty")
@@ -410,17 +562,19 @@ def answer(message: str, *, session_key: str) -> ChatReply:
     figures = _figures(base, late, invoice)
     checks = qa_fleet.specialist_checks()
     lowered = text.lower()
+    intent = _intent(text, kind)
+    # A prepare carries the tool's own draft, so the brain is not asked for it.
+    composed = None if intent == "prepare" else _compose_with_brain(
+        brain, tenant_id, intent, base, late, actions, invoice, text, opener,
+    )
+    if composed is not None and composed.get("connected") and composed.get("prose"):
+        return _brain_reply(composed["prose"], brain, checks, figures,
+                            ["forecast", "actions"])
 
-    if kind == "capabilities":
-        return _with_checks(
-            _capabilities_text(figures),
-            checks,
-            figures=figures,
-            tools=["forecast", "actions"],
-        )
-
-    if _PREPARE_PATTERN.search(text.lower()):
-        lowered = text.lower()
+    if intent == "capabilities":
+        reply_text = _capabilities_text(figures)
+        tools = ["forecast", "actions"]
+    elif intent == "prepare":
         wanted = "offer_early_payment_2pct"
         if any(word in lowered for word in ("confirm", "payment date", "date")):
             wanted = "confirm_payment_date"
@@ -442,19 +596,16 @@ def answer(message: str, *, session_key: str) -> ChatReply:
             action_id=wanted,
             draft=pack.get("draft", ""),
         )
+    elif intent == "actions":
+        reply_text = _actions_text(actions)
+        tools = ["forecast", "actions"]
+    else:
+        reply_text = _forecast_text(base, late, invoice)
+        tools = ["forecast", "actions"]
 
-    if any(word in lowered for word in ("action", "actions", "option", "options",
-                                       "recommend", "what can", "offer")):
-        return _with_checks(
-            _actions_text(actions),
-            checks,
-            figures=figures,
-            tools=["forecast", "actions"],
+    if composed is not None and not composed.get("connected"):
+        reply_text = (
+            f"{reply_text}\n\nYour model brain was not used: "
+            f"{composed.get('reason')}"
         )
-
-    return _with_checks(
-        _forecast_text(base, late, invoice),
-        checks,
-        figures=figures,
-        tools=["forecast", "actions"],
-    )
+    return _with_checks(reply_text, checks, figures=figures, tools=tools)

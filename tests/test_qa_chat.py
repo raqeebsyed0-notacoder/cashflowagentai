@@ -46,6 +46,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("CASHFLOW_AUDIT_FILE", str(tmp_path / "audit.jsonl"))
     monkeypatch.setenv("QAFLOOR_TENANT_DB", str(tmp_path / "tenants.db"))
     monkeypatch.setenv("QAFLOOR_OUTBOX_FILE", str(tmp_path / "outbox.jsonl"))
+    monkeypatch.setenv("QAFLOOR_BRAIN_DB", str(tmp_path / "brain.sqlite"))
     monkeypatch.delenv("NOUS_PORTAL_API_KEY", raising=False)
     web_app.Handler.session = web_app.AppraisalSession(tmp_path / "approvals.json")
     web_app.Handler._tenant_principal = None

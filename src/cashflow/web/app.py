@@ -643,6 +643,23 @@ class Handler(BaseHTTPRequestHandler):
                         "reason": "Tenant brain is saved but not verified; deterministic answer used.",
                     }
                     payload["action_id"] = wanted
+                else:
+                    # No brain at all: still deterministic, no model call.
+                    if not payload.get("action_id"):
+                        actions = mcp_server.list_actions()
+                        ids = [str(a.get("action_id", "")) for a in actions.get("actions", [])]
+                        wanted = ("confirm_payment_date"
+                                  if "confirm_payment_date" in ids else (ids[0] if ids else ""))
+                        payload["action_id"] = wanted
+                    model_meta = {
+                        "connected": False, "mock": False, "model": "",
+                        "provider": "", "base_url": "",
+                        "lane": "deterministic harness, no tenant brain",
+                        "action_id": str(payload.get("action_id", "")),
+                        "reasoning": "", "draft": "",
+                        "reason": "No tenant model brain is connected; "
+                                  "deterministic answer used.",
+                    }
             result = mcp_server.prepare_pack(str(payload.get("action_id", "")), session_key=session_key)
             if result.get("ok"):
                 try:
@@ -923,13 +940,16 @@ class Handler(BaseHTTPRequestHandler):
         self._tenant_principal = principal
         return principal
 
-    def _chat_page(self, record: dict | None, status: int = 200) -> None:
+    def _chat_page(self, record: dict | None, status: int = 200,
+                   brain=None) -> None:
         csrf = record["csrf"] if record else qa_chat.new_csrf()
         messages = record["messages"] if record else []
         principal = self._tenant_principal
         if principal is None:
             principal = self._signed_in_tenant()
-        brain = tenant_brain.summary(principal["tenant_id"]) if principal else None
+        if brain is None:
+            brain = (tenant_brain.summary(principal["tenant_id"])
+                     if principal else None)
         body = chat_ui.chat_page(
             messages,
             csrf,
@@ -1021,7 +1041,13 @@ class Handler(BaseHTTPRequestHandler):
                                "<p>Missing or invalid CSRF token. Reload the chat page.</p>"
                                "</body></html>")
                 return
-            reply = qa_chat.answer(text, session_key=session_key)
+            brain = tenant_brain.summary(principal["tenant_id"])
+            reply = qa_chat.answer(
+                text,
+                session_key=session_key,
+                brain=brain,
+                tenant_id=principal["tenant_id"],
+            )
             record = qa_chat.append_messages(session_key, text, reply)
         except qa_chat.ChatStateError as exc:
             self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
@@ -1040,7 +1066,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if is_json:
-            self._send_json(200, {
+            payload = {
                 "ok": True,
                 "reply": reply.text,
                 "mode": reply.mode,
@@ -1053,9 +1079,13 @@ class Handler(BaseHTTPRequestHandler):
                 "action_id": reply.action_id,
                 "draft": reply.draft,
                 "messages": len(record["messages"]),
-            })
+            }
+            if reply.mode == "brain":
+                payload["brain_provider"] = reply.brain_provider
+                payload["brain_model"] = reply.brain_model
+            self._send_json(200, payload)
             return
-        self._chat_page(record)
+        self._chat_page(record, brain=brain)
 
     # -- per-day hire ------------------------------------------------------- #
     def handle_hire_get(self) -> None:

@@ -37,7 +37,10 @@ def _message_html(message: dict) -> str:
         classes = "chat-message chat-message--qa"
         if message.get("refused"):
             classes += " chat-refused"
-        role_label = "Qa" + (" refused" if message.get("refused") else "")
+        role_label = "Qa refused" if message.get("refused") else (
+            "Qa · your model brain" if message.get("mode") == "brain"
+            else "Qa · deterministic"
+        )
         figures = _figures_dl(message.get("figures") or {})
         extra = ""
         if message.get("pack_id"):
@@ -46,6 +49,11 @@ def _message_html(message: dict) -> str:
                 f" prepared. Content hash <code>{_esc(message.get('content_hash', ''))}</code>"
                 f"</p>"
             )
+        elif message.get("mode") == "brain":
+            brain_name = _esc(message.get("brain_provider") or "your brain")
+            if message.get("brain_model"):
+                brain_name += f" · {_esc(message['brain_model'])}"
+            extra = f"<p class='chat-meta'>Answered with your model brain: {brain_name}</p>"
         checks = checks_panel_html(message.get("checks"))
         return (
             f"<li class='{classes}'>"
@@ -68,22 +76,19 @@ def chat_page(messages: list[dict], csrf_token: str,
     It is display status, never a model call.
     """
     if brain_status is None:
-        brain_line = ("The tenant model lane is not connected yet, so "
-                    "no model text appears here.")
+        brain_line = ("No model brain is connected, so Qa answers "
+                    "deterministically. Qa never uses a host or founder key.")
     elif brain_status.get("connected"):
         brain_line = (
-            f"Your model brain is connected "
-            f"({_esc(brain_status.get('provider_name', ''))}, "
-            f"{_esc(brain_status.get('masked_key', ''))}, last checked "
-            f"{_esc(brain_status.get('last_checked_at') or 'unknown')}). "
-            "This chat still answers from Qafloor tools only, so every "
-            "figure comes from a tool."
+            f"Your brain ({_esc(brain_status.get('provider_name', ''))}, "
+            f"{_esc(brain_status.get('model', ''))}) is verified. Qa may phrase "
+            f"an answer with it; if it cannot answer without inventing "
+            f"a figure, Qa answers deterministically instead. Qa never uses a "
+            f"host or founder key."
         )
     else:
-        brain_line = (
-            "Your model brain is not connected, so Qa answers "
-            "deterministically and no model text appears here."
-        )
+        brain_line = ("Your brain is saved but not verified, so Qa answers "
+                    "deterministically. Qa never uses a host or founder key.")
     items = "".join(_message_html(message) for message in messages)
     if not items:
         items = ("<li class='chat-message chat-message--tenant'>"
@@ -97,8 +102,10 @@ def chat_page(messages: list[dict], csrf_token: str,
         "<h1>Ask Qa about the numbers</h1>"
         "<p class='lede'>Qa answers from Qafloor tools and recomputes six "
         "specialist checks in pure code: cash position, receivables, payables, "
-        "margin, risk and forecast. Every figure comes from that code. No model "
-        "wrote any number in this thread.</p>"
+        "margin, risk and forecast. Every figure comes from that code. When "
+        "your model brain is verified, Qa may phrase an answer with it, and it "
+        "still writes no number: every figure is replaced from a tool value. "
+        "Without a verified brain the answer is deterministic and labelled.</p>"
         "<p class='notice'>Qa cannot approve, reject or send. Only the director "
         "can approve a pack, in the Qafloor portal, and sending is simulated. "
         "No chat message, no form payload and no tool result can approve or send "
@@ -112,7 +119,7 @@ def chat_page(messages: list[dict], csrf_token: str,
         'placeholder="e.g. what is the lowest balance, and when does cash go negative?"></textarea>'
         '<button class="btn btn--primary" type="submit">Ask Qa</button>'
         f"<p class='helper'>Max {MAX_MESSAGE_CHARS} characters per question. "
-        f"Deterministic wording. {_esc(brain_line)}</p>"
+        f"{_esc(brain_line)}</p>"
         f"</form>"
         "</section>"
         "<p class='helper'><a href='/room'>Back to the approval room</a></p>"

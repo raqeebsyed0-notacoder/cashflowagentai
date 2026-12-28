@@ -486,3 +486,22 @@ def test_unverified_brain_does_not_call_the_provider(env, monkeypatch):
     assert brain.get("connected") is False
     assert brain.get("state") == "check_failed"
     assert "unverified-key-3333" not in json.dumps(body)
+
+
+def test_agent_prepare_with_host_key_and_zero_brains_makes_no_model_call(env, monkeypatch):
+    port, tid, token, provider = env
+    monkeypatch.setenv("NOUS_PORTAL_API_KEY", "host-canary-must-not-leave")
+    cookies = accept(port, "alpha@example.com", token)
+    assert tenant_brain.summary(tid) is None, "this test must start with zero brains"
+    provider.requests.clear()
+
+    status, body, _ = call(port, "POST", "/agent/prepare", {},
+                           headers={"Authorization": f"Bearer {session_token(cookies)}",
+                                    "X-Tenant-Id": tid})
+    assert status == 200, body
+    payload = json.loads(body)
+    assert payload.get("ok") is True, payload
+    # No brain at all: the host key must not be used and no model call happens.
+    assert not [r for r in provider.requests if r["path"].endswith("/chat/completions")]
+    assert all("host-canary-must-not-leave" not in json.dumps(r)
+               for r in provider.requests)
