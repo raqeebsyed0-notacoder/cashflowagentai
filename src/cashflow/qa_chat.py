@@ -278,15 +278,17 @@ def _with_checks(text: str, checks: FleetChecks | None, **fields) -> ChatReply:
     """
     if checks is None:
         return ChatReply(text=text, **fields)
-    if checks.all_ok:
-        return ChatReply(text=text, checks=checks, **fields)
-    lines = []
-    for area in checks.stopped:
-        check = next(item for item in checks.checks if item.area == area)
-        lines.append(
-            f"Qa stopped the {check.label.lower()} lane: {check.error} "
-            f"No figure from that lane is shown."
-        )
+    lines = [
+        "Six specialist checks sit behind this answer: cash position, "
+        "receivables, payables, margin, risk and forecast."
+    ]
+    if not checks.all_ok:
+        for area in checks.stopped:
+            check = next(item for item in checks.checks if item.area == area)
+            lines.append(
+                f"Qa stopped the {check.label.lower()} lane: {check.error} "
+                f"No figure from that lane is shown."
+            )
     return ChatReply(text=f"{text}\n\n" + "\n".join(lines), checks=checks, **fields)
 
 
