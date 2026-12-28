@@ -5,6 +5,10 @@ only as number-free placeholders filled from tool output after the call; a
 number, a spelled-out number or an unknown value is refused and the
 deterministic labelled reply is used. No host or founder key is ever read.
 
+A brain is only used to phrase an answer for its own tenant. A brain that
+belongs to another tenant is refused before any key is read or any model call
+is built, even when the caller passes it with a different tenant id.
+
 Every test runs the real HTTP server and a loopback mock provider. No test
 calls the handler in process, so each claim is a status code, a page body or a
 JSON reply a browser would see.
@@ -22,7 +26,7 @@ from urllib.parse import urlencode
 import pytest
 from cryptography.fernet import Fernet
 
-from cashflow import mcp_server
+from cashflow import mcp_server, qa_chat, tenant_brain
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
 
@@ -467,3 +471,88 @@ def test_chat_refuses_approve_and_send_with_brain(env, monkeypatch):
         assert data["mode"] == "deterministic"
         assert "cannot approve, reject or send" in data["reply"]
     assert provider.model_requests() == []
+
+
+# --------------------------------------------------------------------------- #
+# P13: a brain is only used to phrase an answer for its own tenant
+# --------------------------------------------------------------------------- #
+def verified_brain(port, cookies, provider, tenant_id, api_key,
+                   model="test-model"):
+    """Save and verify a brain through /settings, then return its summary."""
+    connect_brain(port, cookies, provider, api_key=api_key, model=model)
+    brain = tenant_brain.summary(tenant_id)
+    assert brain is not None and brain.connected, "the test brain did not verify"
+    return brain
+
+
+def test_answer_rejects_another_tenants_brain(env, monkeypatch):
+    port, tenants, _, provider = env
+    alpha = Client(port)
+    alpha.accept(tenants["alpha"]["email"], tenants["alpha"]["token"])
+    beta = Client(port)
+    beta.accept(tenants["beta"]["email"], tenants["beta"]["token"])
+
+    brain_a = verified_brain(port, alpha.cookie, provider,
+                            tenants["alpha"]["tenant_id"], "alpha-brain-key-1111")
+    brain_b = verified_brain(port, beta.cookie, provider,
+                            tenants["beta"]["tenant_id"], "beta-brain-key-2222")
+    assert brain_a.tenant_id == tenants["alpha"]["tenant_id"]
+    assert brain_b.tenant_id == tenants["beta"]["tenant_id"]
+
+    reached = []
+
+    def forbidden_compose(**kwargs):
+        reached.append(kwargs)
+        raise AssertionError("qa_model.compose was reached with a foreign brain")
+
+    monkeypatch.setattr(qa_chat.qa_model, "compose", forbidden_compose)
+    provider.requests.clear()
+
+    # The bug: alpha's brain with beta's tenant id. The key is read from
+    # tenant_id while the endpoint and model come from the brain, so the guard
+    # must refuse before either is used.
+    reply = qa_chat.answer(
+        FORECAST_QUESTION, session_key="tenant-beta",
+        brain=brain_a, tenant_id=tenants["beta"]["tenant_id"],
+    )
+
+    # No model call: compose is never reached and nothing leaves the process.
+    assert reached == []
+    assert provider.model_requests() == []
+    # The reply is deterministic and still carries the tool figures.
+    assert reply.mode == "deterministic"
+    assert "Qa, deterministic answer" in reply.text
+    assert reply.figures == expected_figures()
+    for value in expected_figures().values():
+        assert value in reply.text, value
+
+
+def test_answer_uses_its_own_brain(env, monkeypatch):
+    port, tenants, _, provider = env
+    beta = Client(port)
+    beta.accept(tenants["beta"]["email"], tenants["beta"]["token"])
+
+    brain_b = verified_brain(port, beta.cookie, provider,
+                            tenants["beta"]["tenant_id"], "beta-brain-key-2222")
+    provider.prose = FORECAST_PROSE
+    provider.requests.clear()
+
+    reply = qa_chat.answer(
+        FORECAST_QUESTION, session_key="tenant-beta",
+        brain=brain_b, tenant_id=tenants["beta"]["tenant_id"],
+    )
+
+    assert reply.mode == "brain"
+    assert reply.brain_provider == brain_b.provider_name
+    assert reply.brain_model == brain_b.model
+    assert reply.figures == expected_figures()
+    for value in expected_figures().values():
+        assert value in reply.text, value
+
+    # The model call used beta's own key and endpoint, never alpha's.
+    requests = provider.model_requests()
+    assert len(requests) == 1, requests
+    assert requests[0]["auth"] == "Bearer beta-brain-key-2222"
+    expected_path = "/" + brain_b.base_url.rsplit("/", 1)[-1] + "/chat/completions"
+    assert requests[0]["path"] == expected_path
+    assert "alpha-brain-key-1111" not in json.dumps(requests)

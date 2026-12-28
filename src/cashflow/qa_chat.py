@@ -486,10 +486,14 @@ def _compose_with_brain(brain, tenant_id, kind, base, late, actions, invoice,
     """Ask the tenant brain to phrase one answer, or None when it must not.
 
     Returns a qa_model.compose state dict. A brain that is not verified, a
-    missing key or a model refusal all come back as connected=False with the
-    reason, and the caller uses the deterministic reply.
+    missing key, a brain that belongs to another tenant or a model refusal
+    all come back as connected=False with the reason, and the caller uses the
+    deterministic reply. The key is read from tenant_id while the endpoint and
+    model come from the brain, so a brain belonging to another tenant is
+    refused before any key is read or any call is built.
     """
-    if brain is None or not brain.connected or not tenant_id:
+    if (brain is None or not brain.connected or not tenant_id
+            or getattr(brain, "tenant_id", None) != tenant_id):
         return None
     if kind not in MODEL_SAFE_KINDS:
         return None
