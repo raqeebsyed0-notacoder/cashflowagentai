@@ -131,6 +131,21 @@ main{flex:1;width:100%}
 .chat-form .btn{width:auto}
 .chat-form .helper{margin:0}
 
+/* The six specialist checks behind a Qa answer. Figures are rendered from the
+   reply's own recompute; the page computes nothing. */
+.checks-panel{margin:16px 0 0;border:1px solid var(--line);border-radius:6px;padding:12px 16px;background:var(--surface-inset)}
+.checks-title{font-family:var(--font-mono);font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;margin:0 0 4px}
+.checks-sample{font-size:13px;margin:0 0 8px;color:var(--muted)}
+.checks{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.check-row{display:grid;grid-template-columns:150px 140px 1fr auto;gap:8px;align-items:baseline;font-size:14px}
+.check-area{font-weight:700}
+.check-figure{font-family:var(--font-mono);overflow-wrap:anywhere}
+.check-finding{color:var(--muted);overflow-wrap:anywhere}
+.check-state{font-family:var(--font-mono);font-size:11px;font-weight:700;letter-spacing:.08em}
+.check-state--ok{color:var(--ok)}
+.check-state--stop{color:var(--danger)}
+@media(max-width:800px){.check-row{grid-template-columns:1fr auto}.check-finding{grid-column:1 / -1}}
+
 /* ---- Qa model brain settings ---- */
 .settings-form{display:grid;gap:12px;max-width:760px}
 .settings-form fieldset{border:1px solid var(--line);border-radius:4px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:16px}

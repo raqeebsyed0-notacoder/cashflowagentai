@@ -1047,6 +1047,7 @@ class Handler(BaseHTTPRequestHandler):
                 "tools": reply.tools,
                 "refused": reply.refused,
                 "figures": reply.figures,
+                "checks": reply.checks.to_dict() if reply.checks else None,
                 "pack_id": reply.pack_id,
                 "content_hash": reply.content_hash,
                 "action_id": reply.action_id,

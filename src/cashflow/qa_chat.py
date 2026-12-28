@@ -11,6 +11,13 @@ number, so the wording is deterministic by construction and is labelled as
 such. When the tenant model lane lands (P2), model text must still carry no
 digits and every figure must be replaced from tool output.
 
+Behind every answer, six specialist lanes recompute one area each in pure code
+through ``qa_fleet.specialist_checks`` and the reply carries all six: a figure
+and a one-line finding per lane. A lane that fails to recompute is marked
+stopped with an empty figure and the reply says so plainly. The figures come
+from ``cashflow.verification.recompute``, never from a model and never from
+arithmetic written for the page.
+
 Conversation storage is one JSON file per tenant, keyed by the same session
 key the portal room uses ("tenant-<tenant_id>"), written beside the MCP state
 file so CASHFLOW_MCP_STATE_FILE isolates it in tests. It is on disk, so a
@@ -35,7 +42,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import mcp_server
+from . import mcp_server, qa_fleet
+from .qa_fleet import FleetChecks
 
 __all__ = [
     "ChatReply",
@@ -70,7 +78,7 @@ class ChatStateError(Exception):
 
 @dataclass
 class ChatReply:
-    """One Qa answer. Every figure in it came from a tool call."""
+    """One Qa answer. Every figure in it came from a tool call or a recompute."""
 
     text: str
     figures: dict[str, str] = field(default_factory=dict)
@@ -81,6 +89,7 @@ class ChatReply:
     action_id: str = ""
     draft: str = ""
     mode: str = "deterministic"
+    checks: FleetChecks | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -143,6 +152,26 @@ def load_conversation(session_key: str) -> dict | None:
     return data
 
 
+def last_checks(session_key: str) -> dict | None:
+    """The six checks carried by the newest Qa reply, when there is one.
+
+    Read-only and forgiving: no record, no checks and an unreadable file all
+    give None, so a page can render without the panel instead of failing.
+    """
+    try:
+        record = load_conversation(session_key)
+    except ChatStateError:
+        return None
+    if not record:
+        return None
+    for message in reversed(record.get("messages", [])):
+        if message.get("role") != "qa":
+            continue
+        checks = message.get("checks") or {}
+        return checks or None
+    return None
+
+
 def save_conversation(session_key: str, record: dict) -> None:
     """Write the thread atomically. Raises ChatStateError instead of clobbering."""
     path = resolve_chat_path(session_key)
@@ -184,6 +213,7 @@ def append_messages(session_key: str, user_text: str, reply: ChatReply) -> dict:
         "tools": reply.tools,
         "refused": reply.refused,
         "figures": reply.figures,
+        "checks": reply.checks.to_dict() if reply.checks else {},
         **({"pack_id": reply.pack_id, "content_hash": reply.content_hash,
             "action_id": reply.action_id, "draft": reply.draft}
            if reply.pack_id else {}),
@@ -238,6 +268,26 @@ def _figures(base: dict, late: dict, invoice: str) -> dict[str, str]:
         "late_lowest": late["lowest"],
         "invoice": invoice,
     }
+
+
+def _with_checks(text: str, checks: FleetChecks | None, **fields) -> ChatReply:
+    """Attach the six checks, and name any lane that stopped.
+
+    A stopped lane keeps its figure empty and is named in the reply in plain
+    words. The other lanes still stand; nothing is guessed to fill the gap.
+    """
+    if checks is None:
+        return ChatReply(text=text, **fields)
+    if checks.all_ok:
+        return ChatReply(text=text, checks=checks, **fields)
+    lines = []
+    for area in checks.stopped:
+        check = next(item for item in checks.checks if item.area == area)
+        lines.append(
+            f"Qa stopped the {check.label.lower()} lane: {check.error} "
+            f"No figure from that lane is shown."
+        )
+    return ChatReply(text=f"{text}\n\n" + "\n".join(lines), checks=checks, **fields)
 
 
 # --------------------------------------------------------------------------- #
@@ -356,11 +406,13 @@ def answer(message: str, *, session_key: str) -> ChatReply:
     actions = _require_ok(_tool("actions"), "list_actions")
     invoice = _invoice_amount(base)
     figures = _figures(base, late, invoice)
+    checks = qa_fleet.specialist_checks()
     lowered = text.lower()
 
     if kind == "capabilities":
-        return ChatReply(
-            text=_capabilities_text(figures),
+        return _with_checks(
+            _capabilities_text(figures),
+            checks,
             figures=figures,
             tools=["forecast", "actions"],
         )
@@ -373,8 +425,9 @@ def answer(message: str, *, session_key: str) -> ChatReply:
         pack = _require_ok(
             _tool("prepare", wanted, session_key=session_key), "prepare_pack"
         )
-        return ChatReply(
-            text=_prepare_text(pack),
+        return _with_checks(
+            _prepare_text(pack),
+            checks,
             figures=figures | {
                 "pack_id": pack["pack_id"],
                 "content_hash": pack.get("content_hash", ""),
@@ -390,14 +443,16 @@ def answer(message: str, *, session_key: str) -> ChatReply:
 
     if any(word in lowered for word in ("action", "actions", "option", "options",
                                        "recommend", "what can", "offer")):
-        return ChatReply(
-            text=_actions_text(actions),
+        return _with_checks(
+            _actions_text(actions),
+            checks,
             figures=figures,
             tools=["forecast", "actions"],
         )
 
-    return ChatReply(
-        text=_forecast_text(base, late, invoice),
+    return _with_checks(
+        _forecast_text(base, late, invoice),
+        checks,
         figures=figures,
         tools=["forecast", "actions"],
     )

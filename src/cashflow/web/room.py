@@ -13,8 +13,9 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-from .. import demo_case, mcp_server
+from .. import demo_case, mcp_server, qa_chat
 from ..mcp_server import _content_hash, _forecast, audit_log, load_state, save_state, state_lock
+from .checks_ui import checks_panel_html
 
 SAMPLE_LABEL = mcp_server.SAMPLE_LABEL
 
@@ -124,6 +125,20 @@ def _figures_html(pack: dict) -> str:
         for k, v in rows
     )
     return f"<dl class='figures'>{items}</dl>"
+
+
+def _last_checks(session_key: str | None) -> dict | None:
+    """The six checks carried by the newest Qa reply, when there is one.
+
+    Read-only and forgiving: no record, no checks and an unreadable file all
+    give None, so the room renders without the panel rather than failing.
+    """
+    if not session_key:
+        return None
+    try:
+        return qa_chat.last_checks(session_key)
+    except Exception:
+        return None
 
 
 def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
@@ -272,6 +287,14 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
                + _form("/room/approve", csrf_token, pack["pack_id"], "Approve move", "primary")
                + _form("/room/reject", csrf_token, pack["pack_id"], "Hold / reject", "plain")
                + "</div>")
+            + "</section>"
+        )
+    checks = _last_checks(session_key)
+    if checks and checks.get("checks"):
+        parts.append(
+            "<section class='card'><p class='eyebrow'>Fleet checks</p>"
+            "<h2>Checks behind the last Qa answer</h2>"
+            + checks_panel_html(checks)
             + "</section>"
         )
     parts.append(

@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 
 from .. import qa_chat
+from .checks_ui import checks_panel_html
 
 MAX_MESSAGE_CHARS = qa_chat.MAX_MESSAGE_CHARS
 
@@ -45,11 +46,12 @@ def _message_html(message: dict) -> str:
                 f" prepared. Content hash <code>{_esc(message.get('content_hash', ''))}</code>"
                 f"</p>"
             )
+        checks = checks_panel_html(message.get("checks"))
         return (
             f"<li class='{classes}'>"
             f"<p class='chat-role'>{_esc(role_label)}</p>"
             f"<p class='chat-text'>{_esc(message.get('text', ''))}</p>"
-            f"{figures}{extra}</li>"
+            f"{figures}{checks}{extra}</li>"
         )
     return (
         "<li class='chat-message chat-message--tenant'>"
@@ -93,9 +95,10 @@ def chat_page(messages: list[dict], csrf_token: str,
         "<section class='card card--chat'>"
         "<p class='eyebrow'>Qa chat</p>"
         "<h1>Ask Qa about the numbers</h1>"
-        "<p class='lede'>Qa answers from Qafloor tools only: the cash forecast, "
-        "the actions inside the director cap, and pack preparation. Every figure "
-        "comes from a tool call. No model wrote any number in this thread.</p>"
+        "<p class='lede'>Qa answers from Qafloor tools and recomputes six "
+        "specialist checks in pure code: cash position, receivables, payables, "
+        "margin, risk and forecast. Every figure comes from that code. No model "
+        "wrote any number in this thread.</p>"
         "<p class='notice'>Qa cannot approve, reject or send. Only the director "
         "can approve a pack, in the Qafloor portal, and sending is simulated. "
         "No chat message, no form payload and no tool result can approve or send "
