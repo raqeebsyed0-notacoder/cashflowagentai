@@ -280,7 +280,9 @@ class AppraisalSession:
         self._restore_saved_decision()
         self._decided = False
         self._lock = threading.Lock()
-        self._csrf_token = (hmac.new(CASHFLOW_DIRECTOR_TOKEN.encode(), b"cashflow-csrf", hashlib.sha256).hexdigest() if CASHFLOW_DIRECTOR_TOKEN else os.urandom(32).hex())
+        # A random token per session, never derived from the director
+        # credential: a restart must not reuse a previous token.
+        self._csrf_token = os.urandom(32).hex()
         _CSRF_TOKENS[id(self)] = self._csrf_token  # register globally
 
     # -- lifecycle ---------------------------------------------------------- #
@@ -431,9 +433,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             self._send(200, "ok", "text/plain; charset=utf-8")
         elif path == "/agent/status":
+            auth = self._agent_status_auth()
+            if auth is None:
+                # No run data of any kind on an unauthenticated reply.
+                self._send_json(401, {"ok": False, "reason": "Sign in to see agent status."})
+                return
+            mode, principal, session_key = auth
             from cashflow import mcp_server
             try:
-                state = mcp_server.load_state(mcp_server.env_session_key())
+                # The state file is the caller's own: a tenant never reads
+                # the operator or another tenant's run history.
+                state = mcp_server.load_state(session_key)
                 activity = state.get("agent_activity", [])
             except Exception:
                 activity = []
@@ -456,33 +466,23 @@ class Handler(BaseHTTPRequestHandler):
                 "pack_id": last.get("pack_id", ""), "content_hash": last.get("content_hash", ""),
                 "activity": activity[-6:],
             }
-            # With a valid tenant session, also report that tenant's brain
-            # status. No key, never the key.
-            tenant_id = self.headers.get("X-Tenant-Id", "")
-            bearer = self.headers.get("Authorization", "")
-            if tenant_id and bearer.startswith("Bearer "):
-                store = _tenant_store()
+            # With a valid tenant session, report that tenant's brain status.
+            # No key, never the key.
+            if mode == "tenant" and principal is not None:
                 try:
-                    if store is None:
-                        payload["tenant_brain"] = {"connected": False, "state": "no_tenant_store"}
-                    else:
-                        store.authorize(bearer[7:], tenant_id, "viewer")
-                        brain = tenant_brain.summary(tenant_id)
-                        payload["tenant_brain"] = {
-                            "connected": bool(brain and brain.connected),
-                            "state": brain.state if brain else "not_connected",
-                            "provider": brain.provider_name if brain else "",
-                            "model": brain.model if brain else "",
-                            "masked_key": brain.masked_key if brain else "",
-                            "last_checked_at": brain.last_checked_at if brain else None,
-                            "reason": ((brain.reason or brain.last_error) if brain
-                                       else "No tenant model brain is connected."),
-                        }
+                    brain = tenant_brain.summary(principal["tenant_id"])
                 except Exception:
-                    payload["tenant_brain"] = {"connected": False, "state": "unauthorized"}
-                finally:
-                    if store is not None:
-                        store.close()
+                    brain = None
+                payload["tenant_brain"] = {
+                    "connected": bool(brain and brain.connected),
+                    "state": brain.state if brain else "not_connected",
+                    "provider": brain.provider_name if brain else "",
+                    "model": brain.model if brain else "",
+                    "masked_key": brain.masked_key if brain else "",
+                    "last_checked_at": brain.last_checked_at if brain else None,
+                    "reason": ((brain.reason or brain.last_error) if brain
+                               else "No tenant model brain is connected."),
+                }
             self._send_json(200, payload)
         elif path == "/room":
             self.handle_room_get()
@@ -718,6 +718,57 @@ class Handler(BaseHTTPRequestHandler):
             )
             return False
         return True
+
+    # -- /agent/status authorization ------------------------------------------ #
+    def _agent_status_auth(self) -> tuple[str, dict | None, str | None] | None:
+        """Who may read /agent/status, and which state file is theirs.
+
+        A signed-in tenant reads only their own tenant state (cookie session,
+        or tenant session token in the Authorization header; the token names
+        its own tenant and a mismatched X-Tenant-Id is refused). A valid
+        operator agent token reads the shared operator state. Everything
+        else is refused before any run data is loaded.
+        """
+        cookies = self._cookies()
+        tenant_cookie = cookies.get(TENANT_COOKIE, "")
+        tenant_id_cookie = cookies.get(TENANT_ID_COOKIE, "")
+        bearer = self.headers.get("Authorization", "")
+        token = bearer[7:].strip() if bearer.startswith("Bearer ") else ""
+        # The header is only a lookup key for a bearer token; the token must
+        # itself belong to that tenant, so it cannot name someone else's.
+        tenant_id_header = self.headers.get("X-Tenant-Id", "")
+
+        store = _tenant_store()
+        try:
+            if tenant_cookie and tenant_id_cookie and store is not None:
+                try:
+                    principal = store.authorize(tenant_cookie, tenant_id_cookie, "viewer")
+                except Exception:
+                    principal = None
+                if principal is not None:
+                    self._tenant_principal = principal
+                    return "tenant", principal, f"tenant-{principal['tenant_id']}"
+            if token and store is not None:
+                # A tenant session token presented as a bearer. The token
+                # names its own tenant; a different X-Tenant-Id is refused,
+                # never used to read someone else's state.
+                token_tenant = store.tenant_id_for_session(token)
+                if token_tenant is not None:
+                    if tenant_id_header and tenant_id_header != token_tenant:
+                        return None
+                    try:
+                        principal = store.authorize(token, token_tenant, "viewer")
+                    except Exception:
+                        principal = None
+                    if principal is not None:
+                        self._tenant_principal = principal
+                        return "tenant", principal, f"tenant-{principal['tenant_id']}"
+            if token and verify_agent_credential(bearer):
+                return "operator", None, None
+        finally:
+            if store is not None:
+                store.close()
+        return None
 
     def _csrf_valid(self, form: dict[str, str]) -> bool:
         """True when the submitted CSRF token matches this session's token.
@@ -1347,11 +1398,17 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_room_get(notice)
             return
         if action == "approve":
-            ok, notice = portal_room.approve_pack(pack_id, session_key=self._room_session_key())
+            ok, notice = portal_room.approve_pack(
+                pack_id, session_key=self._room_session_key(),
+                actor=self._tenant_principal)
         elif action == "reject":
-            ok, notice = portal_room.reject_pack(pack_id, session_key=self._room_session_key())
+            ok, notice = portal_room.reject_pack(
+                pack_id, session_key=self._room_session_key(),
+                actor=self._tenant_principal)
         elif action == "send":
-            ok, notice = portal_room.send_pack(pack_id, session_key=self._room_session_key())
+            ok, notice = portal_room.send_pack(
+                pack_id, session_key=self._room_session_key(),
+                actor=self._tenant_principal)
         elif action == "reset":
             portal_room.reset_sample(session_key=self._room_session_key())
             ok, notice = True, "Sample state reset."

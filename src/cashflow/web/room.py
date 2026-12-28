@@ -47,12 +47,39 @@ def pack_status(state: dict, pack: dict) -> str:
     return "Prepared, waiting for director"
 
 
-def approve_pack(pack_id: str, session_key: str | None = None) -> tuple[bool, str]:
+def _actor_fields(actor: dict | None) -> dict:
+    """Name the signed-in actor on an audit row.
+
+    A tenant carries a real user id and email. The shared director login has
+    no user record, so it is labelled as the portal operator instead of
+    being given a fabricated identity.
+    """
+    if actor is None:
+        return {
+            "tenant_id": "",
+            "actor_user_id": "director",
+            "actor_email": "",
+            "actor_role": "director",
+            "actor": "director (portal)",
+        }
+    return {
+        "tenant_id": actor.get("tenant_id", ""),
+        "actor_user_id": actor.get("user_id", ""),
+        "actor_email": actor.get("email", ""),
+        "actor_role": actor.get("role", ""),
+        "actor": actor.get("email", ""),
+    }
+
+
+def approve_pack(pack_id: str, session_key: str | None = None,
+                 actor: dict | None = None) -> tuple[bool, str]:
+    actor_fields = _actor_fields(actor)
     with state_lock(session_key):
         state = load_state(session_key)
         pack = state["packs"].get(pack_id)
         if pack is None:
-            audit_log("portal_approve", "refused", pack_id=pack_id, reason="unknown pack")
+            audit_log("portal_approve", "refused", pack_id=pack_id,
+                      reason="unknown pack", **actor_fields)
             return False, "Unknown pack. Nothing approved."
         if pack_id in state.get("rejections", {}):
             return False, "Pack was rejected. Nothing approved."
@@ -61,39 +88,49 @@ def approve_pack(pack_id: str, session_key: str | None = None) -> tuple[bool, st
         content_hash = _content_hash(pack)
         if pack.get("content_hash") != content_hash:
             audit_log("portal_approve", "refused", pack_id=pack_id,
-                      reason="pack hash mismatch")
+                      reason="pack hash mismatch", **actor_fields)
             return False, "Pack content does not match its stored hash. Nothing approved."
         state["approvals"][pack_id] = {
             "content_hash": content_hash,
-            "approved_by": "director (portal)",
+            "approved_by": actor_fields["actor"],
+            "approved_by_user_id": actor_fields["actor_user_id"],
+            "approved_by_email": actor_fields["actor_email"],
         }
         save_state(state, session_key)
-        audit_log("portal_approve", "ok", pack_id=pack_id, content_hash=content_hash)
+        audit_log("portal_approve", "ok", pack_id=pack_id, content_hash=content_hash,
+                  **actor_fields)
         return True, f"Approved {pack_id} at content hash {content_hash}."
 
 
-def reject_pack(pack_id: str, session_key: str | None = None) -> tuple[bool, str]:
+def reject_pack(pack_id: str, session_key: str | None = None,
+                actor: dict | None = None) -> tuple[bool, str]:
+    actor_fields = _actor_fields(actor)
     with state_lock(session_key):
         state = load_state(session_key)
         pack = state["packs"].get(pack_id)
         if pack is None:
-            audit_log("portal_reject", "refused", pack_id=pack_id, reason="unknown pack")
+            audit_log("portal_reject", "refused", pack_id=pack_id,
+                      reason="unknown pack", **actor_fields)
             return False, "Unknown pack. Nothing rejected."
         if pack_id in state["sends"]:
             return False, "Pack already sent (simulated). Rejection changes nothing."
         state.setdefault("rejections", {})[pack_id] = {
             "content_hash": _content_hash(pack),
-            "rejected_by": "director (portal)",
+            "rejected_by": actor_fields["actor"],
+            "rejected_by_user_id": actor_fields["actor_user_id"],
+            "rejected_by_email": actor_fields["actor_email"],
         }
         state["approvals"].pop(pack_id, None)
         save_state(state, session_key)
-        audit_log("portal_reject", "ok", pack_id=pack_id)
+        audit_log("portal_reject", "ok", pack_id=pack_id, **actor_fields)
         return True, f"Rejected {pack_id}. Nothing was executed."
 
 
-def send_pack(pack_id: str, session_key: str | None = None) -> tuple[bool, str]:
+def send_pack(pack_id: str, session_key: str | None = None,
+              actor: dict | None = None) -> tuple[bool, str]:
     """Simulated send through the same code the MCP tool uses."""
-    result = mcp_server._simulate_send(pack_id, session_key)
+    result = mcp_server._simulate_send(pack_id, session_key,
+                                       actor_fields=_actor_fields(actor))
     if result.get("ok"):
         return True, result["receipt"]
     return False, result.get("reason", "Refused.")

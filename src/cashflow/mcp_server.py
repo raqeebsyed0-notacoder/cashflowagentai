@@ -451,7 +451,8 @@ def simulate_send(pack_id: str) -> dict:
     return _simulate_send(pack_id, env_session_key())
 
 
-def _simulate_send(pack_id: str, session_key: str | None = None) -> dict:
+def _simulate_send(pack_id: str, session_key: str | None = None,
+                   actor_fields: dict | None = None) -> dict:
     with state_lock(session_key):
         state = load_state(session_key)
         pack = state["packs"].get(pack_id)
@@ -490,7 +491,7 @@ def _simulate_send(pack_id: str, session_key: str | None = None) -> dict:
         save_state(state, session_key)
         audit_log(
             "simulate_send", "ok", pack_id=pack_id, content_hash=current_hash,
-            simulated=True,
+            simulated=True, **(actor_fields or {}),
         )
         return {
             "ok": True,

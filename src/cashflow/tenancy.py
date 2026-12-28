@@ -936,6 +936,19 @@ class TenantStore:
             "role": row["role"],
         }
 
+    def tenant_id_for_session(self, session_token: str) -> str | None:
+        """The tenant a session token belongs to, or None. Lookup only.
+
+        Lets a caller holding just the session token read that tenant's own
+        data. /agent/status passes the token's tenant as X-Tenant-Id and
+        refuses a mismatch instead of falling back to another tenant.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT tenant_id FROM sessions WHERE token_hash = ?",
+                (_hash_token(str(session_token)),)).fetchone()
+        return row["tenant_id"] if row else None
+
     # Alias matching the brief's wording.
     auth_check = authorize
     authenticate = authorize

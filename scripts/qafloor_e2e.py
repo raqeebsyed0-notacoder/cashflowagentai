@@ -191,7 +191,7 @@ def run(base, director, agent, *, local, audit_path=None, shot_dir=None):
         check("Qa Solar mock run not connected", result["model"]["connected"] is False and result["model"]["mock"] is True)
         check("Qa forecast deterministic", result["late"]["lowest"] == "AED -82,000.00")
     else:
-        status, body, _ = call(base, "GET", "/agent/status")
+        status, body, _ = call(base, "GET", "/agent/status", bearer=agent)
         agent_status = json.loads(body)
         check("hosted Qa deterministic without tenant brain",
               status == 200 and agent_status.get("model_connected") is False
@@ -203,7 +203,7 @@ def run(base, director, agent, *, local, audit_path=None, shot_dir=None):
             status, body, _ = call(base, "POST", f"/agent/{action}", json_body=payload, bearer=agent)
             check(f"agent {action}", status == 200 and json.loads(body).get("ok") is True)
 
-    status, body, _ = call(base, "GET", "/agent/status")
+    status, body, _ = call(base, "GET", "/agent/status", bearer=agent)
     agent_status = json.loads(body)
     check("status model lane truthful",
           agent_status.get("model_connected") is False
