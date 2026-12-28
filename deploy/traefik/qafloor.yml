@@ -1,0 +1,60 @@
+# Qafloor dynamic router for Traefik 3.7 (file provider).
+#
+# Host: qafloor.euphoriaexperiences.com
+# The DNS A record for that name must point at this host (141.179.116.97)
+# BEFORE the certificate is requested, or issuance fails.
+#
+# The live Traefik uses a single file provider file with no watch, so this
+# fragment is merged into that file and Traefik is reloaded/restarted by the
+# operator. That is a live change and waits for the Founder's go.
+#
+# Merge these keys into the existing http: block (do not duplicate the
+# http: key). Service address assumes the compose unit joins the `proxy`
+# network and the container is reachable as `qafloor:8123`.
+
+http:
+  routers:
+    qafloor:
+      rule: Host(`qafloor.euphoriaexperiences.com`)
+      entryPoints:
+        - https
+      middlewares:
+        - qafloor-headers
+        - qafloor-limit
+      tls:
+        certResolver: letsencrypt-http
+      service: qafloor
+
+    qafloor-http:
+      rule: Host(`qafloor.euphoriaexperiences.com`)
+      entryPoints:
+        - http
+      middlewares:
+        - https-redirect
+      service: qafloor
+
+  middlewares:
+    qafloor-headers:
+      headers:
+        # HSTS: one year, include subdomains, preload.
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        forceSTSHeader: true
+        frameDeny: true
+        contentTypeNosniff: true
+        browserXssFilter: true
+        customRequestHeaders:
+          X-Forwarded-Proto: https
+
+    qafloor-limit:
+      # Request body cap: 2 MB. Oversized uploads get 413 before the app.
+      buffering:
+        maxRequestBodyBytes: 2000000
+
+  services:
+    qafloor:
+      loadBalancer:
+        servers:
+          - url: http://qafloor:8123
+        passHostHeader: true

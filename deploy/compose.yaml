@@ -1,0 +1,58 @@
+name: qafloor
+
+# Qafloor trial portal. Bring-up only, behind the existing Traefik on the
+# `proxy` network. No port is published: Traefik reaches the container by
+# name over the docker network, so the portal is not exposed to the host.
+#
+#   cp deploy/env.example .env      # then fill it, chmod 600, keep it out of git
+#   docker compose -f deploy/compose.yaml up -d
+#
+# The data volume is the only writable path (root filesystem is read-only).
+
+services:
+  qafloor:
+    image: qafloor:2026-12-28
+    # Build from this checkout instead of using a prebuilt tag:
+    #   build:
+    #     context: ..
+    #     dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,size=64m,mode=1777
+    env_file:
+      - .env
+    volumes:
+      - qafloor-data:/app/data
+    networks:
+      - proxy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os, urllib.request
+          urllib.request.urlopen(
+              f"http://127.0.0.1:{os.environ.get('PORT', '8123')}/health", timeout=3)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  proxy:
+    external: true
+    name: proxy
+
+volumes:
+  qafloor-data:
