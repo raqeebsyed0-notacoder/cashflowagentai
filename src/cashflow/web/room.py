@@ -330,7 +330,7 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
     if checks and checks.get("checks"):
         parts.append(
             "<section class='card'><p class='eyebrow'>Fleet checks</p>"
-            "<h2>Checks behind the last Qa answer</h2>"
+            "<h2>Fleet reference checks (separate sample)</h2>"
             + checks_panel_html(checks)
             + "</section>"
         )

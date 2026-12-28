@@ -15,12 +15,12 @@ is missing or unverified, or the model output is refused for containing a
 number or an unknown value, the reply is the deterministic labelled one. The
 reply records which mode answered, and the page shows it without any key.
 
-Behind every answer, six specialist lanes recompute one area each in pure code
-through ``qa_fleet.specialist_checks`` and the reply carries all six: a figure
-and a one-line finding per lane. A lane that fails to recompute is marked
-stopped with an empty figure and the reply says so plainly. The figures come
-from ``cashflow.verification.recompute``, never from a model and never from
-arithmetic written for the page.
+Beside every answer, six specialist lanes recompute one area each on the
+fleet sample in pure code through ``qa_fleet.specialist_checks``, and the reply
+carries all six: a figure and a one-line finding per lane. A lane that fails to
+recompute is marked stopped with an empty figure and the reply says so plainly.
+The figures come from ``cashflow.verification.recompute``, never from a model
+and never from arithmetic written for the page.
 
 Conversation storage is one JSON file per tenant, keyed by the same session
 key the portal room uses ("tenant-<tenant_id>"), written beside the MCP state
@@ -287,8 +287,9 @@ def _with_checks(text: str, checks: FleetChecks | None, **fields) -> ChatReply:
     if checks is None:
         return ChatReply(text=text, **fields)
     lines = [
-        "Six specialist checks sit behind this answer: cash position, "
-        "receivables, payables, margin, risk and forecast."
+        "Six specialist checks sit beside this answer, on the fleet sample and "
+        "not on your data: cash position, receivables, payables, margin, risk "
+        "and forecast."
     ]
     if not checks.all_ok:
         for area in checks.stopped:

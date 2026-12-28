@@ -1,7 +1,5 @@
-"""The specialist checks Qa shows behind its answer.
-
-Behind Qa, six specialist lanes each recompute one area of the labelled sample
-dataset in pure code, through ``cashflow.verification.recompute``. A reply
+"""The specialist checks Qa shows beside its answer, computed on the labelled
+sample dataset in pure code, through ``cashflow.verification.recompute``. A reply
 carries all six: one figure and a one-line finding per lane.
 
 No figure here comes from a model and no arithmetic is done to build one. Each
@@ -66,7 +64,7 @@ class SpecialistCheck:
 
 @dataclass(frozen=True)
 class FleetChecks:
-    """The six checks behind one Qa answer, plus the sample they rest on."""
+    """The six reference checks shown beside one Qa answer, and the sample they run on."""
 
     sample_label: str
     checks: tuple[SpecialistCheck, ...]

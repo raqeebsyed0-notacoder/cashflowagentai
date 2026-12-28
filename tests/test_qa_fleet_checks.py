@@ -1,4 +1,4 @@
-"""P4: the six specialist checks behind every Qa answer, figures from code.
+"""P4: the six fleet reference checks shown beside every Qa answer, figures from code.
 
 What these tests hold down:
   * a reply carries all six lanes, in fleet order, each with a figure and a
@@ -173,6 +173,24 @@ def test_reply_carries_all_six_checks_from_recompute(env):
     assert "Qa cannot approve, reject or send" in page
 
 
+def test_reply_says_the_checks_run_on_the_fleet_sample(env):
+    """The reply never claims the lanes are computed from the chat answer.
+
+    Gap 4: the six lanes run on the fleet sample, so the copy names that and
+    says they are not computed from the tenant's own data.
+    """
+    _, tenant, _ = env
+    client = Client(env[0])
+    client.accept(tenant["email"], tenant["token"])
+    data = ask(client, client.csrf(), "what is the lowest balance?")
+
+    reply = data["reply"].lower()
+    assert "fleet sample" in reply
+    assert "not on your data" in reply
+    assert "behind this answer" not in reply
+    assert data["checks"]["sample_label"].startswith("SAMPLE")
+
+
 def test_chat_page_shows_all_six_checks_with_the_same_figures(env):
     _, tenant, _ = env
     client = Client(env[0])
@@ -181,7 +199,8 @@ def test_chat_page_shows_all_six_checks_with_the_same_figures(env):
 
     status, page, _ = client.get("/chat")
     assert status == 200
-    assert "Checks behind this answer" in page
+    assert "Fleet reference checks (separate sample)" in page
+    assert "run on that sample, not on the chat case" in page
     assert "Fleet analysis sample" in page or "Sample:" in page
     labels = {
         "cash_position": "Cash position",
@@ -236,7 +255,7 @@ def test_failed_recompute_stops_that_lane(env, monkeypatch):
 
     status, page, _ = client.get("/chat")
     assert status == 200
-    assert "Checks behind this answer" in page
+    assert "Fleet reference checks (separate sample)" in page
     assert "STOPPED" in page
     assert stopped_figure not in page
     # The lanes that still stand are shown.
@@ -260,7 +279,7 @@ def test_checks_survive_a_restart(env):
         assert status == 200
         for area, figure in figures.items():
             assert figure in page, f"{area} figure {figure} lost across restart"
-        assert "Checks behind this answer" in page
+        assert "Fleet reference checks (separate sample)" in page
     finally:
         server.shutdown()
         server.server_close()
@@ -275,7 +294,7 @@ def test_chat_unit_answer_carries_checks_without_http(monkeypatch):
         assert item.figure == expected_figure(item.area)
 
 
-def test_room_shows_the_checks_behind_the_last_answer(env):
+def test_room_shows_the_fleet_reference_checks(env):
     """The room carries the same six checks as the chat reply."""
     _, tenant, _ = env
     client = Client(env[0])
@@ -285,7 +304,7 @@ def test_room_shows_the_checks_behind_the_last_answer(env):
 
     status, page, _ = client.get("/room")
     assert status == 200
-    assert "Checks behind the last Qa answer" in page
+    assert "Fleet reference checks (separate sample)" in page
     for area, figure in figures.items():
         assert figure in page, f"{area} figure {figure} not on the room"
 
@@ -327,7 +346,7 @@ def test_prepare_reply_carries_checks_and_still_needs_approval(env):
 
     status, page, _ = client.get("/chat")
     assert status == 200
-    assert "Checks behind this answer" in page
+    assert "Fleet reference checks (separate sample)" in page
     for item in data["checks"]["checks"]:
         assert item["figure"] in page
 

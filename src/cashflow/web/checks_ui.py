@@ -39,12 +39,11 @@ def checks_panel_html(checks: dict | None) -> str:
     label = _esc(checks.get("sample_label", ""))
     return (
         "<div class='checks-panel' role='group' "
-        "aria-label='Specialist checks behind this answer'>"
-        "<p class='checks-title'>Checks behind this answer</p>"
-        f"<p class='checks-sample'>Fleet analysis sample: {label}. This is the "
-        "fleet dataset behind the specialist checks, separate from the chat "
-        "demo case. Simulated, not real accounts. Nothing here approves, "
-        "rejects or sends.</p>"
+        "aria-label='Fleet reference checks, separate sample'>"
+        "<p class='checks-title'>Fleet reference checks (separate sample)</p>"
+        f"<p class='checks-sample'>Fleet analysis sample: {label}. These checks "
+        "run on that sample, not on the chat case you asked. Simulated, not real "
+        "accounts. Nothing here approves, rejects or sends.</p>"
         "<ul class='checks'>"
         + "".join(rows)
         + "</ul></div>"
