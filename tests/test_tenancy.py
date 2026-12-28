@@ -338,6 +338,37 @@ def test_export_excludes_token_hashes(store):
     assert "tenant.created" in actions and "tenant.exported" in actions
 
 
+def test_export_includes_chat_hire_and_actor(store):
+    tenant = make_tenant(store)
+    member = join(store, tenant["id"], "owner@example.com", "owner")
+    store.create_pack(tenant["id"], "Finance pack", {"rows": [1, 2, 3]})
+    store.hire_tenant(tenant["id"], 5, actor=member["user_id"])
+    chat = [
+        {"at": "2026-01-01T00:00:00+00:00", "role": "tenant", "text": "hello"},
+        {"at": "2026-01-01T00:00:01+00:00", "role": "qa", "text": "hi"},
+    ]
+    export = store.export_tenant(tenant["id"], actor=member["user_id"],
+                                chat_history=chat)
+    assert export["chat_history"] == chat
+    assert export["hire"]["hire_days"] == 5
+    assert export["hire"]["started_at"] and export["hire"]["expires_at"]
+    assert export["packs"][0]["data"] == {"rows": [1, 2, 3]}
+    entries = [e for e in export["audit_log"] if e["action"] == "tenant.exported"]
+    assert entries, "the export entry must be in the exported audit log"
+    assert entries[-1]["actor"] == member["user_id"]
+    assert entries[-1]["details"] == {}
+    assert entries[-1]["created_at"]
+    json.dumps(export)
+
+
+def test_export_defaults_hire_and_empty_chat(store):
+    tenant = make_tenant(store)
+    export = store.export_tenant(tenant["id"])
+    assert export["chat_history"] == []
+    assert export["hire"]["status"] == "none"
+    assert export["hire"]["hire_days"] is None
+
+
 def test_delete_tenant_cascades_and_spares_others(store):
     a, b = make_tenant(store, "A"), make_tenant(store, "B")
     member_a = join(store, a["id"], "a@example.com", "owner")

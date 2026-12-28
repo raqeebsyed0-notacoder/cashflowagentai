@@ -395,11 +395,21 @@ class TenantStore:
             self._tenant_row(tenant_id)
             self._conn.execute("DELETE FROM tenants WHERE id = ?", (tenant_id,))
 
-    def export_tenant(self, tenant_id) -> dict:
-        """JSON-serializable export of one tenant. Token hashes never export."""
+    def export_tenant(self, tenant_id, *, actor=None, chat_history=None,
+                      hire=None) -> dict:
+        """JSON-serializable export of one tenant. Token hashes never export.
+
+        ``actor`` is the signed-in user who asked for the export; it is the
+        only thing the tenant.exported audit entry records, beside the time.
+        ``chat_history`` is the tenant's own message list, supplied by the web
+        route because chat files live outside this database; when omitted the
+        export carries an empty list. ``hire`` defaults to the current hire
+        status so the export always carries the hire dates.
+        """
         with self._lock, self._conn:
             tenant = self._tenant_dict(self._tenant_row(tenant_id))
-            self._audit(tenant_id, "tenant.exported")
+            if hire is None:
+                hire = self.hire_status(tenant_id)
 
             def rows(sql):
                 return [dict(r) for r in self._conn.execute(sql, (tenant_id,))]
@@ -416,6 +426,7 @@ class TenantStore:
                              " ORDER BY created_at")
             quota = rows("SELECT tenant_id, usage_date, used FROM quota_usage"
                          " WHERE tenant_id = ? ORDER BY usage_date")
+            self._audit(tenant_id, "tenant.exported", actor=actor or "system")
             audit = self.list_audit(tenant_id)
         for group in (users, invites, approvals):
             for row in group:
@@ -424,12 +435,14 @@ class TenantStore:
                         row[key] = _iso(row[key])
         return {
             "tenant": tenant,
+            "hire": hire,
             "users": users,
             "invites": invites,
             "packs": packs,
             "approvals": approvals,
             "quota_usage": quota,
             "audit_log": audit,
+            "chat_history": list(chat_history or []),
             "exported_at": _iso(self._now()),
         }
 

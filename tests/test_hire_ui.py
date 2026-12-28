@@ -70,3 +70,19 @@ def test_receipt_copy_names_the_operator_as_the_holder():
     assert "belongs to your operator" in body
     assert "not shown to them" in body
     assert "This receipt contains no financial content" in body
+
+def test_hire_page_offers_download_before_expiry():
+    body = hire_ui.hire_page(_state("active"), None, None)
+    assert "Download your data before expiry" in body
+    assert "href='/export'" in body
+
+
+def test_expired_hire_page_offers_download():
+    body = hire_ui.hire_page(_state("expired"), None, None)
+    assert "Download your data before expiry" in body
+
+
+def test_deleted_hire_page_hides_download():
+    body = hire_ui.hire_page(
+        _state("deleted", deleted_at="2026-12-04T00:00:00+00:00"), None, None)
+    assert "Download your data before expiry" not in body

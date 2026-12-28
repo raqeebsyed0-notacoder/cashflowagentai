@@ -43,6 +43,25 @@ def _notice_block(notice: str | None) -> str:
     )
 
 
+def _export_block(state: dict) -> str:
+    """The download button, placed where the day-before warning sits."""
+    if state.get("hire_days") is None or state.get("deleted_at"):
+        return ""
+    return (
+        "<section class='card card--export'>"
+        "<p class='eyebrow'>Your data</p>"
+        "<h2>Keep a copy before the hire ends</h2>"
+        "<p>Download your chat, packs, finance rows and hire dates in one "
+        "file. Your model key is never included; if a brain is connected the "
+        "file shows only its provider, model and masked key.</p>"
+        "<a class='btn btn--primary' href='/export' download>"
+        "Download your data before expiry</a>"
+        "<p class='helper'>You can download more than once while the hire is "
+        "active. The download is recorded in your audit trail.</p>"
+        "</section>"
+    )
+
+
 def _receipt_block(receipt: dict | None) -> str:
     if not receipt:
         return ""
@@ -95,6 +114,7 @@ def hire_page(state: dict, notice: str | None, receipt: dict | None,
         "<p class='eyebrow'>Your hire</p>"
         "<h1>Qafloor CFO, per day</h1>"
         f"{_notice_block(notice)}"
+        f"{_export_block(state)}"
         f"{error_html}"
         "<dl class='figures hire-figures'>"
         f"<div><dt>Hire</dt><dd>{_esc(state.get('hire_days') or '-')} days</dd></div>"

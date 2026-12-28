@@ -58,6 +58,7 @@ from cashflow.web.review import (  # noqa: E402
 )
 from cashflow.web import room as portal_room  # noqa: E402
 from cashflow import qa_chat, tenant_brain  # noqa: E402
+from cashflow.tenancy import Expired, NotFound, TenantInactive  # noqa: E402
 from cashflow.notify import HireNotifier  # noqa: E402
 from cashflow.web import chat as chat_ui  # noqa: E402
 from cashflow.web import hire as hire_ui  # noqa: E402
@@ -396,7 +397,8 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
 
     # -- helpers ------------------------------------------------------------ #
-    def _send(self, status: int, body: bytes | str, content_type: str = "text/html; charset=utf-8") -> None:
+    def _send(self, status: int, body: bytes | str, content_type: str = "text/html; charset=utf-8",
+              headers: dict[str, str] | None = None) -> None:
         if isinstance(body, str):
             body = body.encode("utf-8")
         self.send_response(status)
@@ -404,6 +406,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         for name, value in SECURITY_HEADERS.items():
             self.send_header(name, value)
+        if headers:
+            for name, value in headers.items():
+                self.send_header(name, value)
         self.end_headers()
         # HEAD mirrors GET headers (including Content-Length) with no body.
         # Without do_HEAD, BaseHTTPRequestHandler answers 501, which health
@@ -494,6 +499,8 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_chat_get()
         elif path == "/hire":
             self.handle_hire_get()
+        elif path == "/export":
+            self.handle_export_get()
         elif path == "/settings":
             self.handle_settings_get()
         elif path == "/demo":
@@ -1216,6 +1223,86 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             store.close()
         self._redirect("/hire")
+
+    # -- tenant data export ------------------------------------------------- #
+
+    def handle_export_get(self) -> None:
+        """Download this tenant's own sandbox as one JSON file.
+
+        Signed-in owner or director only. The tenant comes from the session
+        cookie, never from the URL, so a tenant cannot ask for another
+        tenant's data. Rate limited per IP and per tenant, and one
+        tenant.exported audit entry with no payload. HEAD is refused because
+        a download writes that audit entry and a probe must not.
+        """
+        if self.command == "HEAD":
+            self._send(405, "<html><body><h1>405 method not allowed</h1>"
+                           "<p>Use GET /export to download your data.</p>"
+                           "</body></html>")
+            return
+        ip = self.client_address[0]
+        if _rate_limited(f"export:ip:{ip}", 60, 60):
+            self._send(429, "<html><body><h1>429 rate limited</h1></body></html>")
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>Sign in with your tenant invite to download your data.</p>"
+                           "<p><a href='/invite'>Get an invite link</a></p>"
+                           "</body></html>")
+            return
+        if principal["role"] not in ("owner", "director"):
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Only the tenant owner or director can download the data.</p>"
+                           "</body></html>")
+            return
+        tenant_id = principal["tenant_id"]
+        if _rate_limited(f"export:tenant:{tenant_id}", 10, 60):
+            self._send(429, "<html><body><h1>429 rate limited</h1>"
+                           "<p>Too many downloads. Try again shortly.</p>"
+                           "</body></html>")
+            return
+        try:
+            record = qa_chat.load_conversation(f"tenant-{tenant_id}")
+        except qa_chat.ChatStateError:
+            self._send(500, "<html><body><h1>500 export unavailable</h1>"
+                           "<p>Your chat history could not be read, so nothing was "
+                           "downloaded. Contact your operator.</p>"
+                           "</body></html>")
+            return
+        messages = record["messages"] if record else []
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<html><body><h1>503 hire storage not configured</h1></body></html>")
+            return
+        try:
+            payload = store.export_tenant(tenant_id,
+                                         actor=principal["user_id"],
+                                         chat_history=messages)
+        except NotFound:
+            self._send(404, "<html><body><h1>404 not found</h1>"
+                           "<p>This tenant no longer exists.</p></body></html>")
+            return
+        except (Expired, TenantInactive):
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>This tenant is expired or disabled.</p></body></html>")
+            return
+        finally:
+            store.close()
+        # Brain metadata is supplemental: a brain store problem must not keep
+        # the tenant from downloading their own data. It never carries a key.
+        try:
+            payload["model_brain"] = self._brain_status_dict(
+                tenant_brain.summary(tenant_id))
+        except Exception:
+            payload["model_brain"] = None
+        body = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":")).encode("utf-8")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        filename = f"qafloor-export-{tenant_id}-{stamp}.json"
+        self._send(200, body, "application/json; charset=utf-8",
+                   headers={"Content-Disposition":
+                            f'attachment; filename="{filename}"'})
 
     # -- tenant model brain settings ------------------------------------------- #
     def _brain_status_dict(self, brain) -> dict | None:
