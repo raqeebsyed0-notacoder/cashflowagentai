@@ -36,6 +36,8 @@ def main() -> int:
     hire = sub.add_parser("hire", help="start an N-day test/sample hire")
     hire.add_argument("--tenant", required=True)
     hire.add_argument("--days", type=int, required=True)
+    hire.add_argument("--email", default=None,
+                      help="inbox for the day N-1 warning and the expiry receipt")
 
     status = sub.add_parser("status", help="show hire status and the warning")
     status.add_argument("--tenant", required=True)
@@ -55,7 +57,9 @@ def main() -> int:
     store = _store(args.db)
     try:
         if args.cmd == "hire":
-            print(json.dumps(store.hire_tenant(args.tenant, args.days), default=str))
+            print(json.dumps(store.hire_tenant(args.tenant, args.days,
+                                             contact_email=args.email),
+                            default=str))
         elif args.cmd == "status":
             print(json.dumps(store.hire_status(args.tenant), default=str))
         elif args.cmd == "expire":

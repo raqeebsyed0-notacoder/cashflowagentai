@@ -43,6 +43,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .notify import HireNotifier, NoticeResult
+
 __all__ = [
     "ROLES",
     "TenantStore",
@@ -153,6 +155,7 @@ CREATE TABLE IF NOT EXISTS hires (
         CHECK (status IN ('active','expired','deleted')),
     billing TEXT NOT NULL DEFAULT 'test_sample',
     receipt_id TEXT,
+    contact_email TEXT,
     created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS deletion_receipts (
@@ -240,9 +243,13 @@ class TenantStore:
     inject a fake clock to exercise expiry and daily quota reset.
     """
 
-    def __init__(self, path: str | Path = ":memory:", *, clock=None):
+    def __init__(self, path: str | Path = ":memory:", *, clock=None,
+                 notifier=None):
         self._clock = clock or time.time
         self._lock = threading.RLock()
+        # A notifier that reads the environment at call time, so a missing
+        # SMTP configuration is a recorded skip and never an exception.
+        self._notifier = notifier if notifier is not None else HireNotifier()
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
@@ -254,6 +261,7 @@ class TenantStore:
                 self._conn.execute("PRAGMA journal_mode = WAL")
             self._conn.executescript(_SCHEMA)
             self._ensure_column("tenants", "deleted_at", "REAL")
+            self._ensure_column("hires", "contact_email", "TEXT")
             self._conn.commit()
 
     def close(self) -> None:
@@ -477,19 +485,28 @@ class TenantStore:
                                    self._tenant_row(tenant_id), self._now())
 
     def hire_tenant(self, tenant_id, days, *, actor="system",
-                    billing="test_sample") -> dict:
+                    billing="test_sample", contact_email=None) -> dict:
         """Start a N-day hire. First day to day N; expiry is start + N days.
 
         The tenant's own ``expires_at`` is reused as the hire expiry, so the
         existing expiry gate blocks auth, invites and quota on the last day.
         Payment is out of scope: the hire is recorded as a labelled
         test/sample with no amount, no gateway and no charge.
+
+        ``contact_email`` is the inbox the day N-1 warning and the deletion
+        receipt are sent to (normally the user who started the hire). It is
+        optional: without one the notices are recorded as skipped with reason
+        "no_recipient" and the deletion still happens.
         """
         if isinstance(days, bool) or not isinstance(days, int) or days < 1:
             raise ValueError("days must be a positive int")
         if billing != "test_sample":
             raise ValueError("only the labelled test/sample hire is supported; "
                              "there is no payment path")
+        if contact_email is not None:
+            contact_email = str(contact_email).strip().lower()
+            if not _EMAIL_RE.match(contact_email):
+                raise ValueError("contact_email must be a valid email address")
         with self._lock, self._conn:
             tenant = self._tenant_row(tenant_id)
             existing = self._hire_row(tenant_id)
@@ -508,14 +525,24 @@ class TenantStore:
             if existing is None:
                 self._conn.execute(
                     "INSERT INTO hires (tenant_id, days, started_at, expires_at,"
-                    " status, billing, created_at) VALUES (?, ?, ?, ?, 'active', ?, ?)",
-                    (tenant_id, days, now, expires_at, billing, now))
+                    " status, billing, contact_email, created_at)"
+                    " VALUES (?, ?, ?, ?, 'active', ?, ?, ?)",
+                    (tenant_id, days, now, expires_at, billing, contact_email, now))
             else:
-                self._conn.execute(
-                    "UPDATE hires SET days = ?, started_at = ?, expires_at = ?,"
-                    " status = 'active', billing = ?, receipt_id = NULL, created_at = ?"
-                    " WHERE tenant_id = ?",
-                    (days, now, expires_at, billing, now, tenant_id))
+                if contact_email is None:
+                    # Keep the contact on file when the caller does not set one.
+                    self._conn.execute(
+                        "UPDATE hires SET days = ?, started_at = ?, expires_at = ?,"
+                        " status = 'active', billing = ?, receipt_id = NULL,"
+                        " created_at = ? WHERE tenant_id = ?",
+                        (days, now, expires_at, billing, now, tenant_id))
+                else:
+                    self._conn.execute(
+                        "UPDATE hires SET days = ?, started_at = ?, expires_at = ?,"
+                        " status = 'active', billing = ?, contact_email = ?,"
+                        " receipt_id = NULL, created_at = ? WHERE tenant_id = ?",
+                        (days, now, expires_at, billing, contact_email, now,
+                         tenant_id))
             self._conn.execute(
                 "UPDATE tenants SET expires_at = ? WHERE id = ?", (expires_at, tenant_id))
             self._audit(tenant_id, "hire.started", actor=actor,
@@ -557,13 +584,16 @@ class TenantStore:
         return what.format(end=ends, day=days - 1, total=days)
 
     def warn_due_tenants(self) -> list[str]:
-        """Record the day N-1 warning once per active hire in its last 24 hours.
+        """Record the day N-1 warning once per active hire in its last 24 hours
+        and email it when a contact and SMTP are configured.
 
-        Returns the tenant ids warned this pass. The product has no notifier
-        for hire warnings, so the text goes to the tenant audit as
-        ``hire.warning``; the hire page shows the same text to a tenant who
-        visits during the last day. A second pass in the same warning window
-        writes nothing, so a sweep every few minutes cannot fill the audit.
+        Returns the tenant ids warned this pass. The warning is recorded in
+        the tenant audit as ``hire.warning`` once per hire expiry, and the
+        send is recorded as ``hire.notice`` with a status: "queued" before the
+        send, then "sent", "skipped" (no SMTP or no recipient) or "failed".
+        A queued, sent or skipped notice is not sent twice; a failed one is
+        retried on the next pass. The hire page shows the same text to a
+        tenant who visits during the last day.
 
         The check is per hire expiry: a re-hire has a new expires_at and warns
         again, as it should.
@@ -576,10 +606,16 @@ class TenantStore:
                 " ORDER BY expires_at",
                 (now, now + 86400),
             ).fetchall()
-        warned = []
+        due = []
+        retries = []
         for row in rows:
             tenant_id = row["tenant_id"]
             if self._has_warning(tenant_id, row["expires_at"]):
+                # A send that failed last pass is retried; a delivered or
+                # skipped one is not.
+                if self._notice_state(tenant_id, kind="warning",
+                                      expires_at=row["expires_at"]) == "failed":
+                    retries.append((tenant_id, row["expires_at"]))
                 continue
             notice = self.hire_notice(tenant_id)
             if notice is None:
@@ -592,8 +628,137 @@ class TenantStore:
                 self._audit(tenant_id, "hire.warning", actor="system",
                             details={"expires_at": _iso(row["expires_at"]),
                                      "notice": notice})
-                warned.append(tenant_id)
+            due.append((tenant_id, row["expires_at"], notice))
+        warned = [item[0] for item in due]
+        for tenant_id, expires_at, notice in due:
+            self._deliver_warning(tenant_id, expires_at=expires_at,
+                                  notice_text=notice)
+        for tenant_id, expires_at in retries:
+            notice = self.hire_notice(tenant_id)
+            if notice is not None:
+                self._deliver_warning(tenant_id, expires_at=expires_at,
+                                      notice_text=notice)
         return warned
+
+    def _hire_contact(self, tenant_id: str) -> str | None:
+        """The inbox notices for this hire go to, or None when there is none."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT contact_email FROM hires WHERE tenant_id = ?",
+                (tenant_id,)).fetchone()
+        value = row["contact_email"] if row is not None else None
+        return str(value).strip().lower() if value else None
+
+    def _record_notice(self, tenant_id, *, action, kind, expires_at, status,
+                       recipient=None, reason=None, extra=None) -> None:
+        """Append one hire.notice / expiry.receipt audit row."""
+        details = {"kind": kind, "status": status, "expires_at": expires_at}
+        if recipient:
+            details["to"] = recipient
+        if reason:
+            details["reason"] = reason
+        if extra:
+            details.update(extra)
+        with self._lock, self._conn:
+            self._audit(tenant_id, action, actor="system", details=details)
+
+    def _notice_state(self, tenant_id: str, *, kind: str,
+                      expires_at: float) -> str | None:
+        """The status of the latest notice recorded for this hire expiry."""
+        want_iso = _iso(expires_at)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT details FROM audit_log WHERE tenant_id = ?"
+                " AND action = 'hire.notice' ORDER BY created_at DESC, rowid DESC"
+                " LIMIT 200",
+                (tenant_id,),
+            ).fetchall()
+        for row in rows:
+            try:
+                details = json.loads(row["details"])
+            except (TypeError, ValueError):
+                continue
+            if (details.get("kind") == kind
+                    and details.get("expires_at") == want_iso):
+                return str(details.get("status"))
+        return None
+
+    def _deliver_warning(self, tenant_id: str, *, expires_at: float,
+                         notice_text: str) -> None:
+        """Send the day N-1 warning once per hire expiry, and record it."""
+        state = self._notice_state(tenant_id, kind="warning",
+                                   expires_at=expires_at)
+        if state is not None and state != "failed":
+            # queued, sent or skipped: the notice is recorded, so do not send.
+            return
+        recipient = self._hire_contact(tenant_id)
+        if not recipient:
+            self._record_notice(tenant_id, action="hire.notice", kind="warning",
+                                expires_at=_iso(expires_at), status="skipped",
+                                reason="no_recipient")
+            return
+        self._record_notice(tenant_id, action="hire.notice", kind="warning",
+                            expires_at=_iso(expires_at), status="queued",
+                            recipient=recipient)
+        try:
+            result = self._notifier.warning(
+                recipient=recipient, notice_text=notice_text,
+                expires_at=_iso(expires_at))
+        except Exception:  # noqa: BLE001 - a notifier must not stop the sweep
+            result = NoticeResult("failed", "notifier_error")
+        self._record_notice(tenant_id, action="hire.notice", kind="warning",
+                            expires_at=_iso(expires_at), status=result.status,
+                            recipient=recipient, reason=result.reason)
+
+    def _deliver_receipt(self, tenant_id: str, receipt: dict) -> dict:
+        """Email the deletion receipt once, after the deletion is committed."""
+        recipient = self._hire_contact(tenant_id)
+        if not recipient:
+            self._record_notice(tenant_id, action="expiry.receipt",
+                                kind="receipt",
+                                expires_at=receipt["expires_at"],
+                                status="skipped", reason="no_recipient",
+                                extra={"receipt_id": receipt["receipt_id"]})
+        else:
+            try:
+                result = self._notifier.receipt(recipient=recipient,
+                                               receipt=receipt)
+            except Exception:  # noqa: BLE001 - a notifier must not stop the sweep
+                result = NoticeResult("failed", "notifier_error")
+            self._record_notice(tenant_id, action="expiry.receipt",
+                                kind="receipt",
+                                expires_at=receipt["expires_at"],
+                                status=result.status, recipient=recipient,
+                                reason=result.reason,
+                                extra={"receipt_id": receipt["receipt_id"]})
+        # The delivery row is itself an audit row, so the receipt's kept count
+        # is finalized after it is recorded. A short second transaction, not a
+        # hold on the write lock while SMTP is contacted.
+        return self._finalize_receipt_counts(tenant_id, receipt["receipt_id"])
+
+    def _finalize_receipt_counts(self, tenant_id: str,
+                                 receipt_id: str) -> dict:
+        """Rewrite the receipt's kept counts to include the delivery row.
+
+        The receipt is written with the audit total at deletion time; the
+        delivery entry is appended after the send, so the count is corrected
+        in one short transaction once the send is recorded. The deletion and
+        the receipt row themselves are never rewritten.
+        """
+        with self._lock, self._conn:
+            kept = {
+                "audit_log_entries": self._conn.execute(
+                    "SELECT COUNT(*) FROM audit_log WHERE tenant_id = ?",
+                    (tenant_id,)).fetchone()[0],
+                "hire_record": 1,
+                "deletion_receipt": 1,
+            }
+            self._conn.execute(
+                "UPDATE deletion_receipts SET kept_counts = ?"
+                " WHERE tenant_id = ? AND receipt_id = ?",
+                (json.dumps(kept, sort_keys=True), tenant_id, receipt_id))
+        fresh = self.deletion_receipt(tenant_id)
+        return fresh if fresh is not None else receipt
 
     def _has_warning(self, tenant_id: str, expires_at: float) -> bool:
         """True when this hire expiry already has its warning in the audit."""
@@ -689,6 +854,11 @@ class TenantStore:
         The audit log, the hire record and the receipt survive. Every other
         tenant's rows are untouched. Raises ValueError if the hire has not
         expired, unless ``force`` is set (operator cleanup only).
+
+        The deletion receipt is emailed to the hire contact after the commit,
+        and the outcome is recorded in the tenant audit as ``expiry.receipt``.
+        A missing SMTP configuration or a missing contact records a skip and
+        never raises, so the sweep still deletes and still writes the receipt.
         """
         with self._lock, self._conn:
             hire = self._hire_row(tenant_id)
@@ -698,7 +868,14 @@ class TenantStore:
             if (not force and reason == "hire_expired"
                     and hire["expires_at"] > now):
                 raise ValueError("hire has not expired yet")
-            return self._expire_locked(tenant_id, reason=reason, actor=actor)
+            already_deleted = self._tenant_row(tenant_id)["deleted_at"] is not None
+            receipt = self._expire_locked(tenant_id, reason=reason, actor=actor)
+        if already_deleted:
+            # Nothing new was written, so there is no new receipt to email.
+            return receipt
+        # After the commit on purpose: a slow or refused SMTP server must not
+        # hold the write lock or roll back the deletion.
+        return self._deliver_receipt(tenant_id, receipt)
 
     def expire_due_tenants(self, limit: int | None = None) -> list[dict]:
         """Delete every tenant whose active hire has expired, oldest first."""

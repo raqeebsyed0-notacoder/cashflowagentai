@@ -58,6 +58,7 @@ from cashflow.web.review import (  # noqa: E402
 )
 from cashflow.web import room as portal_room  # noqa: E402
 from cashflow import qa_chat, tenant_brain  # noqa: E402
+from cashflow.notify import HireNotifier  # noqa: E402
 from cashflow.web import chat as chat_ui  # noqa: E402
 from cashflow.web import hire as hire_ui  # noqa: E402
 from cashflow.web import settings as settings_ui  # noqa: E402
@@ -106,7 +107,10 @@ def _tenant_store():
     if not db:
         return None
     from cashflow.tenancy import TenantStore
-    return TenantStore(db)
+    # The notifier reads SMTP from the environment per call, so a missing
+    # configuration records a skip instead of raising. It holds no credentials
+    # itself, so building one per store is cheap and safe.
+    return TenantStore(db, notifier=HireNotifier())
 
 
 # Response headers applied to every reply from this surface.  They close the
@@ -1586,7 +1590,7 @@ def main() -> None:
         from cashflow.tenancy import TenantStore
         interval = interval_from_env()
         try:
-            sweep_store = TenantStore(db_path)
+            sweep_store = TenantStore(db_path, notifier=HireNotifier())
             sweep_thread, sweep_stop = start_sweep_thread(sweep_store,
                                                          interval=interval)
             print(f"\n[qafloor] expiry sweep every {interval:.0f}s\n", flush=True)
