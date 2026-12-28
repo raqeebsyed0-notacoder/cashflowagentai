@@ -1143,11 +1143,19 @@ class Handler(BaseHTTPRequestHandler):
             store.hire_tenant(principal["tenant_id"], days,
                               actor=principal["user_id"])
         except ValueError as exc:
+            # The receipt is operator-only. This POST may have swept the old
+            # hire and invalidated the session, so the stale principal must
+            # not be rendered the receipt; the page copy says the operator
+            # holds it.
+            message = str(exc)
+            if "previous hire has ended" in message:
+                message += (" Your operator keeps the deletion receipt for the "
+                            "ended sandbox.")
             body = hire_ui.hire_page(
                 store.hire_status(principal["tenant_id"]),
                 store.hire_notice(principal["tenant_id"]),
-                store.deletion_receipt(principal["tenant_id"]),
-                error=str(exc))
+                None,
+                error=message)
             self._send(409, render_template("hire.html", HIRE_BODY=body))
             return
         finally:
@@ -1508,11 +1516,41 @@ def main() -> None:
     if os.environ.get("CASHFLOW_ALLOW_NON_LOCAL"):
         from cashflow.qa_worker import start_background
         start_background(args.port)
+    # Automatic expiry: a tenant who never opens /hire still loses their
+    # sandbox on the day their hire ends. The sweep runs in this process,
+    # so it dies with the portal and restarts with it. Disable with
+    # QAFLOOR_SWEEP=0 only for a deliberate single-run/manual setup.
+    sweep_store = None
+    sweep_thread = None
+    sweep_stop = None
+    db_path = os.environ.get("QAFLOOR_TENANT_DB", "")
+    if db_path and os.environ.get("QAFLOOR_SWEEP", "1") != "0":
+        from cashflow.expiry_sweep import interval_from_env, start_sweep_thread
+        from cashflow.tenancy import TenantStore
+        interval = interval_from_env()
+        try:
+            sweep_store = TenantStore(db_path)
+            sweep_thread, sweep_stop = start_sweep_thread(sweep_store,
+                                                         interval=interval)
+            print(f"\n[qafloor] expiry sweep every {interval:.0f}s\n", flush=True)
+        except Exception as exc:
+            print(f"\n[qafloor] expiry sweep not started: "
+                  f"{type(exc).__name__}: {exc}\n", flush=True)
+            sweep_store = None
+            sweep_thread = None
+            sweep_stop = None
     print(f"\nCashFlowEngine approval screen -> http://{args.host}:{args.port}/approval/{session.invoice.id}\n", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nstopped", flush=True)
+    finally:
+        if sweep_stop is not None:
+            sweep_stop.set()
+        if sweep_thread is not None:
+            sweep_thread.join(timeout=10)
+        if sweep_store is not None:
+            sweep_store.close()
         raise SystemExit(0)
 
 

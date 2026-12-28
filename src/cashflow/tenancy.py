@@ -556,6 +556,60 @@ class TenantStore:
                     "stay. No payment is taken.")
         return what.format(end=ends, day=days - 1, total=days)
 
+    def warn_due_tenants(self) -> list[str]:
+        """Record the day N-1 warning once per active hire in its last 24 hours.
+
+        Returns the tenant ids warned this pass. The product has no notifier
+        for hire warnings, so the text goes to the tenant audit as
+        ``hire.warning``; the hire page shows the same text to a tenant who
+        visits during the last day. A second pass in the same warning window
+        writes nothing, so a sweep every few minutes cannot fill the audit.
+
+        The check is per hire expiry: a re-hire has a new expires_at and warns
+        again, as it should.
+        """
+        now = self._now()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT tenant_id, expires_at FROM hires"
+                " WHERE status = 'active' AND expires_at > ? AND expires_at <= ?"
+                " ORDER BY expires_at",
+                (now, now + 86400),
+            ).fetchall()
+        warned = []
+        for row in rows:
+            tenant_id = row["tenant_id"]
+            if self._has_warning(tenant_id, row["expires_at"]):
+                continue
+            notice = self.hire_notice(tenant_id)
+            if notice is None:
+                continue
+            with self._lock, self._conn:
+                # Re-check under the write lock: two sweeps in one process can
+                # otherwise both pass the check above and duplicate the entry.
+                if self._has_warning(tenant_id, row["expires_at"]):
+                    continue
+                self._audit(tenant_id, "hire.warning", actor="system",
+                            details={"expires_at": _iso(row["expires_at"]),
+                                     "notice": notice})
+                warned.append(tenant_id)
+        return warned
+
+    def _has_warning(self, tenant_id: str, expires_at: float) -> bool:
+        """True when this hire expiry already has its warning in the audit."""
+        row = self._conn.execute(
+            "SELECT details FROM audit_log WHERE tenant_id = ?"
+            " AND action = 'hire.warning' ORDER BY created_at DESC LIMIT 1",
+            (tenant_id,),
+        ).fetchone()
+        if row is None:
+            return False
+        try:
+            details = json.loads(row["details"])
+        except (TypeError, ValueError):
+            return False
+        return details.get("expires_at") == _iso(expires_at)
+
     def _sandbox_files(self, tenant_id: str) -> list[Path]:
         """The tenant's runtime files: the chat thread and its Qa state file."""
         from . import mcp_server, qa_chat

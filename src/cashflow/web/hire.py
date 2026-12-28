@@ -25,7 +25,7 @@ def _badge(state: dict) -> str:
     status = state.get("status", "none")
     label = {
         "active": "Active",
-        "expired": "Ended - sandbox deleted",
+        "expired": "Ended - deletion pending",
         "deleted": "Deleted",
         "none": "No hire",
     }.get(status, status.title())
@@ -62,7 +62,9 @@ def _receipt_block(receipt: dict | None) -> str:
         "<p><strong>Kept for audit:</strong> "
         f"{_esc(kept.get('audit_log_entries', 0))} audit log entries, the hire record "
         "and this receipt. The audit trail survives; the finance data does not.</p>"
-        "<p class='helper'>This receipt contains no financial content.</p>"
+        "<p class='helper'>This receipt contains no financial content. It belongs to "
+        "your operator: a deleted tenant is signed out when it is written, so "
+        "it is not shown to them.</p>"
         "</div>"
     )
 

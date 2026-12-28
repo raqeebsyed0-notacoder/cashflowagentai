@@ -171,3 +171,65 @@ def test_expire_writes_receipt_and_kills_the_session(env):
     # The old session is gone; the tenant cannot use the portal.
     status, _body = client.get("/hire")
     assert status == 401
+
+
+def test_swept_tenant_cannot_read_the_receipt(env):
+    port, tenant_id, token = env
+    client = Client(port)
+    client.accept(token)
+    status, _body = client.post_form("/hire", {"days": "1"})
+    assert status == 302
+
+    db_path = os.environ["QAFLOOR_TENANT_DB"]
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE hires SET expires_at = ? WHERE tenant_id = ?",
+                     (time.time() - 1, tenant_id))
+        conn.execute("UPDATE tenants SET expires_at = ? WHERE id = ?",
+                     (time.time() - 1, tenant_id))
+        conn.commit()
+
+    store = TenantStore(db_path)
+    try:
+        # The background sweep's action, not the tenant's visit.
+        receipt = store.expire_tenant(tenant_id)
+    finally:
+        store.close()
+
+    status, body = client.get("/hire")
+    assert status == 401
+    text = body.decode()
+    assert receipt["receipt_id"] not in text
+    assert "Deletion receipt" not in text
+
+
+def test_expired_tenant_is_refused_before_any_sweep(env):
+    port, tenant_id, token = env
+    client = Client(port)
+    client.accept(token)
+    assert client.post_form("/hire", {"days": "1"})[0] == 302
+
+    db_path = os.environ["QAFLOOR_TENANT_DB"]
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE hires SET expires_at = ? WHERE tenant_id = ?",
+                     (time.time() - 1, tenant_id))
+        conn.execute("UPDATE tenants SET expires_at = ? WHERE id = ?",
+                     (time.time() - 1, tenant_id))
+        conn.commit()
+
+    # The tenant row itself is expired, so the portal refuses the session
+    # before any sweep runs. The lazy sweep on that request writes the
+    # receipt, but the tenant is still refused and cannot read it.
+    status, body = client.get("/hire")
+    assert status == 401
+    store = TenantStore(db_path)
+    try:
+        receipt = store.deletion_receipt(tenant_id)
+        assert receipt is not None, "the lazy sweep on the refused request writes it"
+    finally:
+        store.close()
+
+    status, body = client.get("/hire")
+    assert status == 401
+    text = body.decode()
+    assert receipt["receipt_id"] not in text
+    assert "Deletion receipt" not in text
