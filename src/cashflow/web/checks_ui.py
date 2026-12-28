@@ -17,7 +17,7 @@ def _esc(value) -> str:
 
 
 def checks_panel_html(checks: dict | None) -> str:
-    """Render the six checks behind a reply, straight from stored data."""
+    """Render the six fleet reference checks beside a reply, straight from stored data."""
     if not checks or not checks.get("checks"):
         return ""
     rows = []

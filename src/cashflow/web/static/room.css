@@ -131,7 +131,7 @@ main{flex:1;width:100%}
 .chat-form .btn{width:auto}
 .chat-form .helper{margin:0}
 
-/* The six specialist checks behind a Qa answer. Figures are rendered from the
+/* The six specialist fleet reference checks beside a Qa answer. Figures are rendered from the
    reply's own recompute; the page computes nothing. */
 .checks-panel{margin:16px 0 0;border:1px solid var(--line);border-radius:6px;padding:12px 16px;background:var(--surface-inset)}
 .checks-title{font-family:var(--font-mono);font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;margin:0 0 4px}
