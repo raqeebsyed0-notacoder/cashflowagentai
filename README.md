@@ -324,6 +324,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/templates/approval.html
 ├── src/cashflow/web/templates/chat.html
 ├── src/cashflow/web/templates/hire.html
+├── src/cashflow/web/templates/history.html
 ├── src/cashflow/web/templates/settings.html
 ├── src/cashflow/web/templates/review.html
 ├── src/cashflow/web/templates/room.html
@@ -371,6 +372,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_qafloor_logo_asset.py
 ├── tests/test_readme_paths.py
 ├── tests/test_samples.py
+├── tests/test_session_and_history.py
 ├── tests/test_tenant_brain.py
 ├── tests/test_tenant_dashboard.py
 ├── tests/test_timeline_acceptance.py
