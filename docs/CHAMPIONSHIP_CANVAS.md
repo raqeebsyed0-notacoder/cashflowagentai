@@ -25,7 +25,7 @@ The Director cannot hold cash, receivables, payables, risk and a future scenario
 UAE and Gulf SME owners and finance generalists who keep their own books or use a bookkeeper, and who make cash decisions several times a week. In the prototype the user is the single human Director; in the intended product it is the owner or finance lead. **[estimate]** Frequency is a design assumption; no interview data exists.
 
 1.3 What does this problem cost in time or money?
-Not measured yet. The repo has no time study, cost-of-error estimate or interview notes, so no figure is claimed. The only cost measured is the fleet run itself: 0.107467 USD for 17 nodes including the lead and 17 children, with zero workflows executed. **[measured]** That is the cost of the demonstration, not the cost of the problem.
+Not measured yet. The repo has no time study, cost-of-error estimate or interview notes, so no figure is claimed. The only cost figure recorded is a README figure of 0.107467 USD for 17 nodes including the lead and 17 children with zero workflows executed; it is a document claim, not re-verified (the run directory was absent on the 2026-12-29 forensic read). **[document claim]** A recorded working session on the cashflow profile cost USD 0.0213 by catalog arithmetic (10 turns, 58 calls, 40 minutes) **[estimate]**. That is the cost of the demonstration, not the cost of the problem.
 
 1.4 What evidence confirms the problem exists?
 Concept evidence only: a working sample-data workflow, a deterministic expansion answer, and an approval gate. No customer interviews, survey, pilot or willingness-to-pay record was found. **[not observed]** The problem is asserted from the product's purpose, not validated with a user; this is a named gap in `docs/research/championship-readiness.md`.
@@ -33,15 +33,15 @@ Concept evidence only: a working sample-data workflow, a deterministic expansion
 ## 2. Market Opportunity
 
 2.1 How large is the addressable market?
-Estimated bottom-up, not measured: assume 300,000 UAE private-sector establishments, of which 40% would buy a monthly finance-assistant subscription, at an assumed AED 199 per month per establishment. That gives a rough annual TAM of about AED 287 million. **[estimate]** Every input is an assumption; no official establishment count or willingness-to-pay figure was verified at write time. The figure is for sizing conversation, not for a filing.
+Estimated bottom-up, not measured: assume 300,000 UAE private-sector establishments, of which 40% would buy a monthly finance-assistant subscription, at the founder's AED 8 per hire day, taken as AED 240 per 30-day hire. That gives a rough annual TAM of about AED 346 million. **[estimate]** Every input is an assumption; no official establishment count or willingness-to-pay figure was verified at write time. The figure is for sizing conversation, not for a filing.
 
 2.2 What evidence shows demand for the solution?
 No demand evidence yet: no interviews, survey, pilot, waitlist or signed interest. The repo has a sample-data demo and a local free-model lane, which show the product can run, not that anyone wants it. **[not measured yet]** This is the weakest Canvas section and is stated as such.
 
 2.3 What are your TAM, SAM and SOM estimates?
-- TAM (all UAE establishments that could buy): about AED 287 million a year, from 300,000 × 40% × AED 199 × 12. **[estimate]**
-- SAM (first segment: trading, retail and wholesale SMEs with 5–50 staff and an in-house bookkeeper, UAE only): about AED 57 million a year, from an assumed 60,000 such firms at the same 40% and price. **[estimate]**
-- SOM (year-one capture of 0.5% of SAM): about AED 0.29 million a year, roughly 120 clients at AED 199 × 12. **[estimate]**
+- TAM (all UAE establishments that could buy): about AED 346 million a year, from 300,000 × 40% × AED 240 × 12. **[estimate]**
+- SAM (first segment: trading, retail and wholesale SMEs with 5–50 staff and an in-house bookkeeper, UAE only): about AED 69 million a year, from an assumed 60,000 such firms at the same 40% and AED 240 per 30-day hire. **[estimate]**
+- SOM (year-one capture of 0.5% of SAM): about AED 0.35 million a year, roughly 120 clients at AED 240 × 12. **[estimate]**
 All three are arithmetic from stated assumptions, with no external source verified. Replace the establishment counts and the 40% with official data before any external use.
 
 2.4 Which market segment will you target first?
@@ -81,7 +81,7 @@ A decision they can defend: one number, the tightest month, the buffer, the assu
 The owner or finance lead who makes the cash decision, and secondarily the bookkeeper or accountant who would otherwise re-perform the work. **[estimate]** The paying user may be the owner while the daily user is the finance lead; the brief's p. 17 example is the same split.
 
 5.2 Who uses it, and who pays for it?
-In the prototype the Director uses it and the Director pays. In the intended product the finance lead uses it and the business owner or managing director pays, with the bookkeeper as an optional channel partner. **[estimate]** No pricing has been sold or tested; AED 199 per month is the existing test price, described in the repo as unproven.
+In the prototype the Director uses it and the Director pays. In the intended product the finance lead uses it and the business owner or managing director pays, with the bookkeeper as an optional channel partner. **[estimate]** No pricing has been sold or tested; the founder decided AED 8 per hire day on 2026-12-29 (3 days 24, 7 days 56, 30 days 240), not yet offered.
 
 5.3 Which industries or communities are targeted?
 UAE trading, retail and wholesale SMEs first, then Saudi and wider MENA; English first, Arabic later. **[estimate]** No industry was surveyed or selected from data.
@@ -148,10 +148,10 @@ Sign-ups, first task run, repeat use in a week, approval decisions taken, and pa
 ## 10. Commercial Model
 
 10.1 Who pays, for what unit and at what price?
-The business owner or managing director pays per tenant per month for a CFO-assistant subscription; the unit is one tenant's monthly use, with an optional per-task or per-run add-on for heavy use. **[estimate]** The existing test price is AED 199 per month and is explicitly unproven in the repo; it is an estimate, not a tested price.
+The business owner or managing director pays per hire day for one tenant, with a stated daily allowance and no unlimited use: top-up by buying another day at the same rate, no rollover, sandbox deleted when the last day ends. **[decided]** Founder ruling 2026-12-29: AED 8 per hire day, blocks of 3 days (24), 7 days (56) and 30 days (240), flat, no discount; quoted excluding UAE VAT 5%. Not yet offered or tested.
 
 10.2 What does one completed task cost, including retries?
-Not measured yet. The only measured figure is 0.107467 USD for a 17-node fleet run with the lead and 17 children, zero workflows executed. That is a run cost, not a per-task cost, and it must not be divided to invent one. **[measured for the run, not for a task]**
+Not measured yet. The only recorded figure is a README figure of 0.107467 USD for a 17-node fleet run with the lead and 17 children, zero workflows executed; it is a document claim, not re-verified (run directory absent on the 2026-12-29 forensic read). A recorded CashFlow working session (10 turns, 87 messages, 58 calls, 40 minutes) cost USD 0.0213 (AED 0.08) by catalog arithmetic, not provider billing. Neither is a per-task cost, and neither may be divided to invent one. **[document claim / estimate]**
 
 10.3 How do usage and customer volume affect margin?
 Expected direction, not modelled: model and tool costs scale with use while hosting and the verification code are largely fixed per tenant, so margin improves with volume if the unit cost stays flat. **[estimate]** No margin curve, break-even or fixed/variable split has been measured.

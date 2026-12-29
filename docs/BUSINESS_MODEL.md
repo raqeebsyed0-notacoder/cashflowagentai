@@ -30,41 +30,47 @@ moves. **[measured]** See `README.md` and `DEMO.md`.
   and a gate between layers; the agent separates those roles and refuses an unverified figure.
   **[measured]** for the design; **[estimate]** for the buyer benefit.
 
-## 2. Price — estimate, not a tested price
+## 2. Price — founder ruling 2026-12-29, not yet tested with a buyer
 
 | Item | Value | Label |
 |---|---|---|
-| Subscription | AED 199 per tenant per month | **[estimate]** — the repo's existing test price, described as unproven (`README.md`) |
-| Unit | one tenant, one month | **[estimate]** |
+| Price | **AED 8 per hire day** | **[decided]** founder ruling 2026-12-29; not offered or tested with a buyer |
+| Hire blocks | 3 days AED 24; 7 days AED 56; 30 days AED 240 | **[decided]** arithmetic, flat, no discount |
+| Unit | one tenant, one calendar day, with a stated daily allowance (code default 20 Qa questions, `daily_qa_quota`) | **[decided]**; the allowance number is the code default, not a tested limit |
+| Unlimited use | none: allowance per day, top-up by buying another day at the same rate, no rollover | **[decided]** |
+| Expiry | when the last day ends the sandbox is deleted and a deletion receipt is written | **[measured]** design in `docs/legal/data-terms.md` |
+| Credits | charged on a delivered answer only; a question refused for missing data costs nothing | **[decided]** pre-flight gate, card t_fb033982 |
 | Add-ons | per-run or per-task heavy use — not priced | **[not measured yet]** |
-| VAT | not implemented; price assumed exclusive of VAT | **[estimate]** assumption, because there is no VAT logic in the import or analysis path |
-| Discounts / annual plan | none tested | **[not measured yet]** |
+| VAT | price quoted excluding UAE VAT 5%; not implemented in the app | **[decided]** cited term; no VAT logic in the import or analysis path |
+| Discounts | none | **[decided]** |
 
-AED 199 is the only price in the repo. It has not been offered, tested or seen by a buyer.
-A per-task price is deliberately not set: cost per task is not measured, so a per-task price
-would be invented.
+See `docs/pricing-decision-2026-12-29.md` and `docs/cost-per-day-2026-12-29.md`. The earlier
+AED 199 per month estimate is withdrawn. A per-task price is still deliberately not set:
+cost per task is not measured, so a per-task price would be invented.
 
 ## 3. Unit economics
 
 | Line | Value | Label |
 |---|---|---|
-| Revenue per tenant per month | AED 199 | **[estimate]** |
+| Revenue per tenant per day | AED 8 (30-day hire AED 240) | **[decided]** founder ruling 2026-12-29 |
 | Model cost per completed task | not measured | **[not measured yet]** |
 | Retries per task | not measured | **[not measured yet]** |
-| Hosting per tenant per month | not measured; assumed small against the price | **[estimate]** |
+| Token cost of a recorded working session | USD 0.0213 (AED 0.08) for 10 turns, 87 messages, 58 calls, 40 min on the cashflow profile | **[estimate]** catalog arithmetic, not provider billing (forensic report 2026-12-29) |
+| Hosting per tenant per day | real bill USD 0 for 29 Nov to 29 Dec 2026; list equivalent USD 3.60 a month = AED 0.435 a day for the whole service (0.44 alone, 0.09 at 5 tenants) | **[measured]** bill; **[estimate]** list equivalent; database list price unknown |
 | Human review of consequential decisions | every consequential decision by the Director; the Director's time is not monetised | **[measured]** design; cost not measured |
-| Cost of the recorded fleet run | 0.107467 USD for one 17-node run (lead + 17 children), zero workflows executed | **[measured]** |
-| Gross margin | cannot be computed until cost per task, retries and hosting are measured | **[not measured yet]** |
+| Cost of the recorded fleet run | 0.107467 USD for one 17-node run per README | **[document claim]** not re-verified; the run directory was absent on the 2026-12-29 forensic read |
+| Gross margin | hosting plus tokens under about 0.5 AED per tenant-day against an 8 AED day | **[estimate]**; database list price and support minutes unknown |
 | Break-even | cannot be computed without fixed costs, hosting and retention | **[not measured yet]** |
 
 Direction, not a result: model and tool costs scale with use while much of the verification
 and hosting is fixed per tenant, so margin should improve with volume if unit cost stays flat.
-That is an **[estimate]**. The measured run cost is a fleet run, not a per-task cost, and must
+That is an **[estimate]**. The README run cost is a fleet run, not a per-task cost, and must
 not be divided by seventeen.
 
 What is needed to make this real: one completed task with model, tool and hosting cost plus
-retries; a fixed/variable cost split; hosting per tenant; and churn. Until then the honest
-statement is: price is an estimate, cost per task is unmeasured, and margin is unknown.
+retries; a fixed/variable cost split; support minutes; and churn. Until then the honest
+statement is: price is a founder decision not yet tested, cost per task is unmeasured, and
+the margin is known only as far as the hosting bill and the forensic session allow.
 
 ## 4. Market — TAM, SAM, SOM with sources
 
@@ -72,17 +78,17 @@ All figures are annual, AED, bottom-up. Assumptions are stated so they can be re
 
 | Measure | Value | Method | Source status |
 |---|---:|---|---|
-| TAM — UAE establishments that could buy | about AED 287M | 300,000 establishments × 40% buying × AED 199 × 12 | **[estimate]** establishment count and 40% are assumptions; no external source verified |
-| SAM — first segment: trading, retail, wholesale, 5–50 staff, UAE only | about AED 57M | 60,000 such firms × 40% × AED 199 × 12 | **[estimate]** segment count and 40% are assumptions |
-| SOM — year-one capture at 0.5% of SAM | about AED 0.29M, roughly 120 clients | 0.5% × AED 57M ÷ (199 × 12) | **[estimate]** capture rate is a judgement |
+| TAM — UAE establishments that could buy | about AED 346M | 300,000 establishments × 40% buying × AED 240 per 30-day hire × 12 | **[estimate]** establishment count and 40% are assumptions; no external source verified |
+| SAM — first segment: trading, retail, wholesale, 5–50 staff, UAE only | about AED 69M | 60,000 such firms × 40% × AED 240 × 12 | **[estimate]** segment count and 40% are assumptions |
+| SOM — year-one capture at 0.5% of SAM | about AED 0.35M, roughly 120 clients | 0.5% × AED 69M ÷ (240 × 12) | **[estimate]** capture rate is a judgement |
 
 Sources to verify before external use, and what each would settle: UAE Ministry of Economy or
 IMF/World Bank SME establishment counts (the 300,000 and 60,000 bases); a pricing or
-willingness-to-pay study (the 40% and the AED 199 acceptance); and a bottom-up sales-capacity
+willingness-to-pay study (the 40% and the AED 8 per day acceptance); and a bottom-up sales-capacity
 calculation (the 0.5% capture). None of these was checked here. The market is UAE first, then
 MENA; the numbers above are UAE only.
 
-Sanity check for a reader: at AED 199 × 12, one client is worth AED 2,388 a year, so about
+Sanity check for a reader: at AED 240 × 12, one client is worth AED 2,880 a year, so about
 120 clients produce the SOM. That is a small base, which is why the segment and the capture
 rate, not the market size, are the real risks.
 
@@ -166,7 +172,7 @@ and no unrelated career list (brief p. 27).
 
 ## 9. What would change these numbers
 
-- A verified establishment count and a pricing test: the 40% conversion and the AED 199 price.
+- A verified establishment count and a pricing test: the 40% conversion and the AED 8 per day price.
 - One completed task with real retries and hosting: cost per task, and therefore margin.
 - A pilot with signed users: conversion, retention and whether the segment is right.
 - A second tenant and a measured restore: whether the single-instance model scales or must split.

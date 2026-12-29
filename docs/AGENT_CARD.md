@@ -80,7 +80,7 @@ Answer: A failed node is settled failed and reported, not silently retried beyon
 Answer: It collects only what the task supplies (the sample or imported data, the Director's objective) and writes outputs, run records and an append-only hash-chained audit trail to configured paths, with the audit file fsynced on append. Access is by invite-only tenancy with hashed single-use tokens, tenant scoping and HttpOnly/SameSite cookies. Retention and erasure: no retention schedule or DSAR route exists at this commit; chat transcripts default to a repo path and are not expired. **[measured]** Limits: one shared director credential per instance, unsigned state writable by a writer, no DPA, no data-residency statement, no `/terms` or `/privacy` route.
 
 10. **Cost per task.** What is the estimated cost of completing one task, including model usage, tools and hosting? List in bullet points.
-- Model usage: 0.107467 USD estimated total for the recorded 17-node fleet run (1,059,762 input tokens, 256,463 output tokens). This is a run cost, not a per-task cost. **[measured for the run]**
+- Model usage: 0.107467 USD estimated total for the recorded 17-node fleet run (1,059,762 input tokens, 256,463 output tokens), a README figure and a document claim, not re-verified (run directory absent 2026-12-29). This is a run cost, not a per-task cost. **[document claim]**
 - Tool and hosting: no separate figure was measured; the scenario half is pure Python and costs nothing, and `--check` dispatches nothing.
 - Retries: not measured; no retry count exists for a completed task.
 - Per completed task: **not measured yet**. No task in the demo is executed, so there is nothing to cost per task. Do not divide the run cost by seventeen.
