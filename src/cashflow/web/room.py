@@ -13,8 +13,9 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-from .. import demo_case, mcp_server
+from .. import demo_case, mcp_server, qa_chat
 from ..mcp_server import _content_hash, _forecast, audit_log, load_state, save_state, state_lock
+from .checks_ui import checks_panel_html
 
 SAMPLE_LABEL = mcp_server.SAMPLE_LABEL
 
@@ -46,12 +47,39 @@ def pack_status(state: dict, pack: dict) -> str:
     return "Prepared, waiting for director"
 
 
-def approve_pack(pack_id: str, session_key: str | None = None) -> tuple[bool, str]:
+def _actor_fields(actor: dict | None) -> dict:
+    """Name the signed-in actor on an audit row.
+
+    A tenant carries a real user id and email. The shared director login has
+    no user record, so it is labelled as the portal operator instead of
+    being given a fabricated identity.
+    """
+    if actor is None:
+        return {
+            "tenant_id": "",
+            "actor_user_id": "director",
+            "actor_email": "",
+            "actor_role": "director",
+            "actor": "director (portal)",
+        }
+    return {
+        "tenant_id": actor.get("tenant_id", ""),
+        "actor_user_id": actor.get("user_id", ""),
+        "actor_email": actor.get("email", ""),
+        "actor_role": actor.get("role", ""),
+        "actor": actor.get("email", ""),
+    }
+
+
+def approve_pack(pack_id: str, session_key: str | None = None,
+                 actor: dict | None = None) -> tuple[bool, str]:
+    actor_fields = _actor_fields(actor)
     with state_lock(session_key):
         state = load_state(session_key)
         pack = state["packs"].get(pack_id)
         if pack is None:
-            audit_log("portal_approve", "refused", pack_id=pack_id, reason="unknown pack")
+            audit_log("portal_approve", "refused", pack_id=pack_id,
+                      reason="unknown pack", **actor_fields)
             return False, "Unknown pack. Nothing approved."
         if pack_id in state.get("rejections", {}):
             return False, "Pack was rejected. Nothing approved."
@@ -60,39 +88,49 @@ def approve_pack(pack_id: str, session_key: str | None = None) -> tuple[bool, st
         content_hash = _content_hash(pack)
         if pack.get("content_hash") != content_hash:
             audit_log("portal_approve", "refused", pack_id=pack_id,
-                      reason="pack hash mismatch")
+                      reason="pack hash mismatch", **actor_fields)
             return False, "Pack content does not match its stored hash. Nothing approved."
         state["approvals"][pack_id] = {
             "content_hash": content_hash,
-            "approved_by": "director (portal)",
+            "approved_by": actor_fields["actor"],
+            "approved_by_user_id": actor_fields["actor_user_id"],
+            "approved_by_email": actor_fields["actor_email"],
         }
         save_state(state, session_key)
-        audit_log("portal_approve", "ok", pack_id=pack_id, content_hash=content_hash)
+        audit_log("portal_approve", "ok", pack_id=pack_id, content_hash=content_hash,
+                  **actor_fields)
         return True, f"Approved {pack_id} at content hash {content_hash}."
 
 
-def reject_pack(pack_id: str, session_key: str | None = None) -> tuple[bool, str]:
+def reject_pack(pack_id: str, session_key: str | None = None,
+                actor: dict | None = None) -> tuple[bool, str]:
+    actor_fields = _actor_fields(actor)
     with state_lock(session_key):
         state = load_state(session_key)
         pack = state["packs"].get(pack_id)
         if pack is None:
-            audit_log("portal_reject", "refused", pack_id=pack_id, reason="unknown pack")
+            audit_log("portal_reject", "refused", pack_id=pack_id,
+                      reason="unknown pack", **actor_fields)
             return False, "Unknown pack. Nothing rejected."
         if pack_id in state["sends"]:
             return False, "Pack already sent (simulated). Rejection changes nothing."
         state.setdefault("rejections", {})[pack_id] = {
             "content_hash": _content_hash(pack),
-            "rejected_by": "director (portal)",
+            "rejected_by": actor_fields["actor"],
+            "rejected_by_user_id": actor_fields["actor_user_id"],
+            "rejected_by_email": actor_fields["actor_email"],
         }
         state["approvals"].pop(pack_id, None)
         save_state(state, session_key)
-        audit_log("portal_reject", "ok", pack_id=pack_id)
+        audit_log("portal_reject", "ok", pack_id=pack_id, **actor_fields)
         return True, f"Rejected {pack_id}. Nothing was executed."
 
 
-def send_pack(pack_id: str, session_key: str | None = None) -> tuple[bool, str]:
+def send_pack(pack_id: str, session_key: str | None = None,
+              actor: dict | None = None) -> tuple[bool, str]:
     """Simulated send through the same code the MCP tool uses."""
-    result = mcp_server._simulate_send(pack_id, session_key)
+    result = mcp_server._simulate_send(pack_id, session_key,
+                                       actor_fields=_actor_fields(actor))
     if result.get("ok"):
         return True, result["receipt"]
     return False, result.get("reason", "Refused.")
@@ -126,8 +164,22 @@ def _figures_html(pack: dict) -> str:
     return f"<dl class='figures'>{items}</dl>"
 
 
+def _last_checks(session_key: str | None) -> dict | None:
+    """The six checks carried by the newest Qa reply, when there is one.
+
+    Read-only and forgiving: no record, no checks and an unreadable file all
+    give None, so the room renders without the panel rather than failing.
+    """
+    if not session_key:
+        return None
+    try:
+        return qa_chat.last_checks(session_key)
+    except Exception:
+        return None
+
+
 def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
-              read_only: bool = False) -> str:
+              read_only: bool = False, chat_link: bool = False) -> str:
     try:
         state = load_state(session_key)
     except Exception as exc:  # corrupt state shown plainly, never faked
@@ -136,18 +188,23 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
     pack = latest_pack(state) if state else None
     base = _forecast("base")
     late = _forecast("late_30")
+    public_lede = (
+        "<p class='lede'>Public sample room. Figures and any prepared "
+        "sample pack are shown for reading only. Director approval stays "
+        "behind login. No money has moved. Sending is simulated.</p>"
+    )
+    tenant_lede = (
+        "<p class='lede'>Only the director can approve here. The agent cannot "
+        "approve anything. No money has moved, and approval moves none. "
+        "Sending is simulated.</p>"
+    )
     parts = [
         f"<p class='eyebrow'>{_esc(SAMPLE_LABEL)}</p>",
         ("<p class='notice'>SAMPLE READ ONLY. No login. Nothing here can "
          "approve, reject, reset or send.</p>" if read_only else ""),
         "<h1>Know when cash hits the floor. Move the date.</h1>",
-        ("<p class='lede'>Public sample room. Figures and any prepared "
-         "sample pack are shown for reading only. Director approval stays "
-         "behind login. No money has moved. Sending is simulated.</p>"
-         if read_only else
-         "<p class='lede'>Only the director can approve here. The agent cannot "
-         "approve anything. No money has moved, and approval moves none. "
-         "Sending is simulated.</p>"),
+        public_lede if read_only else tenant_lede,
+        ("<p><a href='/chat'>Chat with Qa</a></p>" if chat_link else ""),
         "<section class='top-figures'>"
         "<div><p class='label'>Lowest balance, base case</p>"
         f"<div class='big mono'>{_esc(base['lowest'])}</div>"
@@ -184,18 +241,21 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
         model_entry = prepare_entries[-1] if prepare_entries else last
         connected = bool(model_entry.get("model_connected"))
         mock = bool(model_entry.get("model_mock"))
-        lane = ("Nous Portal Solar model lane connected. Model reasoning and "
-                "draft only, deterministic Qafloor tools own every figure. "
-                if connected else
-                "Mock Solar response, model lane not connected. Reasoning and "
-                "draft are mock proof only. Deterministic Qafloor tools own every figure. "
-                if mock else
-                "Qa deterministic harness connected to Qafloor tools. "
-                "Nous model lane not connected. ")
+        lane = model_entry.get("model_lane") or (
+            "Nous Portal Solar model lane connected. Model reasoning and "
+            "draft only, deterministic Qafloor tools own every figure. "
+            if connected else
+            "Mock Solar response, model lane not connected. Reasoning and "
+            "draft are mock proof only. Deterministic Qafloor tools own every figure. "
+            if mock else
+            "Qa deterministic harness connected to Qafloor tools. "
+            "Nous model lane not connected. ")
         model_bits = ""
         if connected or mock:
             model_bits = (f"<p><strong>Qa reasoning:</strong> {_esc(model_entry.get('model_reasoning',''))}</p>"
-                          f"<p><strong>Qa advisory draft:</strong> {_esc(model_entry.get('model_draft',''))}</p>")
+                          f"<p><strong>Qa advisory draft:</strong> {_esc(model_entry.get('model_draft',''))}</p>"
+                          f"<p class='helper'>Model: {_esc(model_entry.get('model_provider') or 'Nous Portal')}"
+                          f" / {_esc(model_entry.get('model') or '')}</p>")
         parts.append(
             f"<section class='card'><p class='eyebrow'>{'Qa mock Solar, not connected' if mock else 'Qa agent connected'}</p>"
             "<h2>Qa last run</h2>"
@@ -264,6 +324,14 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
                + _form("/room/approve", csrf_token, pack["pack_id"], "Approve move", "primary")
                + _form("/room/reject", csrf_token, pack["pack_id"], "Hold / reject", "plain")
                + "</div>")
+            + "</section>"
+        )
+    checks = _last_checks(session_key)
+    if checks and checks.get("checks"):
+        parts.append(
+            "<section class='card'><p class='eyebrow'>Fleet checks</p>"
+            "<h2>Fleet reference checks (separate sample)</h2>"
+            + checks_panel_html(checks)
             + "</section>"
         )
     parts.append(

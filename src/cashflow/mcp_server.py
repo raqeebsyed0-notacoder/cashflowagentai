@@ -451,7 +451,8 @@ def simulate_send(pack_id: str) -> dict:
     return _simulate_send(pack_id, env_session_key())
 
 
-def _simulate_send(pack_id: str, session_key: str | None = None) -> dict:
+def _simulate_send(pack_id: str, session_key: str | None = None,
+                   actor_fields: dict | None = None) -> dict:
     with state_lock(session_key):
         state = load_state(session_key)
         pack = state["packs"].get(pack_id)
@@ -490,7 +491,7 @@ def _simulate_send(pack_id: str, session_key: str | None = None) -> dict:
         save_state(state, session_key)
         audit_log(
             "simulate_send", "ok", pack_id=pack_id, content_hash=current_hash,
-            simulated=True,
+            simulated=True, **(actor_fields or {}),
         )
         return {
             "ok": True,
@@ -513,8 +514,18 @@ def record_agent_activity(action: str, result: dict, session_key: str | None = N
     """Visible Qa activity for portal/demo. No secrets, figures from tools."""
     from datetime import datetime, timezone
     meta = model_meta or {}
-    mock = bool(meta.get("mock")) and meta.get("model") == "upstage/solar-mini-4-5:free"
-    connected = bool(meta.get("connected")) and not mock and meta.get("model") == "upstage/solar-mini-4-5:free"
+    model_name = str(meta.get("model") or "")
+    provider = str(meta.get("provider") or "")
+    mock = bool(meta.get("mock")) and bool(model_name)
+    connected = bool(meta.get("connected")) and not mock and bool(model_name)
+    if not meta:
+        lane = "deterministic harness, Nous model lane not connected"
+    elif connected:
+        lane = f"{provider or 'Nous Portal'} model lane connected ({model_name})"
+    elif mock:
+        lane = f"Mock response, model lane not connected ({model_name})"
+    else:
+        lane = "deterministic harness, model lane not connected"
     def clean(value, limit):
         text = " ".join(str(value or "").split())[:limit]
         return "" if any(ch.isdigit() for ch in text) else text
@@ -524,9 +535,12 @@ def record_agent_activity(action: str, result: dict, session_key: str | None = N
     mock = bool(mock and reasoning and draft)
     entry = {
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "actor": "Qa Nous Solar agent" if connected else ("Qa mock Solar, not connected" if mock else "Qa deterministic harness"), "run_id": run_id,
-        "model_lane": "Nous Portal model lane connected (upstage/solar-mini-4-5:free)" if connected else ("Mock Solar response, model lane not connected (upstage/solar-mini-4-5:free)" if mock else "deterministic harness, Nous model lane not connected"),
-        "model_connected": connected, "model_mock": mock, "model": "upstage/solar-mini-4-5:free" if (connected or mock) else "",
+        "actor": ("Qa agent" if connected else ("Qa mock, not connected" if mock else "Qa deterministic harness")),
+        "run_id": run_id,
+        "model_lane": lane,
+        "model_connected": connected, "model_mock": mock,
+        "model": model_name if (connected or mock) else "",
+        "model_provider": provider,
         "model_reasoning": reasoning, "model_draft": draft,
         "tools": ["forecast","actions","prepare","simulate"],
         "action": action,

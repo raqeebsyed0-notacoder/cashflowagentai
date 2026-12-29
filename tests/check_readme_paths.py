@@ -92,7 +92,9 @@ def find_repo_root(start):
     """Return the directory that contains .git, walking up from *start*."""
     here = os.path.abspath(start)
     for _ in range(64):
-        if os.path.isdir(os.path.join(here, ".git")):
+        # .git is a directory in a normal checkout and a file in a linked
+        # worktree; both mark the worktree root for path resolution.
+        if os.path.exists(os.path.join(here, ".git")):
             return here
         parent = os.path.dirname(here)
         if parent == here:

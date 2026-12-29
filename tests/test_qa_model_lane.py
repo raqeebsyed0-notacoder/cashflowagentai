@@ -65,8 +65,9 @@ def test_model_numbers_or_unknown_action_rejected():
 
 
 def test_worker_uses_model_choice_no_approve_no_simulate(monkeypatch):
-    monkeypatch.setenv("NOUS_PORTAL_API_KEY", "mock-key-not-real")
-    calls, prepare_payload = [], {}
+    monkeypatch.setenv("NOUS_PORTAL_API_KEY", "host-canary-must-not-leave")
+    calls, prepare_payload, model_seen = [], {}, {}
+
     def bridge(req, timeout=0):
         calls.append(req.full_url)
         if req.full_url.endswith("/actions"):
@@ -75,14 +76,48 @@ def test_worker_uses_model_choice_no_approve_no_simulate(monkeypatch):
             prepare_payload.update(json.loads(req.data.decode()))
             return Resp({"ok": True, "pack_id": "pack-x", "content_hash": "abc"})
         return Resp({"ok": True, "lowest": "AED 14,000.00"})
+
+    def model(req, timeout=0):
+        model_seen["url"] = req.full_url
+        model_seen["auth"] = req.headers.get("Authorization")
+        model_seen["payload"] = json.loads(req.data.decode())
+        return model_resp()
+
     out = qa_worker.run_once("https://example.test", "agent-token", opener=bridge,
-                             model_opener=lambda req, timeout=0: model_resp())
+                             model_opener=model, model_key="tenant-brain-key")
     assert [c.rsplit("/", 1)[-1] for c in calls] == ["forecast", "forecast", "actions", "prepare"]
     assert prepare_payload["action_id"] == "offer_discount"
-    assert prepare_payload["qa_model"]["connected"] is False
-    assert prepare_payload["qa_model"]["mock"] is True
-    assert out["model"]["connected"] is False and out["model"]["mock"] is True
+    assert prepare_payload["qa_model"]["connected"] is True
+    assert prepare_payload["qa_model"]["model"] == "upstage/solar-mini-4-5:free"
+    assert out["model"]["connected"] is True and out["model"]["mock"] is False
+    assert model_seen["auth"] == "Bearer tenant-brain-key"
+    assert model_seen["url"] == "https://inference-api.nousresearch.com/v1/chat/completions"
+    assert "host-canary-must-not-leave" not in json.dumps(prepare_payload)
     assert not any("approve" in c or "simulate" in c for c in calls)
+
+
+def test_worker_without_key_is_deterministic_and_never_uses_host_key(monkeypatch):
+    monkeypatch.setenv("NOUS_PORTAL_API_KEY", "host-canary-must-not-leave")
+    calls = []
+
+    def bridge(req, timeout=0):
+        calls.append(req.full_url)
+        if req.full_url.endswith("/actions"):
+            return Resp(ACTIONS)
+        if req.full_url.endswith("/prepare"):
+            return Resp({"ok": True, "pack_id": "pack-x", "content_hash": "abc"})
+        return Resp({"ok": True, "lowest": "AED 14,000.00"})
+
+    def forbidden_model(req, timeout=0):
+        raise AssertionError("a model call was made without a tenant brain key")
+
+    out = qa_worker.run_once("https://example.test", "agent-token", opener=bridge,
+                             model_opener=forbidden_model)
+    assert out["model"]["connected"] is False
+    assert out["model"]["mock"] is False
+    assert "No tenant model brain key supplied" in out["model"]["reason"]
+    assert out["pack"]["pack_id"] == "pack-x"
+    assert not any("host-canary" in c for c in calls)
 
 
 def test_hash_only_director_and_agent_credentials(monkeypatch):
@@ -96,3 +131,70 @@ def test_hash_only_director_and_agent_credentials(monkeypatch):
     assert not web.verify_director_credential("wrong")
     assert web.verify_agent_credential(f"Bearer {agent}")
     assert not web.verify_agent_credential("Bearer wrong")
+
+
+def compose_resp(prose):
+    return Resp({"choices": [{"message": {"content": json.dumps({"prose": prose})}}]})
+
+
+COMPOSE_FACTS = {"opening": "AED 100,000.00", "base_lowest": "AED 14,000.00"}
+
+
+def test_compose_fills_placeholders_from_facts_only():
+    seen = {}
+
+    def opener(req, timeout=0):
+        seen["auth"] = req.headers.get("Authorization")
+        return compose_resp("Opening is {{opening}} and the lowest is {{base_lowest}}.")
+
+    out = qa_model.compose(
+        COMPOSE_FACTS, api_key="tenant-key-1234",
+        base_url="http://127.0.0.1:1/v1", opener=opener,
+    )
+    assert out["connected"] is True
+    assert out["prose"] == ("Opening is AED 100,000.00 and the lowest is "
+                           "AED 14,000.00.")
+    assert seen["auth"] == "Bearer tenant-key-1234"
+    assert "tenant-key-1234" not in json.dumps(out)
+
+
+def test_compose_rejects_numbers_unknown_placeholders_and_missing_required():
+    base = {"api_key": "x", "base_url": "http://127.0.0.1:1/v1"}
+    invented = qa_model.compose(
+        COMPOSE_FACTS, opener=lambda req, timeout=0: compose_resp("Pay AED 96000."), **base)
+    assert invented["connected"] is False
+    assert "number" in invented["reason"]
+    spelled = qa_model.compose(
+        COMPOSE_FACTS, opener=lambda req, timeout=0: compose_resp("Thirty days later."), **base)
+    assert spelled["connected"] is False
+    unknown = qa_model.compose(
+        COMPOSE_FACTS, opener=lambda req, timeout=0: compose_resp("Use {{nope}}."), **base)
+    assert unknown["connected"] is False
+    missing = qa_model.compose(
+        COMPOSE_FACTS, required_placeholders={"opening"},
+        opener=lambda req, timeout=0: compose_resp("The lowest is {{base_lowest}}."), **base)
+    assert missing["connected"] is False
+    assert "left a required value out" in missing["reason"]
+
+
+def test_compose_hides_numbers_in_the_tenant_question():
+    seen = {}
+
+    def opener(req, timeout=0):
+        seen["payload"] = json.loads(req.data.decode())
+        return compose_resp("The lowest is {{base_lowest}}.")
+
+    qa_model.compose(
+        COMPOSE_FACTS, question="what if it pays 96000 late?", api_key="x",
+        base_url="http://127.0.0.1:1/v1", opener=opener,
+    )
+    content = seen["payload"]["messages"][1]["content"]
+    assert "96000" not in content
+    assert "pays # late" in content
+
+
+def test_compose_without_key_is_not_connected():
+    out = qa_model.compose(
+        COMPOSE_FACTS, api_key=None, base_url="http://127.0.0.1:1/v1")
+    assert out["connected"] is False
+    assert "No tenant model brain key supplied" in out["reason"]

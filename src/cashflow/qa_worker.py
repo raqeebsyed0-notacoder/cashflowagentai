@@ -1,10 +1,11 @@
 """Qa agent worker.
 
-Forecast and actions come from deterministic Qafloor tools. When
-NOUS_PORTAL_API_KEY is configured, Nous Solar reasons over that output,
-chooses one listed action and drafts wording. Without a successful model
-call Qa uses the deterministic chooser and status says model not connected.
-Qa prepares, then stops. Qa cannot approve or simulate before approval.
+Forecast and actions come from deterministic Qafloor tools. A model call is
+made only with a key the caller supplies (a tenant brain). The worker never
+reads NOUS_PORTAL_API_KEY or any host key, so without a tenant brain Qa is
+deterministic and status says so. When a model answers, it chooses one listed
+action and drafts wording. It never computes or changes figures, approves or
+simulates before approval.
 """
 from __future__ import annotations
 
@@ -27,15 +28,23 @@ def _post(base_url: str, token: str, action: str, payload: dict, opener=None, ru
         return json.loads(response.read().decode())
 
 
-def run_once(base_url: str, token: str, opener=None, model_opener=None) -> dict:
-    """One Qa run through the real HTTP bridge. Stops before approval."""
+def run_once(base_url: str, token: str, opener=None, model_opener=None,
+             model_key: str | None = None, model_base_url: str | None = None,
+             model_name: str | None = None) -> dict:
+    """One Qa run through the real HTTP bridge. Stops before approval.
+
+    ``model_key`` is the tenant brain key. It is never read from the
+    environment: without it the run is deterministic and the model lane says
+    not connected. The host key is never used.
+    """
     import uuid
     run_id = "qa-" + uuid.uuid4().hex[:12]
     base = _post(base_url, token, "forecast", {"scenario": "base"}, opener, run_id)
     late = _post(base_url, token, "forecast", {"scenario": "late_30"}, opener, run_id)
     actions = _post(base_url, token, "actions", {}, opener, run_id)
     from cashflow.qa_model import choose_action
-    model = choose_action(base, late, actions, opener=model_opener)
+    model = choose_action(base, late, actions, opener=model_opener, api_key=model_key,
+                           base_url=model_base_url, model=model_name)
     chosen = model["action_id"]
     pack = _post(base_url, token, "prepare",
                  {"action_id": chosen, "qa_model": model}, opener, run_id)

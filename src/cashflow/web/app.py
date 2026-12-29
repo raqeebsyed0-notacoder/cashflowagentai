@@ -35,7 +35,7 @@ import time
 from datetime import date, datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse, unquote, parse_qs
+from urllib.parse import quote, urlparse, unquote, parse_qs
 
 # --- repository layout (this file sits at src/cashflow/web/app.py) -------------
 APP_DIR = Path(__file__).resolve().parent
@@ -57,6 +57,12 @@ from cashflow.web.review import (  # noqa: E402
     page_context as review_page_context,
 )
 from cashflow.web import room as portal_room  # noqa: E402
+from cashflow import qa_chat, tenant_brain  # noqa: E402
+from cashflow.tenancy import Expired, NotFound, TenantInactive  # noqa: E402
+from cashflow.notify import HireNotifier  # noqa: E402
+from cashflow.web import chat as chat_ui  # noqa: E402
+from cashflow.web import hire as hire_ui  # noqa: E402
+from cashflow.web import settings as settings_ui  # noqa: E402
 
 ALLOWED_DECISIONS = ("approve", "reject")
 REVIEW_PREFIX = "/review"
@@ -80,6 +86,7 @@ PREVIEW_CSP = (
 )
 STATIC_CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
     ".ttf": "font/ttf",
@@ -119,7 +126,10 @@ def _tenant_store():
     if not db:
         return None
     from cashflow.tenancy import TenantStore
-    return TenantStore(db)
+    # The notifier reads SMTP from the environment per call, so a missing
+    # configuration records a skip instead of raising. It holds no credentials
+    # itself, so building one per store is cheap and safe.
+    return TenantStore(db, notifier=HireNotifier())
 
 
 # Response headers applied to every reply from this surface.  They close the
@@ -293,7 +303,9 @@ class AppraisalSession:
         self._restore_saved_decision()
         self._decided = False
         self._lock = threading.Lock()
-        self._csrf_token = (hmac.new(CASHFLOW_DIRECTOR_TOKEN.encode(), b"cashflow-csrf", hashlib.sha256).hexdigest() if CASHFLOW_DIRECTOR_TOKEN else os.urandom(32).hex())
+        # A random token per session, never derived from the director
+        # credential: a restart must not reuse a previous token.
+        self._csrf_token = os.urandom(32).hex()
         _CSRF_TOKENS[id(self)] = self._csrf_token  # register globally
 
     # -- lifecycle ---------------------------------------------------------- #
@@ -404,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- helpers ------------------------------------------------------------ #
     def _send(self, status: int, body: bytes | str, content_type: str = "text/html; charset=utf-8",
-              csp: str | None = None) -> None:
+              csp: str | None = None, headers: dict[str, str] | None = None) -> None:
         if isinstance(body, str):
             body = body.encode("utf-8")
         self.send_response(status)
@@ -414,6 +426,9 @@ class Handler(BaseHTTPRequestHandler):
             if name == "Content-Security-Policy" and csp is not None:
                 value = csp
             self.send_header(name, value)
+        if headers:
+            for name, value in headers.items():
+                self.send_header(name, value)
         self.end_headers()
         # HEAD mirrors GET headers (including Content-Length) with no body.
         # Without do_HEAD, BaseHTTPRequestHandler answers 501, which health
@@ -447,9 +462,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             self._send(200, "ok", "text/plain; charset=utf-8")
         elif path == "/agent/status":
+            auth = self._agent_status_auth()
+            if auth is None:
+                # No run data of any kind on an unauthenticated reply.
+                self._send_json(401, {"ok": False, "reason": "Sign in to see agent status."})
+                return
+            mode, principal, session_key = auth
             from cashflow import mcp_server
             try:
-                state = mcp_server.load_state(mcp_server.env_session_key())
+                # The state file is the caller's own: a tenant never reads
+                # the operator or another tenant's run history.
+                state = mcp_server.load_state(session_key)
                 activity = state.get("agent_activity", [])
             except Exception:
                 activity = []
@@ -457,7 +480,8 @@ class Handler(BaseHTTPRequestHandler):
             prepare_entries = [e for e in activity if e.get("action") == "prepare"]
             model_entry = prepare_entries[-1] if prepare_entries else last
             model_connected = bool(model_entry.get("model_connected"))
-            self._send_json(200, {"ok": bool(activity),
+            payload = {
+                "ok": bool(activity),
                 "actor": "Qa Nous Solar agent" if model_connected else ("Qa mock Solar, not connected" if model_entry.get("model_mock") else "Qa deterministic harness"),
                 "model_lane": model_entry.get("model_lane") or "deterministic harness, Nous model lane not connected",
                 "model_connected": model_connected,
@@ -469,9 +493,36 @@ class Handler(BaseHTTPRequestHandler):
                 "can_approve": False,
                 "run_id": last.get("run_id", ""), "last_run_at": last.get("at", ""),
                 "pack_id": last.get("pack_id", ""), "content_hash": last.get("content_hash", ""),
-                "activity": activity[-6:]})
+                "activity": activity[-6:],
+            }
+            # With a valid tenant session, report that tenant's brain status.
+            # No key, never the key.
+            if mode == "tenant" and principal is not None:
+                try:
+                    brain = tenant_brain.summary(principal["tenant_id"])
+                except Exception:
+                    brain = None
+                payload["tenant_brain"] = {
+                    "connected": bool(brain and brain.connected),
+                    "state": brain.state if brain else "not_connected",
+                    "provider": brain.provider_name if brain else "",
+                    "model": brain.model if brain else "",
+                    "masked_key": brain.masked_key if brain else "",
+                    "last_checked_at": brain.last_checked_at if brain else None,
+                    "reason": ((brain.reason or brain.last_error) if brain
+                               else "No tenant model brain is connected."),
+                }
+            self._send_json(200, payload)
         elif path == "/room":
             self.handle_room_get()
+        elif path == "/chat":
+            self.handle_chat_get()
+        elif path == "/hire":
+            self.handle_hire_get()
+        elif path == "/export":
+            self.handle_export_get()
+        elif path == "/settings":
+            self.handle_settings_get()
         elif path == "/demo":
             self.handle_demo_get()
         elif path.startswith("/approval/"):
@@ -529,6 +580,16 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_review_post(path)
         elif path == "/invite/accept":
             self.handle_invite_accept()
+        elif path == "/chat":
+            self.handle_chat_post()
+        elif path == "/hire":
+            self.handle_hire_post()
+        elif path == "/settings":
+            self.handle_settings_post()
+        elif path == "/settings/test":
+            self.handle_settings_test()
+        elif path == "/settings/remove":
+            self.handle_settings_remove()
         elif path == "/login":
             self.handle_login_post()
         else:
@@ -577,11 +638,61 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"ok": False, "reason": "JSON body required."})
             return
         from cashflow import mcp_server
+        model_meta = None
         if action == "forecast":
             result = mcp_server.run_forecast(str(payload.get("scenario", "late_30")))
         elif action == "actions":
             result = mcp_server.list_actions()
         elif action == "prepare":
+            model_meta = None
+            if session_key and tenant_id:
+                brain = tenant_brain.summary(tenant_id)
+                if brain is not None and brain.connected:
+                    if not payload.get("action_id"):
+                        from cashflow.qa_model import choose_action
+                        key = tenant_brain.api_key_for_call(tenant_id) or ""
+                        base = mcp_server.run_forecast("base")
+                        late = mcp_server.run_forecast("late_30")
+                        actions = mcp_server.list_actions()
+                        model_meta = choose_action(
+                            base, late, actions,
+                            api_key=key or None,
+                            base_url=brain.base_url,
+                            model=brain.model,
+                        )
+                        model_meta["provider"] = brain.provider
+                        payload["action_id"] = model_meta["action_id"]
+                elif brain is not None:
+                    # Saved but not validated: deterministic, no model call.
+                    actions = mcp_server.list_actions()
+                    ids = [str(a.get("action_id", "")) for a in actions.get("actions", [])]
+                    wanted = "confirm_payment_date" if "confirm_payment_date" in ids else (ids[0] if ids else "")
+                    model_meta = {
+                        "connected": False, "mock": False, "model": brain.model,
+                        "provider": brain.provider, "base_url": brain.base_url,
+                        "lane": "deterministic harness, tenant brain not verified",
+                        "action_id": wanted,
+                        "reasoning": "", "draft": "",
+                        "reason": "Tenant brain is saved but not verified; deterministic answer used.",
+                    }
+                    payload["action_id"] = wanted
+                else:
+                    # No brain at all: still deterministic, no model call.
+                    if not payload.get("action_id"):
+                        actions = mcp_server.list_actions()
+                        ids = [str(a.get("action_id", "")) for a in actions.get("actions", [])]
+                        wanted = ("confirm_payment_date"
+                                  if "confirm_payment_date" in ids else (ids[0] if ids else ""))
+                        payload["action_id"] = wanted
+                    model_meta = {
+                        "connected": False, "mock": False, "model": "",
+                        "provider": "", "base_url": "",
+                        "lane": "deterministic harness, no tenant brain",
+                        "action_id": str(payload.get("action_id", "")),
+                        "reasoning": "", "draft": "",
+                        "reason": "No tenant model brain is connected; "
+                                  "deterministic answer used.",
+                    }
             result = mcp_server.prepare_pack(str(payload.get("action_id", "")), session_key=session_key)
             if result.get("ok"):
                 try:
@@ -595,7 +706,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"ok": False, "reason": "Unknown agent action. No approval route exists for agents."})
             return
         try:
-            mcp_server.record_agent_activity(action, result, session_key=session_key, run_id=self.headers.get("X-Qa-Run-Id", ""), model_meta=payload.get("qa_model") if isinstance(payload.get("qa_model"), dict) else None)
+            mcp_server.record_agent_activity(action, result, session_key=session_key, run_id=self.headers.get("X-Qa-Run-Id", ""), model_meta=model_meta)
         except Exception:
             pass
         self._send_json(200 if result.get("ok") else 409, result)
@@ -640,6 +751,57 @@ class Handler(BaseHTTPRequestHandler):
             )
             return False
         return True
+
+    # -- /agent/status authorization ------------------------------------------ #
+    def _agent_status_auth(self) -> tuple[str, dict | None, str | None] | None:
+        """Who may read /agent/status, and which state file is theirs.
+
+        A signed-in tenant reads only their own tenant state (cookie session,
+        or tenant session token in the Authorization header; the token names
+        its own tenant and a mismatched X-Tenant-Id is refused). A valid
+        operator agent token reads the shared operator state. Everything
+        else is refused before any run data is loaded.
+        """
+        cookies = self._cookies()
+        tenant_cookie = cookies.get(TENANT_COOKIE, "")
+        tenant_id_cookie = cookies.get(TENANT_ID_COOKIE, "")
+        bearer = self.headers.get("Authorization", "")
+        token = bearer[7:].strip() if bearer.startswith("Bearer ") else ""
+        # The header is only a lookup key for a bearer token; the token must
+        # itself belong to that tenant, so it cannot name someone else's.
+        tenant_id_header = self.headers.get("X-Tenant-Id", "")
+
+        store = _tenant_store()
+        try:
+            if tenant_cookie and tenant_id_cookie and store is not None:
+                try:
+                    principal = store.authorize(tenant_cookie, tenant_id_cookie, "viewer")
+                except Exception:
+                    principal = None
+                if principal is not None:
+                    self._tenant_principal = principal
+                    return "tenant", principal, f"tenant-{principal['tenant_id']}"
+            if token and store is not None:
+                # A tenant session token presented as a bearer. The token
+                # names its own tenant; a different X-Tenant-Id is refused,
+                # never used to read someone else's state.
+                token_tenant = store.tenant_id_for_session(token)
+                if token_tenant is not None:
+                    if tenant_id_header and tenant_id_header != token_tenant:
+                        return None
+                    try:
+                        principal = store.authorize(token, token_tenant, "viewer")
+                    except Exception:
+                        principal = None
+                    if principal is not None:
+                        self._tenant_principal = principal
+                        return "tenant", principal, f"tenant-{principal['tenant_id']}"
+            if token and verify_agent_credential(bearer):
+                return "operator", None, None
+        finally:
+            if store is not None:
+                store.close()
+        return None
 
     def _csrf_valid(self, form: dict[str, str]) -> bool:
         """True when the submitted CSRF token matches this session's token.
@@ -838,13 +1000,486 @@ class Handler(BaseHTTPRequestHandler):
         from cashflow.mcp_server import env_session_key
         return env_session_key()
 
+    # -- Qa chat ---------------------------------------------------------- #
+    def _signed_in_tenant(self) -> dict | None:
+        """The signed-in tenant from the tenant cookies, or None.
+
+        The tenant id always comes from the session, never from the request
+        body, so a tenant cannot name another tenant in a payload.
+        """
+        cookies = self._cookies()
+        store = _tenant_store()
+        if store is None:
+            return None
+        try:
+            if not (cookies.get(TENANT_COOKIE) and cookies.get(TENANT_ID_COOKIE)):
+                return None
+            principal = store.authorize(
+                cookies[TENANT_COOKIE], cookies[TENANT_ID_COOKIE], "viewer"
+            )
+        except Exception:
+            return None
+        finally:
+            store.close()
+        self._tenant_principal = principal
+        return principal
+
+    def _chat_page(self, record: dict | None, status: int = 200,
+                   brain=None) -> None:
+        csrf = record["csrf"] if record else qa_chat.new_csrf()
+        messages = record["messages"] if record else []
+        principal = self._tenant_principal
+        if principal is None:
+            principal = self._signed_in_tenant()
+        if brain is None:
+            brain = (tenant_brain.summary(principal["tenant_id"])
+                     if principal else None)
+        body = chat_ui.chat_page(
+            messages,
+            csrf,
+            brain_status=self._brain_status_dict(brain),
+        )
+        self._send(status, render_template("chat.html", CHAT_BODY=body))
+
+    def handle_chat_get(self) -> None:
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>Sign in with your tenant invite to chat with Qa.</p>"
+                           "<p><a href='/invite'>Get an invite link</a></p>"
+                           "</body></html>")
+            return
+        session_key=f"tenant-{principal['tenant_id']}"
+        record = qa_chat.load_conversation(session_key)
+        if record is None and self.command != "HEAD":
+            # First use of this tenant's chat: create the empty record and its
+            # CSRF token. The only write on a GET, and only when there is no
+            # thread yet. HEAD never writes.
+            record = {
+                "session_key": session_key,
+                "csrf": qa_chat.new_csrf(),
+                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "messages": [],
+            }
+            try:
+                qa_chat.save_conversation(session_key, record)
+            except qa_chat.ChatStateError as exc:
+                self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
+                               f"<p>{type(exc).__name__}. The thread was not changed.</p>"
+                               "</body></html>")
+                return
+        self._chat_page(record)
+
+    def handle_chat_post(self) -> None:
+        # Same size cap and rate limit style as the other agent routes.
+        if _rate_limited(f"chat:{self.client_address[0]}", 20, 60):
+            self._send(429, "<html><body><h1>429 rate limited</h1></body></html>")
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>Sign in with your tenant invite to chat with Qa.</p>"
+                           "</body></html>")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length > 65536:
+            self._send(413, "<html><body><h1>413 payload too large</h1></body></html>")
+            return
+        is_json = "application/json" in (self.headers.get("Content-Type") or "")
+        raw = self.rfile.read(length).decode("utf-8", errors="replace") if (length and is_json) else ""
+        if is_json:
+            try:
+                payload = json.loads(raw or "{}")
+            except json.JSONDecodeError:
+                self._send(400, "<html><body><h1>400 json body required</h1></body></html>")
+                return
+            if not isinstance(payload, dict):
+                self._send(400, "<html><body><h1>400 json body must be an object</h1></body></html>")
+                return
+            message = payload.get("message", "")
+            csrf = str(payload.get("csrf_token", ""))
+        else:
+            form = self._read_form()
+            message = form.get("message", "")
+            csrf = form.get("csrf_token", "")
+        if not isinstance(message, str):
+            self._send(400, "<html><body><h1>400 message must be text</h1></body></html>")
+            return
+        text = " ".join(message.split())
+        if not text:
+            self._send(400, "<html><body><h1>400 a question is required</h1></body></html>")
+            return
+        if len(text) > qa_chat.MAX_MESSAGE_CHARS:
+            self._send(413, "<html><body><h1>413 question too long</h1></body></html>")
+            return
+
+        session_key=f"tenant-{principal['tenant_id']}"
+        try:
+            record = qa_chat.load_conversation(session_key)
+            expected = record["csrf"] if record else ""
+            if not expected or not hmac.compare_digest(csrf, expected):
+                self._send(403, "<html><body><h1>403 forbidden</h1>"
+                               "<p>Missing or invalid CSRF token. Reload the chat page.</p>"
+                               "</body></html>")
+                return
+            brain = tenant_brain.summary(principal["tenant_id"])
+            reply = qa_chat.answer(
+                text,
+                session_key=session_key,
+                brain=brain,
+                tenant_id=principal["tenant_id"],
+            )
+            record = qa_chat.append_messages(session_key, text, reply)
+        except qa_chat.ChatStateError as exc:
+            self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
+                           f"<p>{type(exc).__name__}. The thread was not changed.</p>"
+                           "</body></html>")
+            return
+        except Exception:
+            # A chat bug must not drop the connection. Nothing is approved,
+            # rejected or sent by this route, and the traceback is in the log.
+            import traceback
+            traceback.print_exc()
+            self._send(500, "<html><body><h1>500 chat failed</h1>"
+                           "<p>Qa could not produce a reply. Nothing was approved, "
+                           "rejected or sent. Reload the page and try again.</p>"
+                           "</body></html>")
+            return
+
+        if is_json:
+            payload = {
+                "ok": True,
+                "reply": reply.text,
+                "mode": reply.mode,
+                "tools": reply.tools,
+                "refused": reply.refused,
+                "figures": reply.figures,
+                "checks": reply.checks.to_dict() if reply.checks else None,
+                "pack_id": reply.pack_id,
+                "content_hash": reply.content_hash,
+                "action_id": reply.action_id,
+                "draft": reply.draft,
+                "messages": len(record["messages"]),
+            }
+            if reply.mode == "brain":
+                payload["brain_provider"] = reply.brain_provider
+                payload["brain_model"] = reply.brain_model
+            self._send_json(200, payload)
+            return
+        self._chat_page(record, brain=brain)
+
+    # -- per-day hire ------------------------------------------------------- #
+    def handle_hire_get(self) -> None:
+        # Lazy sweep: a tenant who returns after expiry gets the deletion and
+        # receipt written on the visit, without waiting for a scheduler.
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<html><body><h1>503 hire storage not configured</h1></body></html>")
+            return
+        try:
+            store.expire_due_tenants()
+            principal = self._signed_in_tenant()
+            if principal is None:
+                self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                               "<p>Sign in with your tenant invite to see your hire.</p>"
+                               "<p><a href='/invite'>Get an invite link</a></p>"
+                               "</body></html>")
+                return
+            state = store.hire_status(principal["tenant_id"])
+            notice = store.hire_notice(principal["tenant_id"])
+            receipt = store.deletion_receipt(principal["tenant_id"])
+        finally:
+            store.close()
+        body = hire_ui.hire_page(state, notice, receipt)
+        self._send(200, render_template("hire.html", HIRE_BODY=body))
+
+    def handle_hire_post(self) -> None:
+        if _rate_limited(f"hire:{self.client_address[0]}", 10, 60):
+            self._send(429, "<html><body><h1>429 rate limited</h1></body></html>")
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>Sign in with your tenant invite to start a hire.</p>"
+                           "</body></html>")
+            return
+        if principal["role"] not in ("owner", "director"):
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Only the tenant owner or director can start a hire.</p>"
+                           "</body></html>")
+            return
+        form = self._read_form()
+        try:
+            days = int(form.get("days", ""))
+        except ValueError:
+            days = 0
+        if not 1 <= days <= 365:
+            self._send(400, "<html><body><h1>400 days must be between 1 and 365</h1></body></html>")
+            return
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<html><body><h1>503 hire storage not configured</h1></body></html>")
+            return
+        try:
+            store.hire_tenant(principal["tenant_id"], days,
+                              actor=principal["user_id"])
+        except ValueError as exc:
+            # The receipt is operator-only. This POST may have swept the old
+            # hire and invalidated the session, so the stale principal must
+            # not be rendered the receipt; the page copy says the operator
+            # holds it.
+            message = str(exc)
+            if "previous hire has ended" in message:
+                message += (" Your operator keeps the deletion receipt for the "
+                            "ended sandbox.")
+            body = hire_ui.hire_page(
+                store.hire_status(principal["tenant_id"]),
+                store.hire_notice(principal["tenant_id"]),
+                None,
+                error=message)
+            self._send(409, render_template("hire.html", HIRE_BODY=body))
+            return
+        finally:
+            store.close()
+        self._redirect("/hire")
+
+    # -- tenant data export ------------------------------------------------- #
+
+    def handle_export_get(self) -> None:
+        """Download this tenant's own sandbox as one JSON file.
+
+        Signed-in owner or director only. The tenant comes from the session
+        cookie, never from the URL, so a tenant cannot ask for another
+        tenant's data. Rate limited per IP and per tenant, and one
+        tenant.exported audit entry with no payload. HEAD is refused because
+        a download writes that audit entry and a probe must not.
+        """
+        if self.command == "HEAD":
+            self._send(405, "<html><body><h1>405 method not allowed</h1>"
+                           "<p>Use GET /export to download your data.</p>"
+                           "</body></html>")
+            return
+        ip = self.client_address[0]
+        if _rate_limited(f"export:ip:{ip}", 60, 60):
+            self._send(429, "<html><body><h1>429 rate limited</h1></body></html>")
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>Sign in with your tenant invite to download your data.</p>"
+                           "<p><a href='/invite'>Get an invite link</a></p>"
+                           "</body></html>")
+            return
+        if principal["role"] not in ("owner", "director"):
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Only the tenant owner or director can download the data.</p>"
+                           "</body></html>")
+            return
+        tenant_id = principal["tenant_id"]
+        if _rate_limited(f"export:tenant:{tenant_id}", 10, 60):
+            self._send(429, "<html><body><h1>429 rate limited</h1>"
+                           "<p>Too many downloads. Try again shortly.</p>"
+                           "</body></html>")
+            return
+        try:
+            record = qa_chat.load_conversation(f"tenant-{tenant_id}")
+        except qa_chat.ChatStateError:
+            self._send(500, "<html><body><h1>500 export unavailable</h1>"
+                           "<p>Your chat history could not be read, so nothing was "
+                           "downloaded. Contact your operator.</p>"
+                           "</body></html>")
+            return
+        messages = record["messages"] if record else []
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<html><body><h1>503 hire storage not configured</h1></body></html>")
+            return
+        try:
+            payload = store.export_tenant(tenant_id,
+                                         actor=principal["user_id"],
+                                         chat_history=messages)
+        except NotFound:
+            self._send(404, "<html><body><h1>404 not found</h1>"
+                           "<p>This tenant no longer exists.</p></body></html>")
+            return
+        except (Expired, TenantInactive):
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>This tenant is expired or disabled.</p></body></html>")
+            return
+        finally:
+            store.close()
+        # Brain metadata is supplemental: a brain store problem must not keep
+        # the tenant from downloading their own data. It never carries a key.
+        try:
+            payload["model_brain"] = self._brain_status_dict(
+                tenant_brain.summary(tenant_id))
+        except Exception:
+            payload["model_brain"] = None
+        body = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":")).encode("utf-8")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        filename = f"qafloor-export-{tenant_id}-{stamp}.json"
+        self._send(200, body, "application/json; charset=utf-8",
+                   headers={"Content-Disposition":
+                            f'attachment; filename="{filename}"'})
+
+    # -- tenant model brain settings ------------------------------------------- #
+    def _brain_status_dict(self, brain) -> dict | None:
+        """The small status the chat page may show. Never the key."""
+        if brain is None:
+            return None
+        return {
+            "connected": bool(brain.connected),
+            "state": brain.state,
+            "provider_name": brain.provider_name,
+            "model": brain.model,
+            "masked_key": brain.masked_key,
+            "last_checked_at": brain.last_checked_at,
+            "reason": brain.reason or brain.last_error,
+        }
+
+    def _settings_page(self, principal: dict, brain, notice: str = "",
+                      error: str = "", status: int = 200) -> None:
+        body = settings_ui.settings_page(
+            brain,
+            tenant_brain.csrf(principal["tenant_id"]),
+            notice=notice,
+            error=error,
+        )
+        self._send(status, render_template("settings.html", SETTINGS_BODY=body))
+
+    def _settings_principal(self):
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>Sign in with your tenant invite to manage your model brain.</p>"
+                           "<p><a href='/invite'>Get an invite link</a></p>"
+                           "</body></html>")
+        return principal
+
+    def _settings_notice(self, key: str) -> str:
+        from urllib.parse import parse_qs, urlparse
+        values = parse_qs(urlparse(self.path).query).get(key, [""])
+        return values[0][:300]
+
+    def handle_settings_get(self) -> None:
+        principal = self._settings_principal()
+        if principal is None:
+            return
+        brain = tenant_brain.summary(principal["tenant_id"])
+        self._settings_page(principal, brain, notice=self._settings_notice("notice"))
+
+    def handle_settings_post(self) -> None:
+        if _rate_limited(f"settings:{self.client_address[0]}", 20, 60):
+            self._send(429, "<html><body><h1>429 rate limited</h1></body></html>")
+            return
+        principal = self._settings_principal()
+        if principal is None:
+            return
+        form = self._read_form()
+        tenant_id = principal["tenant_id"]
+        expected = tenant_brain.csrf(tenant_id)
+        supplied = form.get("csrf_token", "")
+        if not expected or not hmac.compare_digest(supplied, expected):
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Missing or invalid CSRF token. Reload the settings page.</p>"
+                           "</body></html>")
+            return
+        mode = form.get("mode", "")
+        try:
+            if mode == "nous":
+                provider = tenant_brain.PROVIDER_NOUS
+            elif mode == "custom":
+                provider = tenant_brain.PROVIDER_CUSTOM
+            else:
+                raise tenant_brain.BrainConfigError(
+                    "Choose Nous Portal or your own API key. Local models are not supported."
+                )
+            api_key = form.get("api_key", "")
+            existing = tenant_brain.summary(tenant_id)
+            if not api_key:
+                if existing is None:
+                    raise tenant_brain.BrainConfigError("A key is required.")
+                api_key = tenant_brain.api_key_for_call(tenant_id) or ""
+            tenant_brain.connect(
+                tenant_id,
+                provider=provider,
+                api_key=api_key,
+                model=form.get("model") or None,
+                base_url=form.get("base_url") or None,
+                provider_name=form.get("provider_name") or None,
+            )
+            result = tenant_brain.check(tenant_id)
+            if result.connected:
+                self._redirect("/settings?notice=" + quote(
+                    "Connection saved and checked. Qa is connected."), status=303)
+            else:
+                self._redirect("/settings?notice=" + quote(
+                    "The key was saved, but the check failed: " + (result.last_error or "unknown reason") + "."
+                ), status=303)
+        except tenant_brain.BrainConfigError as exc:
+            brain = tenant_brain.summary(tenant_id)
+            self._settings_page(principal, brain, error=str(exc), status=400)
+        except tenant_brain.BrainError as exc:
+            brain = tenant_brain.summary(tenant_id)
+            self._settings_page(principal, brain, error=f"The brain was not saved: {exc}", status=500)
+
+    def handle_settings_test(self) -> None:
+        principal = self._settings_principal()
+        if principal is None:
+            return
+        tenant_id = principal["tenant_id"]
+        if tenant_brain.summary(tenant_id) is None:
+            self._redirect("/settings?notice=" + quote("No brain is stored. Connect one first."),
+                           status=303)
+            return
+        form = self._read_form()
+        tenant_id = principal["tenant_id"]
+        expected = tenant_brain.csrf(tenant_id)
+        supplied = form.get("csrf_token", "")
+        if not expected or not hmac.compare_digest(supplied, expected):
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Missing or invalid CSRF token. Reload the settings page.</p>"
+                           "</body></html>")
+            return
+        result = tenant_brain.check(tenant_id)
+        if result.connected:
+            self._redirect("/settings?notice=" + quote("Connection check passed."), status=303)
+        self._redirect("/settings?notice=" + quote(
+            "The connection check failed: " + (result.last_error or "unknown reason") + "."
+        ), status=303)
+
+    def handle_settings_remove(self) -> None:
+        principal = self._settings_principal()
+        if principal is None:
+            return
+        form = self._read_form()
+        tenant_id = principal["tenant_id"]
+        expected = tenant_brain.csrf(tenant_id)
+        supplied = form.get("csrf_token", "")
+        if not expected or not hmac.compare_digest(supplied, expected):
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Missing or invalid CSRF token. Reload the settings page.</p>"
+                           "</body></html>")
+            return
+        tenant_brain.disconnect(tenant_id)
+        self._redirect("/settings?notice=" + quote("Model brain disconnected. Qa is deterministic again."),
+                       status=303)
+
     # -- portal approval room -------------------------------------------- #
     def handle_room_get(self, notice: str = "", status: int = 200) -> None:
         if not self._director_authenticated("viewer"):
             return
         body = render_template(
             "room.html",
-            ROOM_BODY=portal_room.room_body(self.session._csrf_token, notice, session_key=self._room_session_key()),
+            ROOM_BODY=portal_room.room_body(
+                self.session._csrf_token, notice,
+                session_key=self._room_session_key(),
+                chat_link=self._tenant_principal is not None,
+            ),
         )
         self._send(status, body)
 
@@ -876,11 +1511,17 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_room_get(notice)
             return
         if action == "approve":
-            ok, notice = portal_room.approve_pack(pack_id, session_key=self._room_session_key())
+            ok, notice = portal_room.approve_pack(
+                pack_id, session_key=self._room_session_key(),
+                actor=self._tenant_principal)
         elif action == "reject":
-            ok, notice = portal_room.reject_pack(pack_id, session_key=self._room_session_key())
+            ok, notice = portal_room.reject_pack(
+                pack_id, session_key=self._room_session_key(),
+                actor=self._tenant_principal)
         elif action == "send":
-            ok, notice = portal_room.send_pack(pack_id, session_key=self._room_session_key())
+            ok, notice = portal_room.send_pack(
+                pack_id, session_key=self._room_session_key(),
+                actor=self._tenant_principal)
         elif action == "reset":
             portal_room.reset_sample(session_key=self._room_session_key())
             ok, notice = True, "Sample state reset."
@@ -1059,11 +1700,41 @@ def main() -> None:
     if os.environ.get("CASHFLOW_ALLOW_NON_LOCAL"):
         from cashflow.qa_worker import start_background
         start_background(args.port)
+    # Automatic expiry: a tenant who never opens /hire still loses their
+    # sandbox on the day their hire ends. The sweep runs in this process,
+    # so it dies with the portal and restarts with it. Disable with
+    # QAFLOOR_SWEEP=0 only for a deliberate single-run/manual setup.
+    sweep_store = None
+    sweep_thread = None
+    sweep_stop = None
+    db_path = os.environ.get("QAFLOOR_TENANT_DB", "")
+    if db_path and os.environ.get("QAFLOOR_SWEEP", "1") != "0":
+        from cashflow.expiry_sweep import interval_from_env, start_sweep_thread
+        from cashflow.tenancy import TenantStore
+        interval = interval_from_env()
+        try:
+            sweep_store = TenantStore(db_path, notifier=HireNotifier())
+            sweep_thread, sweep_stop = start_sweep_thread(sweep_store,
+                                                         interval=interval)
+            print(f"\n[qafloor] expiry sweep every {interval:.0f}s\n", flush=True)
+        except Exception as exc:
+            print(f"\n[qafloor] expiry sweep not started: "
+                  f"{type(exc).__name__}: {exc}\n", flush=True)
+            sweep_store = None
+            sweep_thread = None
+            sweep_stop = None
     print(f"\nCashFlowEngine approval screen -> http://{args.host}:{args.port}/approval/{session.invoice.id}\n", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nstopped", flush=True)
+    finally:
+        if sweep_stop is not None:
+            sweep_stop.set()
+        if sweep_thread is not None:
+            sweep_thread.join(timeout=10)
+        if sweep_store is not None:
+            sweep_store.close()
         raise SystemExit(0)
 
 
