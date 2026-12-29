@@ -243,3 +243,165 @@
   }
   if (window.location.hash === "#ask") openPanel();
 })();
+
+/* CSV import drawer for the signed-in tenant dashboard.
+ *
+ * The file is posted as multipart/form-data to /import with the tenant's CSRF
+ * token. The server runs the existing importer and returns a preview; this
+ * script only renders what the server sent. It never writes a ledger and never
+ * approves, sends or changes anything.
+ */
+(function () {
+  "use strict";
+
+  var panel = document.getElementById("import-panel");
+  if (!panel) return;
+
+  var openBtn = document.getElementById("import-open");
+  var closeBtn = document.getElementById("import-close");
+  var form = document.getElementById("import-form");
+  var fileInput = document.getElementById("import-file");
+  var confirmBox = document.getElementById("import-confirm");
+  var submitBtn = document.getElementById("import-submit");
+  var result = document.getElementById("import-result");
+  var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
+  var MAX_BYTES = 262144; // mirrors the server limit
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function showError(text) {
+    result.textContent = "";
+    result.appendChild(el("p", "import-error", text));
+    result.hidden = false;
+  }
+
+  function renderResult(data) {
+    result.textContent = "";
+    if (!data) {
+      showError("The server returned no result. Nothing was imported.");
+      return;
+    }
+    if (!data.ok) {
+      var first = data.errors && data.errors.length ? data.errors[0].message : "The file was refused.";
+      showError(first + " Nothing was imported.");
+      if (data.errors && data.errors.length > 1) {
+        result.appendChild(el("p", "import-note",
+          data.errors.length + " rows or rules need a fix before this file can be imported."));
+      }
+      return;
+    }
+    result.appendChild(el("h3", "import-result-title",
+      data.row_count + (data.row_count === 1 ? " row checked" : " rows checked")));
+    var totals = el("div", "import-totals");
+    function addTotal(label, values) {
+      var values_ = values || {};
+      var keys = Object.keys(values_);
+      if (!keys.length) return;
+      var box = el("div", "import-total");
+      box.appendChild(el("p", "k", label));
+      box.appendChild(el("p", "v",
+        keys.map(function (currency) { return currency + " " + values_[currency]; }).join("  ·  ")));
+      totals.appendChild(box);
+    }
+    addTotal("In", data.totals_in);
+    addTotal("Out", data.totals_out);
+    addTotal("VAT in", data.totals_vat_in);
+    addTotal("VAT out", data.totals_vat_out);
+    result.appendChild(totals);
+    if (data.duplicate_rows && data.duplicate_rows.length) {
+      result.appendChild(el("p", "import-note",
+        data.duplicate_rows.length + " duplicate row(s) skipped: " + data.duplicate_rows.join(", ")));
+    }
+    if (data.rows_truncated) {
+      result.appendChild(el("p", "import-note",
+        "Showing the first 200 rows. The totals cover all " + data.row_count + " rows."));
+    }
+    result.hidden = false;
+  }
+
+  function submitImport(event) {
+    event.preventDefault();
+    result.hidden = true;
+    result.textContent = "";
+    if (!fileInput || !fileInput.files || !fileInput.files[0]) {
+      showError("Choose a CSV file first.");
+      return;
+    }
+    var file = fileInput.files[0];
+    if (file.size > MAX_BYTES) {
+      showError("The file is too large. Maximum 256 KB.");
+      return;
+    }
+    var label = form.querySelector('input[name="data_label"]:checked');
+    var data = new FormData();
+    data.append("file", file, file.name || "import.csv");
+    data.append("data_label", label ? label.value : "sample");
+    if (label && label.value === "real") {
+      if (!confirmBox || !confirmBox.checked) {
+        showError("Real data needs the confirmation tick.");
+        return;
+      }
+      data.append("real_confirm", "yes");
+    }
+    if (!csrf) {
+      showError("The page token is missing. Reload the page and try again.");
+      return;
+    }
+    data.append("csrf_token", csrf);
+
+    submitBtn.disabled = true;
+    var label_text = submitBtn.textContent;
+    submitBtn.textContent = "Checking…";
+    fetch("/import", { method: "POST", body: data })
+      .then(function (response) {
+        return response.text().then(function (raw) {
+          var data = null;
+          try { data = raw ? JSON.parse(raw) : null; } catch (exc) { data = null; }
+          if (!response.ok) {
+            showError((data && data.reason) || ("Import refused (HTTP " + response.status + "). Nothing was imported."));
+            return;
+          }
+          renderResult(data);
+        });
+      })
+      .catch(function () {
+        showError("Could not reach the server. Nothing was imported. Try again.");
+      })
+      .then(function () {
+        submitBtn.disabled = false;
+        submitBtn.textContent = label_text;
+      });
+  }
+
+  if (openBtn) openBtn.addEventListener("click", function (event) {
+    event.preventDefault();
+    panel.hidden = false;
+    requestAnimationFrame(function () { panel.classList.add("open"); });
+    openBtn.setAttribute("aria-expanded", "true");
+    if (fileInput) fileInput.focus();
+  });
+  if (closeBtn) closeBtn.addEventListener("click", function (event) {
+    event.preventDefault();
+    panel.classList.remove("open");
+    panel.hidden = true;
+    if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  });
+  if (form) form.addEventListener("submit", submitImport);
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !panel.hidden) {
+      panel.classList.remove("open");
+      panel.hidden = true;
+      if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+    }
+  });
+  if (window.location.hash === "#import") {
+    panel.hidden = false;
+    panel.classList.add("open");
+    if (openBtn) openBtn.setAttribute("aria-expanded", "true");
+  }
+})();

@@ -203,6 +203,7 @@ button{ font: inherit; color: inherit; }
 .tool:hover{ background: rgba(255,255,255,.24); transform: translateY(calc(-1*var(--u))); }
 .tool .ic{ width: calc(23*var(--u)); height: calc(23*var(--u)); }
 .tool.pop{ animation: popIn .58s var(--e-out) var(--d, 0s) both; }
+button.tool{ border: 0; }
 
 .chip{
   position: relative;
@@ -586,6 +587,189 @@ button{ font: inherit; color: inherit; }
   color: #ffffff;
   white-space: nowrap;
   cursor: default;
+}
+
+/* ---------- CSV import drawer ---------- */
+.import-panel{
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(440px, 94vw);
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: calc(16*var(--u));
+  padding: calc(30*var(--u)) calc(28*var(--u)) calc(24*var(--u));
+  background: linear-gradient(180deg, rgba(13,21,34,.97) 0%, rgba(10,13,18,.99) 100%);
+  border-left: 1px solid rgba(255,255,255,.18);
+  box-shadow: calc(-24*var(--u)) 0 calc(48*var(--u)) rgba(0,0,0,.5);
+  overflow: auto;
+  animation: slideR .45s var(--e-out) both;
+}
+.import-panel[hidden]{ display: none; }
+.import-head{
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(16*var(--u));
+}
+.import-head h2{
+  margin: calc(6*var(--u)) 0 0;
+  font-size: calc(28*var(--u));
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: calc(-0.8*var(--u));
+}
+.import-close{
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(40*var(--u));
+  height: calc(40*var(--u));
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.24);
+  background: rgba(255,255,255,.10);
+  color: #ffffff;
+  font-size: calc(24*var(--u));
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+}
+.import-close:hover{ background: rgba(255,255,255,.22); }
+.import-field{
+  display: flex;
+  flex-direction: column;
+  gap: calc(8*var(--u));
+  font-size: calc(14*var(--u));
+  font-weight: 600;
+}
+.import-field input[type=file]{
+  width: 100%;
+  padding: calc(12*var(--u));
+  border-radius: calc(14*var(--u));
+  border: 1px dashed rgba(255,255,255,.34);
+  background: rgba(255,255,255,.07);
+  color: rgba(255,255,255,.92);
+  font: inherit;
+  font-size: calc(13*var(--u));
+}
+.import-fields{
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: calc(20*var(--u));
+}
+.import-fields legend{
+  padding: 0;
+  margin-bottom: calc(8*var(--u));
+  font-size: calc(12*var(--u));
+  font-weight: 600;
+  letter-spacing: calc(.12*var(--u));
+  text-transform: uppercase;
+  color: rgba(255,255,255,.66);
+}
+.import-radio{
+  display: inline-flex;
+  align-items: center;
+  gap: calc(8*var(--u));
+  font-size: calc(14*var(--u));
+  cursor: pointer;
+}
+.import-radio input{ accent-color: #ffffff; }
+.import-radio input:disabled{ opacity: .45; }
+.import-confirm{
+  display: flex;
+  align-items: flex-start;
+  gap: calc(10*var(--u));
+  font-size: calc(13*var(--u));
+  line-height: 1.4;
+  color: rgba(255,255,255,.92);
+  cursor: pointer;
+}
+.import-confirm[hidden]{ display: none; }
+.import-confirm input{ margin-top: calc(2*var(--u)); accent-color: #ffffff; }
+.import-helper{
+  margin: 0;
+  font-size: calc(12*var(--u));
+  line-height: 1.45;
+  color: rgba(255,255,255,.68);
+}
+.import-submit{
+  width: 100%;
+  min-height: calc(48*var(--u));
+  border: 0;
+  border-radius: calc(14*var(--u));
+  background: #ffffff;
+  color: #0A0D12;
+  font: inherit;
+  font-size: calc(15*var(--u));
+  font-weight: 700;
+  cursor: pointer;
+}
+.import-submit:hover{ background: rgba(255,255,255,.90); }
+.import-submit[disabled]{ opacity: .65; cursor: wait; }
+.import-result{
+  display: flex;
+  flex-direction: column;
+  gap: calc(12*var(--u));
+  border-top: 1px solid rgba(255,255,255,.16);
+  padding-top: calc(16*var(--u));
+}
+.import-result[hidden]{ display: none; }
+.import-result-title{
+  margin: 0;
+  font-size: calc(18*var(--u));
+  font-weight: 600;
+}
+.import-totals{
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(10*var(--u));
+}
+.import-total{
+  background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: calc(14*var(--u));
+  padding: calc(12*var(--u));
+}
+.import-total .k{
+  margin: 0 0 calc(4*var(--u));
+  font-size: calc(10.5*var(--u));
+  font-weight: 600;
+  letter-spacing: calc(.12*var(--u));
+  text-transform: uppercase;
+  color: rgba(255,255,255,.62);
+}
+.import-total .v{
+  margin: 0;
+  font-size: calc(17*var(--u));
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.import-error{
+  margin: 0;
+  padding: calc(12*var(--u));
+  border-radius: calc(14*var(--u));
+  background: rgba(255,96,96,.16);
+  border: 1px solid rgba(255,96,96,.4);
+  font-size: calc(13*var(--u));
+  line-height: 1.45;
+}
+.import-note{
+  margin: 0;
+  font-size: calc(12*var(--u));
+  line-height: 1.45;
+  color: rgba(255,255,255,.72);
+}
+.import-foot{
+  margin: auto 0 0;
+  padding-top: calc(14*var(--u));
+  border-top: 1px solid rgba(255,255,255,.14);
+  font-size: calc(11.5*var(--u));
+  line-height: 1.5;
+  color: rgba(255,255,255,.58);
 }
 
 /* ---------- ask Qafloor panel ---------- */
@@ -1227,6 +1411,10 @@ a.rlabel:hover{ background: rgba(255,255,255,.26); }
         <svg class="ic"><use href="#i-chat"/></svg>
         <span>Ask Qafloor</span>
       </a>
+      <button class="tool chip toolchip pop" id="import-open" type="button" data-href="#import-panel" aria-haspopup="dialog" aria-controls="import-panel" aria-expanded="false" style="--d:.34s">
+        <svg class="ic"><use href="#i-upload"/></svg>
+        <span>Import CSV</span>
+      </button>
       <a class="tool pop" href="#qa-panel" aria-label="Search" style="--d:.365s"><svg class="ic"><use href="#i-search"/></svg></a>
       <a class="tool pop" href="#qa-panel" aria-label="Notifications" style="--d:.43s"><svg class="ic"><use href="#i-bell"/></svg></a>
       <div class="avatar-wrap" role="img" aria-label="@TENANT_NAME@">
@@ -1331,6 +1519,35 @@ a.rlabel:hover{ background: rgba(255,255,255,.26); }
     </form>
     <button class="qa-toggle" id="qa-toggle" type="button" aria-expanded="false" data-href="#qa-working">Show the working</button>
     <p class="qa-foot">Qa prepares answers and packs. Qa cannot approve and nothing is sent.</p>
+  </section>
+
+  <section class="import-panel" id="import-panel" role="dialog" aria-modal="true" aria-labelledby="import-title" hidden>
+    <div class="import-head">
+      <div>
+        <p class="eyebrow">CSV import</p>
+        <h2 id="import-title">Bring in your cash movements</h2>
+      </div>
+      <a class="import-close" id="import-close" href="#import-panel" aria-label="Close import">×</a>
+    </div>
+    <form id="import-form" novalidate>
+      <label class="import-field">
+        <span>File</span>
+        <input type="file" id="import-file" accept=".csv,text/csv" required>
+      </label>
+      <fieldset class="import-fields">
+        <legend>Data label</legend>
+        <label class="import-radio"><input type="radio" name="data_label" value="sample" checked> Sample</label>
+        <label class="import-radio"><input type="radio" name="data_label" value="real" @IMPORT_REAL_DISABLED@> Real</label>
+      </fieldset>
+      <label class="import-confirm" id="import-confirm-row" @IMPORT_REAL_ROW@>
+        <input type="checkbox" id="import-confirm">
+        <span>I confirm this is real data for my books.</span>
+      </label>
+      <p class="import-helper">@IMPORT_REAL_NOTE@</p>
+      <button class="import-submit" id="import-submit" type="submit">Upload and check</button>
+    </form>
+    <div class="import-result" id="import-result" hidden aria-live="polite"></div>
+    <p class="import-foot">Preview only: nothing is written to the ledger. One currency per file, up to 3 decimals kept, optional VAT column reported separately. A mixed-currency file is refused rather than added together.</p>
   </section>
 
   <footer class="disclaimer">

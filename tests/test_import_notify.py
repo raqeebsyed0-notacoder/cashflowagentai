@@ -103,14 +103,70 @@ def test_dedupe_within_file_and_against_existing():
     assert again.totals_in == {} and again.totals_out == {}
 
 
-def test_totals_never_mix_currencies():
+def test_mixed_currency_file_is_refused_not_summed():
     text = (
         "date,description,amount,currency,type\n"
         "2026-01-05,A,10.000,KWD,in\n"
         "2026-01-05,B,10.00,AED,in\n"
     )
     preview = preview_csv(text, data_label="sample")
-    assert preview.totals_in == {"KWD": Decimal("10.000"), "AED": Decimal("10.00")}
+    assert not preview.ok
+    assert preview.rows == []
+    assert preview.totals_in == {} and preview.totals_out == {}
+    assert len(preview.errors) == 1
+    error = preview.errors[0]
+    assert error.row_number == 0 and error.field == "currency"
+    assert "KWD" in error.message and "AED" in error.message
+    assert "stated rate" in error.message
+
+
+def test_three_decimal_precision_is_preserved_in_totals():
+    text = (
+        "date,description,amount,currency,type\n"
+        "2026-01-05,A,10.001,KWD,in\n"
+        "2026-01-06,B,0.002,KWD,in\n"
+        "2026-01-07,C,10.000,KWD,out\n"
+    )
+    preview = preview_csv(text, data_label="sample")
+    assert preview.ok
+    # 10.001 + 0.002 is 10.003, not a float artefact and not rounded to 2 dp.
+    assert preview.totals_in == {"KWD": Decimal("10.003")}
+    assert preview.totals_out == {"KWD": Decimal("10.000")}
+    assert preview.net("KWD") == Decimal("0.003")
+    assert format(preview.net("KWD"), "f") == "0.003"
+
+
+def test_optional_vat_column_is_accepted_and_reported_separately():
+    text = (
+        "date,description,amount,currency,type,vat\n"
+        "2026-01-05,Invoice,100.000,AED,in,15.000\n"
+        "2026-01-06,Rent,50.00,AED,out,0.000\n"
+        "2026-01-07,Blank vat,5.00,AED,in,\n"
+    )
+    preview = preview_csv(text, data_label="sample")
+    assert preview.ok
+    assert len(preview.rows) == 3
+    assert preview.rows[0].vat == Decimal("15.000")
+    assert preview.rows[1].vat == Decimal("0.000")
+    assert preview.rows[2].vat == Decimal("0")
+    # VAT is reported, not folded into the cash movement.
+    assert preview.totals_in == {"AED": Decimal("105.000")}
+    assert preview.totals_vat_in == {"AED": Decimal("15.000")}
+    assert preview.totals_out == {"AED": Decimal("50.00")}
+    assert preview.totals_vat_out == {"AED": Decimal("0.000")}
+
+
+def test_vat_column_rejects_negative_or_junk():
+    text = (
+        "date,description,amount,currency,type,vat\n"
+        "2026-01-05,Bad vat,10.00,AED,in,-1.00\n"
+        "2026-01-06,Junk vat,10.00,AED,in,\"1,000.00\"\n"
+    )
+    preview = preview_csv(text, data_label="sample")
+    assert not preview.ok
+    by_row = {error.row_number: error.field for error in preview.errors}
+    assert by_row[2] == "vat"
+    assert by_row[3] == "vat"
 
 
 # --- Notify ---------------------------------------------------------------

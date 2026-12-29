@@ -406,6 +406,12 @@ def _context(
         "HERO_BLURB": html.escape(blurb, quote=True),
         "RAIL_CARDS": rail,
         "REPORTS_ITEM": reports_item,
+        "IMPORT_REAL_DISABLED": "" if can_act else " disabled",
+        "IMPORT_REAL_ROW": "" if can_act else " hidden",
+        "IMPORT_REAL_NOTE": (
+            "Real data needs a director or owner sign-in and an explicit "
+            "confirmation. Sample needs no confirmation."
+        ),
         "CHART_ZERO_Y": zero_y,
         "CHART_FILL_PATH": fill_path,
         "CHART_BASE_PATH": base_path,

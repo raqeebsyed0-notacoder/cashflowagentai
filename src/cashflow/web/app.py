@@ -33,6 +33,8 @@ import tempfile
 import threading
 import time
 from datetime import date, datetime, timezone
+from email.parser import BytesParser
+from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlparse, unquote, parse_qs
@@ -67,6 +69,8 @@ from cashflow.tenancy import (  # noqa: E402
     TenancyError,
 )
 from cashflow.notify import HireNotifier  # noqa: E402
+from cashflow.audit import AuditTrail, default_audit_path  # noqa: E402
+from cashflow.import_csv import DATA_LABELS, preview_csv  # noqa: E402
 from cashflow.web import admin_invites  # noqa: E402
 from cashflow.web import chat as chat_ui  # noqa: E402
 from cashflow.web import hire as hire_ui  # noqa: E402
@@ -601,6 +605,16 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/health":
             self._send(200, "ok", "text/plain; charset=utf-8")
+        elif path == "/import":
+            # The import is a POST-only state-free preview; GET must not
+            # accept a file or imply a read endpoint.
+            self._send(
+                405,
+                "<html><body><h1>405 method not allowed</h1>"
+                "<p>Import uses POST /import with a signed-in tenant session.</p>"
+                "</body></html>",
+                headers={"Allow": "POST"},
+            )
         elif path == "/agent/status":
             auth = self._agent_status_auth()
             if auth is None:
@@ -727,6 +741,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path.startswith("/agent/"):
             self.handle_agent_post(path[len("/agent/"):])
+        elif path == "/import":
+            self.handle_import_post()
         elif path.startswith("/room/"):
             self.handle_room_post(path[len("/room/"):])
         elif path.startswith("/portal/"):
@@ -1735,6 +1751,209 @@ class Handler(BaseHTTPRequestHandler):
         self._redirect("/settings?notice=" + quote("Model brain disconnected. Qa is deterministic again."),
                        status=303)
 
+    # -- tenant CSV import -------------------------------------------------- #
+    IMPORT_MAX_BYTES = 262144  # 256 KiB, roughly a few thousand rows
+
+    def _read_limited_body(self, limit: int) -> bytes | None:
+        """Read a request body up to ``limit`` bytes; None when too large."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+        if length < 0 or length > limit:
+            return None
+        return self.rfile.read(length) if length else b""
+
+    def _parse_multipart(self, raw: bytes, content_type: str) -> dict[str, str] | None:
+        """Parse multipart/form-data into fields plus the text of ``file``.
+
+        Only the CSV text is kept. The file name and part headers are dropped
+        so a filename never reaches a log or a response. Returns None when the
+        body is not multipart/form-data.
+        """
+        header_block = (
+            b"Content-Type: " + content_type.encode("latin-1")
+            + b"\r\nMIME-Version: 1.0\r\n\r\n"
+        )
+        message = BytesParser(policy=email_policy).parsebytes(header_block + raw)
+        if message.get_content_type() != "multipart/form-data":
+            return None
+        fields: dict[str, str] = {}
+        file_text: str | None = None
+        for part in message.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            if not name:
+                continue
+            if part.get_filename() is not None:
+                payload = part.get_payload(decode=True) or b""
+                file_text = payload.decode("utf-8-sig", errors="replace")
+            else:
+                fields[name] = part.get_content()
+        if file_text is not None:
+            fields["file"] = file_text
+        return fields
+
+    def _import_json(self, preview) -> dict:
+        """The preview as JSON: exact decimals as strings, never floats."""
+        rows = [
+            {
+                "row_number": row.row_number,
+                "date": row.date.isoformat(),
+                "description": row.description,
+                "amount": format(row.amount, "f"),
+                "currency": row.currency,
+                "type": row.type,
+                "vat": format(row.vat, "f"),
+            }
+            for row in preview.rows[:200]
+        ]
+        currencies = sorted(set(preview.totals_in) | set(preview.totals_out))
+
+        def money(values: dict[str, Decimal]) -> dict[str, str]:
+            return {currency: format(values[currency], "f") for currency in sorted(values)}
+
+        return {
+            "ok": preview.ok,
+            "data_label": preview.data_label,
+            "row_count": len(preview.rows),
+            "rows": rows,
+            "rows_truncated": len(preview.rows) > 200,
+            "errors": [
+                {
+                    "row_number": error.row_number,
+                    "field": error.field,
+                    "message": error.message,
+                }
+                for error in preview.errors
+            ],
+            "duplicate_rows": list(preview.duplicate_rows),
+            "totals_in": money(preview.totals_in),
+            "totals_out": money(preview.totals_out),
+            "totals_vat_in": money(preview.totals_vat_in),
+            "totals_vat_out": money(preview.totals_vat_out),
+            "net": {currency: format(preview.net(currency), "f") for currency in currencies},
+        }
+
+    def _audit_import(
+        self,
+        principal: dict,
+        data_label: str,
+        csv_text: str,
+        rows: int,
+        errors: int,
+        outcome: str,
+    ) -> None:
+        """Record an import attempt without writing its contents.
+
+        A preview writes no ledger, but an attempt against real books is worth
+        a durable line: who, which label, how many rows, and the outcome. Only
+        a SHA-256 of the text is kept. An audit write that fails is printed to
+        the server log and must not turn a read-only preview into a 500.
+        """
+        try:
+            digest = hashlib.sha256(csv_text.encode("utf-8")).hexdigest() if csv_text else ""
+            AuditTrail(default_audit_path()).append(
+                kind="tenant_csv_import",
+                by=str(principal.get("email") or ""),
+                detail=outcome,
+                tenant_id=str(principal.get("tenant_id") or ""),
+                data_label=data_label,
+                rows=rows,
+                errors=errors,
+                file_sha256=digest,
+            )
+        except Exception:
+            import traceback
+            traceback.print_exc()
+
+    def handle_import_post(self) -> None:
+        """Tenant CSV upload, handled by the existing importer.
+
+        The route writes nothing: it returns a preview. It requires a signed-in
+        tenant and that tenant's CSRF token. ``data_label`` is mandatory; a
+        ``real`` import also needs an explicit confirmation and a director or
+        owner role. A mixed-currency file comes back with ok=false and no
+        totals; row errors leave ok=false with the rows that did parse, so
+        the operator can see both. Nothing is imported in any case.
+        """
+        if _rate_limited(f"import:{self.client_address[0]}", 20, 60):
+            self._send_json(429, {"ok": False, "reason": "Too many imports. Wait a minute and try again."})
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send_json(401, {"ok": False, "reason": "Sign in to import a CSV."})
+            return
+
+        raw = self._read_limited_body(self.IMPORT_MAX_BYTES)
+        if raw is None:
+            self._send_json(413, {"ok": False, "reason": "The upload is too large. Maximum 256 KB."})
+            return
+
+        content_type = self.headers.get("Content-Type") or ""
+        if "multipart/form-data" in content_type:
+            fields = self._parse_multipart(raw, content_type)
+            if fields is None:
+                self._send_json(400, {"ok": False, "reason": "Expected multipart/form-data."})
+                return
+            csv_text = fields.get("file", "")
+        else:
+            try:
+                payload = json.loads(raw.decode("utf-8") or "{}")
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._send_json(400, {"ok": False, "reason": "Expected JSON or multipart/form-data."})
+                return
+            if not isinstance(payload, dict):
+                self._send_json(400, {"ok": False, "reason": "JSON body must be an object."})
+                return
+            fields = payload
+            csv_text = str(payload.get("file") or payload.get("csv") or "")
+
+        csrf = str(fields.get("csrf_token", ""))
+        data_label = str(fields.get("data_label", ""))
+        confirm = str(fields.get("real_confirm", "")).lower() in ("yes", "on", "true", "1")
+
+        session_key = f"tenant-{principal['tenant_id']}"
+        record = qa_chat.load_conversation(session_key)
+        expected = record["csrf"] if record else ""
+        if not expected or not hmac.compare_digest(csrf, expected):
+            self._send_json(403, {"ok": False, "reason": "The import token is stale. Reload the page and try again."})
+            return
+
+        if data_label not in DATA_LABELS:
+            self._audit_import(principal, data_label or "missing", csv_text, 0, 0, "missing label")
+            self._send_json(
+                400,
+                {"ok": False, "reason": f"data_label is required and must be one of {DATA_LABELS}."},
+            )
+            return
+        if data_label == "real":
+            if str(principal.get("role") or "") not in ("director", "owner"):
+                self._audit_import(principal, data_label, csv_text, 0, 0, "real without director role")
+                self._send_json(403, {"ok": False, "reason": "Only a director or owner can import real data."})
+                return
+            if not confirm:
+                self._audit_import(principal, data_label, csv_text, 0, 0, "real without confirmation")
+                self._send_json(400, {"ok": False, "reason": "Real data needs an explicit confirmation tick."})
+                return
+
+        try:
+            preview = preview_csv(csv_text, data_label=data_label)
+        except Exception:
+            self._audit_import(principal, data_label, csv_text, 0, 0, "parse error")
+            # Generic text: a parser or IO message can carry content or paths.
+            self._send_json(500, {"ok": False, "reason": "Import refused. Check the file and try again; nothing was imported."})
+            return
+
+        self._audit_import(
+            principal,
+            data_label,
+            csv_text,
+            len(preview.rows),
+            len(preview.errors),
+            "ok" if preview.ok else "refused",
+        )
+        self._send_json(200, self._import_json(preview))
+
     # -- portal approval room -------------------------------------------- #
     def handle_room_get(self, notice: str = "", status: int = 200) -> None:
         """GET /room: the signed-in tenant's Aurora dashboard.
@@ -1785,9 +2004,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         pack_id = form.get("pack_id", "")
         if action == "import":
-            from cashflow.import_csv import preview_csv
+            data_label = form.get("data_label", "")
+            if data_label not in DATA_LABELS:
+                self.handle_room_get("Import refused: choose sample or real. Nothing was imported.")
+                return
             try:
-                prev = preview_csv(form.get("csv", ""), data_label=form.get("data_label", "sample"))
+                prev = preview_csv(form.get("csv", ""), data_label=data_label)
                 notice = f"Import preview: {len(prev.rows)} rows, {len(prev.errors)} errors, totals in {prev.totals_in} out {prev.totals_out}"
             except Exception:
                 # Generic text: a parser or IO message can carry file paths

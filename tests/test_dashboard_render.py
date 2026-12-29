@@ -304,9 +304,12 @@ def test_no_dead_buttons() -> None:
     page = render()
     dead = dead_buttons(page)
     assert dead == [], f"buttons with no form and no target: {dead}"
-    # Five controls: three suggestions, Send, and the working toggle.
-    assert len(_buttons(page)) == 5
+    # Seven controls: the five above, plus the Import CSV trigger and its
+    # close link. Both are live and point at the drawer.
+    assert len(_buttons(page)) == 7
     assert _has_target("qa-toggle", "data-href", "#qa-working", page)
+    assert _has_target("import-open", "data-href", "#import-panel", page)
+    assert re.search(r'id="import-close"[^>]*href="#import-panel"', page)
 
 
 def _buttons(page: str) -> list[dict[str, object]]:

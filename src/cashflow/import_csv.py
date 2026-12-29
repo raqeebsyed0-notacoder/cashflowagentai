@@ -3,7 +3,11 @@
 Preview only: this module validates and totals rows, it never writes to a
 ledger. Amounts are exact ``Decimal`` values end to end; floats are never
 used. Every import must be labelled ``sample`` or ``real`` by the caller so
-sample data can never be silently treated as a tenant's real books.
+sample data can never be silently treated as a tenant's real books. The
+label is enforced by the caller: a real import needs an explicit confirmation
+outside this function. A file mixing currencies is refused as a whole, never
+added together. An optional ``vat`` column is accepted and reported separately
+from the cash amount; VAT does not change the movement total.
 """
 
 from __future__ import annotations
@@ -20,6 +24,8 @@ from typing import Iterable, TextIO
 
 __all__ = [
     "TEMPLATE_COLUMNS",
+    "OPTIONAL_COLUMNS",
+    "ACCEPTED_COLUMNS",
     "TEMPLATE_CSV",
     "DATA_LABELS",
     "CsvRow",
@@ -31,6 +37,12 @@ __all__ = [
 ]
 
 TEMPLATE_COLUMNS = ("date", "description", "amount", "currency", "type")
+# VAT is optional. It is reported per row and per currency; it is not added to
+# the cash amount, because the amount is the movement and VAT is a description
+# of tax on it. The preview shows both so nobody has to guess which one they
+# are reading.
+OPTIONAL_COLUMNS = ("vat",)
+ACCEPTED_COLUMNS = TEMPLATE_COLUMNS + OPTIONAL_COLUMNS
 TEMPLATE_CSV = (
     "date,description,amount,currency,type\n"
     "2026-01-05,Customer payment received,12500.00,AED,in\n"
@@ -73,6 +85,7 @@ class CsvRow:
     type: str  # "in" or "out"
     dedupe_hash: str
     data_label: str  # "sample" or "real"
+    vat: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -93,6 +106,9 @@ class ImportPreview:
     # Exact Decimal totals per currency; currencies are never mixed.
     totals_in: dict[str, Decimal] = field(default_factory=dict)
     totals_out: dict[str, Decimal] = field(default_factory=dict)
+    # VAT per currency, reported separately from the cash totals above.
+    totals_vat_in: dict[str, Decimal] = field(default_factory=dict)
+    totals_vat_out: dict[str, Decimal] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -157,12 +173,14 @@ def preview_csv(
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
 
     header = [name.strip() if name else "" for name in (reader.fieldnames or [])]
-    if sorted(header) != sorted(TEMPLATE_COLUMNS):
+    if sorted(header) not in (sorted(TEMPLATE_COLUMNS), sorted(ACCEPTED_COLUMNS)):
         preview.errors.append(
             RowError(
                 1,
                 "header",
-                "header must be exactly: " + ",".join(TEMPLATE_COLUMNS),
+                "header must be exactly: "
+                + ",".join(TEMPLATE_COLUMNS)
+                + ", optionally with a vat column",
             )
         )
         return preview
@@ -228,6 +246,25 @@ def preview_csv(
                 RowError(row_number, "currency", f"unsupported currency: {values['currency']!r}")
             )
 
+        vat = Decimal("0")
+        if "vat" in values:
+            raw_vat = values["vat"]
+            if raw_vat == "":
+                # A blank VAT cell reads as zero VAT on that row. The column
+                # is still required to be numeric when it carries a value.
+                vat = Decimal("0")
+            elif not _AMOUNT_RE.match(raw_vat):
+                row_errors.append(
+                    RowError(
+                        row_number,
+                        "vat",
+                        "vat must be a non-negative number with up to 3 decimal "
+                        "places, no sign or separators",
+                    )
+                )
+            else:
+                vat = Decimal(raw_vat)
+
         row_type = _TYPE_ALIASES.get(values["type"].casefold())
         if row_type is None:
             row_errors.append(
@@ -255,9 +292,37 @@ def preview_csv(
                 type=row_type,
                 dedupe_hash=row_hash,
                 data_label=data_label,
+                vat=vat,
             )
         )
         totals = preview.totals_in if row_type == "in" else preview.totals_out
         totals[currency] = totals.get(currency, Decimal("0")) + amount
+        vat_totals = (
+            preview.totals_vat_in if row_type == "in" else preview.totals_vat_out
+        )
+        vat_totals[currency] = vat_totals.get(currency, Decimal("0")) + vat
 
+    currencies = sorted({row.currency for row in preview.rows})
+    if len(currencies) > 1:
+        # A mixed-currency file is refused as a whole. Adding AED to USD would
+        # produce one number that means nothing, and inventing an exchange rate
+        # would invent money. The caller decides: one currency per file, or a
+        # conversion done outside this importer with a stated rate.
+        preview.rows.clear()
+        preview.totals_in.clear()
+        preview.totals_out.clear()
+        preview.totals_vat_in.clear()
+        preview.totals_vat_out.clear()
+        preview.duplicate_rows.clear()
+        preview.errors.append(
+            RowError(
+                0,
+                "currency",
+                "mixed-currency file refused: "
+                + ", ".join(currencies)
+                + ". Import one currency per file. Converting between currencies "
+                "needs a stated rate and a rate source; this importer does not "
+                "invent one.",
+            )
+        )
     return preview
