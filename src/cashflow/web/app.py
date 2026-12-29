@@ -82,6 +82,8 @@ STATIC_CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
     ".ttf": "font/ttf",
     ".woff2": "font/woff2",
     ".mp4": "video/mp4",
