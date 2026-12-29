@@ -312,6 +312,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/static/fonts/Questrial-Regular.ttf
 ├── src/cashflow/web/static/review.css
 ├── src/cashflow/web/static/room.css
+├── src/cashflow/web/static/legal.css
 ├── src/cashflow/web/static/style.css
 ├── src/cashflow/web/static/theme-init.js
 ├── src/cashflow/web/static/theme.css
@@ -323,6 +324,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/templates/settings.html
 ├── src/cashflow/web/templates/review.html
 ├── src/cashflow/web/templates/room.html
+├── src/cashflow/web/templates/legal.html
 ├── src/demo/README.md
 ├── src/demo/demo.py
 ├── src/demo/samples/gcc_sme.json
@@ -353,6 +355,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_hire_ui.py
 ├── tests/test_hire_web.py
 ├── tests/test_hiring.py
+├── tests/test_legal_and_nav.py
 ├── tests/test_inspect.py
 ├── tests/test_mcp_server.py
 ├── tests/test_portal_audit_actor.py
