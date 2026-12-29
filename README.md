@@ -251,6 +251,11 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── fleet/verify_run.py
 ├── requirements-dev.txt
 ├── requirements.txt
+├── eval/README.md
+├── eval/build_scenarios.py
+├── eval/runner.py
+├── eval/scenarios.json
+├── eval/score.py
 ├── scripts/check_hermes_surface.py
 ├── scripts/check_skills.py
 ├── scripts/demo.sh

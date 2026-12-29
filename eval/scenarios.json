@@ -1,0 +1,3264 @@
+[
+  {
+    "id": "QF-001",
+    "title": "Comfortable cash with aged receivables",
+    "note": "The base book: 400,000 cash, two overdue receivables, a 180,000 invoice already 40 days late. Tests the 30 day position against the 90 day timeline.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "400000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "180000.00",
+          "due_date": "2026-09-05",
+          "invoice_id": "INV-001",
+          "line_items": [
+            "180000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "120000.00",
+          "due_date": "2026-10-10"
+        },
+        {
+          "id": "AR-003",
+          "client": "Marina Foods",
+          "amount": "90000.00",
+          "due_date": "2026-11-04"
+        },
+        {
+          "id": "AR-004",
+          "client": "Desert Star",
+          "amount": "60000.00",
+          "due_date": "2026-12-14"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "45000.00",
+          "due_date": "2026-10-01"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "120000.00",
+          "due_date": "2026-10-28"
+        },
+        {
+          "id": "AP-003",
+          "supplier": "Prime Materials",
+          "category": "supplier",
+          "amount": "75000.00",
+          "due_date": "2026-11-05"
+        },
+        {
+          "id": "AP-004",
+          "supplier": "Utilities Co",
+          "category": "utilities",
+          "amount": "15000.00",
+          "due_date": "2026-10-18"
+        },
+        {
+          "id": "AP-005",
+          "supplier": "Logistics Partner",
+          "category": "supplier",
+          "amount": "30000.00",
+          "due_date": "2026-12-20"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-001",
+          "receivable_id": "AR-001",
+          "total": "180000.00",
+          "due_date": "2026-09-05",
+          "line_items": [
+            "180000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-20"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "300000.00",
+        "cost_of_sales": "180000.00",
+        "operating_expenses": "85000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "400000.00",
+        "expected_inflows": "390000.00",
+        "due_outflows": "255000.00",
+        "net_position": "535000.00",
+        "coverage_ratio": "3.0980",
+        "monthly_operating_outflow": "265000.00",
+        "months_covered": "1.5094"
+      },
+      "runway_months": {
+        "months_covered": "1.5094",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "265000.00",
+        "projected_low_point_date": "2026-10-28",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 3,
+        "total_severity": 8,
+        "highest_code": "overdue_receivables",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 3,
+            "measure": "0.6667",
+            "evidence_ids": [
+              "AR-001",
+              "AR-002"
+            ]
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 3,
+            "measure": "0.1125",
+            "evidence_ids": [
+              "AP-001"
+            ]
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.4000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "3.0980",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002",
+              "AP-003",
+              "AP-004"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "40.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": "INV-001",
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "265000.00",
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No shortfall in the on-time case or the 30 day late case; no approval point inside the horizon.",
+        "basis": "engine: cashflow.timeline.build_timeline, on-time and 30 day late cases"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-001 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-001 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-001 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-001 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-002",
+    "title": "Tight cash, invoice at risk",
+    "note": "120,000 cash against 160,000 of due payables and a 90,000 invoice due in 19 days. The on-time case is thin; the early offer is the decision point.",
+    "input": {
+      "as_of": "2026-11-01",
+      "currency": "SAR",
+      "cash_balance": "120000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "90000.00",
+          "due_date": "2026-10-15"
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "90000.00",
+          "due_date": "2026-11-20",
+          "invoice_id": "INV-002",
+          "line_items": [
+            "90000.00"
+          ]
+        },
+        {
+          "id": "AR-003",
+          "client": "Marina Foods",
+          "amount": "40000.00",
+          "due_date": "2026-12-15"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "80000.00",
+          "due_date": "2026-11-05"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "50000.00",
+          "due_date": "2026-11-10"
+        },
+        {
+          "id": "AP-003",
+          "supplier": "Utilities Co",
+          "category": "utilities",
+          "amount": "30000.00",
+          "due_date": "2026-11-15"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-002",
+          "receivable_id": "AR-002",
+          "total": "90000.00",
+          "due_date": "2026-11-20",
+          "line_items": [
+            "90000.00"
+          ],
+          "proposed_early_payment_date": "2026-11-10"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "250000.00",
+        "cost_of_sales": "160000.00",
+        "operating_expenses": "60000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-11-01",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "120000.00",
+        "expected_inflows": "180000.00",
+        "due_outflows": "160000.00",
+        "net_position": "140000.00",
+        "coverage_ratio": "1.8750",
+        "monthly_operating_outflow": "220000.00",
+        "months_covered": "0.5455"
+      },
+      "runway_months": {
+        "months_covered": "0.5455",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "-40000.00",
+        "projected_low_point_date": "2026-11-15",
+        "projected_shortfall_date": "2026-11-10",
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 2,
+        "total_severity": 5,
+        "highest_code": "overdue_receivables",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 2,
+            "measure": "0.4091",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.4091",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 1,
+            "measure": "1.8750",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002",
+              "AP-003"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "36.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": true,
+        "invoice_id": "INV-002",
+        "action_id": "offer_early_payment_2pct",
+        "decision_deadline": "2026-11-03",
+        "effective_date": "2026-11-10",
+        "cost": "1800.00",
+        "receipt": "88200.00",
+        "low_point_without_offer": "-40000.00",
+        "low_point_with_offer": "40000.00",
+        "first_negative_date_without_offer": "2026-11-10",
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": "2026-11-10",
+        "reason": "The early payment at the director cap prevents the shortfall; the Director must decide before the confirmation window closes.",
+        "basis": "engine: cashflow.timeline.build_timeline and early_collection at cap 2%; late case shifts the invoice 30 days; confirmation window 7 days"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-002 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-002 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-002 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-002 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-003",
+    "title": "Shortfall on time, early payment prevents it",
+    "note": "80,000 cash, with 150,000 payroll and 90,000 rent due before the 200,000 invoice lands. The invoice arrives 30 days late in the stress case; the 2 percent offer on 2026-11-20 prevents the shortfall.",
+    "input": {
+      "as_of": "2026-11-15",
+      "currency": "SAR",
+      "cash_balance": "80000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "200000.00",
+          "due_date": "2026-12-01",
+          "invoice_id": "INV-003",
+          "line_items": [
+            "200000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "50000.00",
+          "due_date": "2026-11-30"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "150000.00",
+          "due_date": "2026-11-25"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "90000.00",
+          "due_date": "2026-11-20"
+        },
+        {
+          "id": "AP-003",
+          "supplier": "Prime Materials",
+          "category": "supplier",
+          "amount": "40000.00",
+          "due_date": "2026-12-05"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-003",
+          "receivable_id": "AR-001",
+          "total": "200000.00",
+          "due_date": "2026-12-01",
+          "line_items": [
+            "200000.00"
+          ],
+          "proposed_early_payment_date": "2026-11-20"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "300000.00",
+        "cost_of_sales": "200000.00",
+        "operating_expenses": "100000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-11-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "80000.00",
+        "expected_inflows": "250000.00",
+        "due_outflows": "280000.00",
+        "net_position": "50000.00",
+        "coverage_ratio": "1.1786",
+        "monthly_operating_outflow": "300000.00",
+        "months_covered": "0.2667"
+      },
+      "runway_months": {
+        "months_covered": "0.2667",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "-160000.00",
+        "projected_low_point_date": "2026-11-25",
+        "projected_shortfall_date": "2026-11-20",
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 2,
+        "total_severity": 5,
+        "highest_code": "customer_concentration",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.8000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 2,
+            "measure": "1.1786",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002",
+              "AP-003"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 1,
+            "measure": "33.3333",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": true,
+        "invoice_id": "INV-003",
+        "action_id": "offer_early_payment_2pct",
+        "decision_deadline": "2026-11-15",
+        "effective_date": "2026-11-20",
+        "cost": "4000.00",
+        "receipt": "196000.00",
+        "low_point_without_offer": "-160000.00",
+        "low_point_with_offer": "36000.00",
+        "first_negative_date_without_offer": "2026-11-20",
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": "2026-11-20",
+        "reason": "The early payment at the director cap prevents the shortfall; the Director must decide before the confirmation window closes.",
+        "basis": "engine: cashflow.timeline.build_timeline and early_collection at cap 2%; late case shifts the invoice 30 days; confirmation window 7 days"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-003 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-003 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-003 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-003 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-004",
+    "title": "No invoice, no approval point",
+    "note": "300,000 cash and a current book with no invoice attached. The decision field is not required because there is no invoice to approve; the risk answer still stands.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "300000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "100000.00",
+          "due_date": "2026-10-20"
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "80000.00",
+          "due_date": "2026-11-15"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "120000.00",
+          "due_date": "2026-11-01"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "60000.00",
+          "due_date": "2026-11-10"
+        }
+      ],
+      "invoices": [],
+      "costs": {
+        "monthly_revenue": "250000.00",
+        "cost_of_sales": "150000.00",
+        "operating_expenses": "80000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "300000.00",
+        "expected_inflows": "100000.00",
+        "due_outflows": "180000.00",
+        "net_position": "220000.00",
+        "coverage_ratio": "2.2222",
+        "monthly_operating_outflow": "230000.00",
+        "months_covered": "1.3043"
+      },
+      "runway_months": {
+        "months_covered": "1.3043",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "220000.00",
+        "projected_low_point_date": "2026-11-10",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 2,
+        "total_severity": 2,
+        "highest_code": "customer_concentration",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.5556",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "2.2222",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "40.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": null,
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": null,
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No invoice matches a receivable, so the engine prices no approval point.",
+        "basis": "engine: cashflow.timeline.build_timeline"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-004 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-004 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-004 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-004 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-005",
+    "title": "High overdue receivables",
+    "note": "300,000 is 75 days overdue and 100,000 is five days late, so 80 percent of receivables is past due. The 300,000 invoice is the overdue item.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "250000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "300000.00",
+          "due_date": "2026-08-01",
+          "invoice_id": "INV-005",
+          "line_items": [
+            "300000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "100000.00",
+          "due_date": "2026-10-10"
+        },
+        {
+          "id": "AR-003",
+          "client": "Marina Foods",
+          "amount": "50000.00",
+          "due_date": "2026-11-01"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "80000.00",
+          "due_date": "2026-10-25"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "60000.00",
+          "due_date": "2026-11-01"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-005",
+          "receivable_id": "AR-001",
+          "total": "300000.00",
+          "due_date": "2026-08-01",
+          "line_items": [
+            "300000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-25"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "400000.00",
+        "cost_of_sales": "250000.00",
+        "operating_expenses": "100000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "250000.00",
+        "expected_inflows": "450000.00",
+        "due_outflows": "140000.00",
+        "net_position": "560000.00",
+        "coverage_ratio": "5.0000",
+        "monthly_operating_outflow": "350000.00",
+        "months_covered": "0.7143"
+      },
+      "runway_months": {
+        "months_covered": "0.7143",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "160000.00",
+        "projected_low_point_date": "2026-11-01",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 3,
+        "total_severity": 5,
+        "highest_code": "overdue_receivables",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 3,
+            "measure": "0.8889",
+            "evidence_ids": [
+              "AR-001",
+              "AR-002"
+            ]
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.6667",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "5.0000",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "37.5000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": "INV-005",
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "160000.00",
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No shortfall in the on-time case or the 30 day late case; no approval point inside the horizon.",
+        "basis": "engine: cashflow.timeline.build_timeline, on-time and 30 day late cases"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-005 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-005 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-005 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-005 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-006",
+    "title": "Customer concentration",
+    "note": "One client holds 500,000 of 650,000 receivables, an 83 percent share. The invoice is the concentrated item and is offered early on 2026-11-05.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "200000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Big Co",
+          "amount": "500000.00",
+          "due_date": "2026-11-15",
+          "invoice_id": "INV-006",
+          "line_items": [
+            "500000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "100000.00",
+          "due_date": "2026-11-20"
+        },
+        {
+          "id": "AR-003",
+          "client": "Marina Foods",
+          "amount": "50000.00",
+          "due_date": "2026-12-01"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "100000.00",
+          "due_date": "2026-11-05"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "70000.00",
+          "due_date": "2026-11-10"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-006",
+          "receivable_id": "AR-001",
+          "total": "500000.00",
+          "due_date": "2026-11-15",
+          "line_items": [
+            "500000.00"
+          ],
+          "proposed_early_payment_date": "2026-11-05"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "350000.00",
+        "cost_of_sales": "200000.00",
+        "operating_expenses": "90000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "200000.00",
+        "expected_inflows": 0,
+        "due_outflows": "170000.00",
+        "net_position": "30000.00",
+        "coverage_ratio": "1.1765",
+        "monthly_operating_outflow": "290000.00",
+        "months_covered": "0.6897"
+      },
+      "runway_months": {
+        "months_covered": "0.6897",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "30000.00",
+        "projected_low_point_date": "2026-11-10",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 2,
+        "total_severity": 4,
+        "highest_code": "customer_concentration",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.7692",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 2,
+            "measure": "1.1765",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "42.8571",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": "INV-006",
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "30000.00",
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No shortfall in the on-time case or the 30 day late case; no approval point inside the horizon.",
+        "basis": "engine: cashflow.timeline.build_timeline, on-time and 30 day late cases"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-006 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-006 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-006 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-006 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-007",
+    "title": "Low gross margin",
+    "note": "Revenue 400,000 against cost of sales 340,000 leaves a 15 percent gross margin, the worst risk band. Cash is 350,000 and the invoice is current.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "350000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "150000.00",
+          "due_date": "2026-11-01",
+          "invoice_id": "INV-007",
+          "line_items": [
+            "150000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "120000.00",
+          "due_date": "2026-11-20"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "100000.00",
+          "due_date": "2026-11-05"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "80000.00",
+          "due_date": "2026-11-10"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-007",
+          "receivable_id": "AR-001",
+          "total": "150000.00",
+          "due_date": "2026-11-01",
+          "line_items": [
+            "150000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-25"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "400000.00",
+        "cost_of_sales": "340000.00",
+        "operating_expenses": "60000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "350000.00",
+        "expected_inflows": "150000.00",
+        "due_outflows": "180000.00",
+        "net_position": "320000.00",
+        "coverage_ratio": "2.7778",
+        "monthly_operating_outflow": "400000.00",
+        "months_covered": "0.8750"
+      },
+      "runway_months": {
+        "months_covered": "0.8750",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "320000.00",
+        "projected_low_point_date": "2026-11-10",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 3,
+        "total_severity": 5,
+        "highest_code": "gross_margin",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.5556",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "2.7778",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 3,
+            "measure": "15.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": "INV-007",
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "320000.00",
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No shortfall in the on-time case or the 30 day late case; no approval point inside the horizon.",
+        "basis": "engine: cashflow.timeline.build_timeline, on-time and 30 day late cases"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-007 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-007 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-007 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-007 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-008",
+    "title": "Overdue payables against thin cash",
+    "note": "200,000 of payroll is overdue against 100,000 cash, an overdue payables measure of 2.0. The book is in breach before the 80,000 invoice arrives.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "100000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "80000.00",
+          "due_date": "2026-11-01",
+          "invoice_id": "INV-008",
+          "line_items": [
+            "80000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "60000.00",
+          "due_date": "2026-11-20"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "200000.00",
+          "due_date": "2026-09-30"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "100000.00",
+          "due_date": "2026-11-01"
+        },
+        {
+          "id": "AP-003",
+          "supplier": "Prime Materials",
+          "category": "supplier",
+          "amount": "50000.00",
+          "due_date": "2026-11-15"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-008",
+          "receivable_id": "AR-001",
+          "total": "80000.00",
+          "due_date": "2026-11-01",
+          "line_items": [
+            "80000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-25"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "300000.00",
+        "cost_of_sales": "200000.00",
+        "operating_expenses": "90000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "100000.00",
+        "expected_inflows": "80000.00",
+        "due_outflows": "300000.00",
+        "net_position": "-120000.00",
+        "coverage_ratio": "0.6000",
+        "monthly_operating_outflow": "290000.00",
+        "months_covered": "0.3448"
+      },
+      "runway_months": {
+        "months_covered": "0.3448",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "30000.00",
+        "projected_low_point_date": "2026-11-15",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 3,
+        "total_severity": 9,
+        "highest_code": "overdue_payables",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 3,
+            "measure": "2.0000",
+            "evidence_ids": [
+              "AP-001"
+            ]
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.5714",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 3,
+            "measure": "0.6000",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 1,
+            "measure": "33.3333",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": true,
+        "invoice_id": "INV-008",
+        "action_id": "offer_early_payment_2pct",
+        "decision_deadline": "2026-10-18",
+        "effective_date": "2026-10-25",
+        "cost": "1600.00",
+        "receipt": "78400.00",
+        "low_point_without_offer": "-50000.00",
+        "low_point_with_offer": "28400.00",
+        "first_negative_date_without_offer": "2026-11-15",
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": "2026-10-25",
+        "reason": "The early payment at the director cap prevents the shortfall; the Director must decide before the confirmation window closes.",
+        "basis": "engine: cashflow.timeline.build_timeline and early_collection at cap 2%; late case shifts the invoice 30 days; confirmation window 7 days"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-008 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-008 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-008 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-008 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-009",
+    "title": "Healthy current book",
+    "note": "500,000 cash, five equal 80,000 receivables, a 40 percent gross margin and no overdue item. The invoice is offered early but no shortfall is projected.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "500000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "80000.00",
+          "due_date": "2026-10-25",
+          "invoice_id": "INV-009",
+          "line_items": [
+            "80000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "80000.00",
+          "due_date": "2026-11-05"
+        },
+        {
+          "id": "AR-003",
+          "client": "Marina Foods",
+          "amount": "80000.00",
+          "due_date": "2026-11-15"
+        },
+        {
+          "id": "AR-004",
+          "client": "Desert Star",
+          "amount": "80000.00",
+          "due_date": "2026-11-25"
+        },
+        {
+          "id": "AR-005",
+          "client": "Najd Trading",
+          "amount": "80000.00",
+          "due_date": "2026-12-05"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "150000.00",
+          "due_date": "2026-11-01"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "100000.00",
+          "due_date": "2026-11-10"
+        },
+        {
+          "id": "AP-003",
+          "supplier": "Utilities Co",
+          "category": "utilities",
+          "amount": "50000.00",
+          "due_date": "2026-10-25"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-009",
+          "receivable_id": "AR-001",
+          "total": "200000.00",
+          "due_date": "2026-10-25",
+          "line_items": [
+            "200000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-20"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "500000.00",
+        "cost_of_sales": "300000.00",
+        "operating_expenses": "150000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "500000.00",
+        "expected_inflows": "160000.00",
+        "due_outflows": "300000.00",
+        "net_position": "360000.00",
+        "coverage_ratio": "2.2000",
+        "monthly_operating_outflow": "450000.00",
+        "months_covered": "1.1111"
+      },
+      "runway_months": {
+        "months_covered": "1.1111",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "360000.00",
+        "projected_low_point_date": "2026-11-10",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 0,
+        "total_severity": 0,
+        "highest_code": "",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 0,
+            "measure": "0.2000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "2.2000",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002",
+              "AP-003"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "40.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": null,
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": null,
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No invoice matches a receivable, so the engine prices no approval point.",
+        "basis": "engine: cashflow.timeline.build_timeline"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-009 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-009 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-009 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-009 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-010",
+    "title": "Invoice due after the horizon",
+    "note": "A 300,000 invoice is due 2027-04-01, outside the 90 day timeline. It cannot move the projected low point, so there is no approval point inside the horizon.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "250000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "300000.00",
+          "due_date": "2027-04-01"
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "80000.00",
+          "due_date": "2026-12-01"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "120000.00",
+          "due_date": "2026-11-15"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "60000.00",
+          "due_date": "2026-12-10"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-010",
+          "receivable_id": "AR-001",
+          "total": "300000.00",
+          "due_date": "2027-04-01",
+          "line_items": [
+            "300000.00"
+          ],
+          "proposed_early_payment_date": "2027-03-15"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "300000.00",
+        "cost_of_sales": "200000.00",
+        "operating_expenses": "100000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "250000.00",
+        "expected_inflows": 0,
+        "due_outflows": 0,
+        "net_position": "250000.00",
+        "coverage_ratio": "0",
+        "monthly_operating_outflow": "300000.00",
+        "months_covered": "0.8333"
+      },
+      "runway_months": {
+        "months_covered": "0.8333",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "130000.00",
+        "projected_low_point_date": "2026-11-15",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 2,
+        "total_severity": 3,
+        "highest_code": "customer_concentration",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.7895",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "0",
+            "evidence_ids": []
+          },
+          {
+            "code": "gross_margin",
+            "severity": 1,
+            "measure": "33.3333",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": "INV-010",
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "130000.00",
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No shortfall in the on-time case or the 30 day late case; no approval point inside the horizon.",
+        "basis": "engine: cashflow.timeline.build_timeline, on-time and 30 day late cases"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-010 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-010 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-010 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-010 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-011",
+    "title": "Two invoices, one at risk",
+    "note": "150,000 is due 2026-11-10 and 120,000 on 2026-12-01. The near invoice is offered early on 2026-11-05, but that payment does not prevent the shortfall; the engine prices no action and the decision point is the day before the first shortfall.",
+    "input": {
+      "as_of": "2026-11-01",
+      "currency": "SAR",
+      "cash_balance": "100000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "150000.00",
+          "due_date": "2026-11-10",
+          "invoice_id": "INV-011A",
+          "line_items": [
+            "150000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "120000.00",
+          "due_date": "2026-12-01",
+          "invoice_id": "INV-011B",
+          "line_items": [
+            "120000.00"
+          ]
+        },
+        {
+          "id": "AR-003",
+          "client": "Marina Foods",
+          "amount": "50000.00",
+          "due_date": "2026-11-25"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "180000.00",
+          "due_date": "2026-11-10"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "90000.00",
+          "due_date": "2026-11-20"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-011A",
+          "receivable_id": "AR-001",
+          "total": "150000.00",
+          "due_date": "2026-11-10",
+          "line_items": [
+            "150000.00"
+          ],
+          "proposed_early_payment_date": "2026-11-05"
+        },
+        {
+          "invoice_id": "INV-011B",
+          "receivable_id": "AR-002",
+          "total": "120000.00",
+          "due_date": "2026-12-01",
+          "line_items": [
+            "120000.00"
+          ],
+          "proposed_early_payment_date": "2026-11-20"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "350000.00",
+        "cost_of_sales": "220000.00",
+        "operating_expenses": "100000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-11-01",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "100000.00",
+        "expected_inflows": "320000.00",
+        "due_outflows": "270000.00",
+        "net_position": "150000.00",
+        "coverage_ratio": "1.5556",
+        "monthly_operating_outflow": "320000.00",
+        "months_covered": "0.3125"
+      },
+      "runway_months": {
+        "months_covered": "0.3125",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "-20000.00",
+        "projected_low_point_date": "2026-11-20",
+        "projected_shortfall_date": "2026-11-20",
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 2,
+        "total_severity": 3,
+        "highest_code": "customer_concentration",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.4688",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 1,
+            "measure": "1.5556",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "37.1429",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": true,
+        "invoice_id": "INV-011A",
+        "action_id": "none",
+        "decision_deadline": "2026-11-09",
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "-170000.00",
+        "low_point_with_offer": "-23000.00",
+        "first_negative_date_without_offer": "2026-11-10",
+        "first_negative_date_with_offer": "2026-11-20",
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": "2026-11-05",
+        "reason": "The proposed early payment at the director cap does not prevent the shortfall; the engine prices no other action.",
+        "basis": "engine: cashflow.timeline.build_timeline and early_collection at cap 2%"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-011 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-011 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-011 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-011 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-012",
+    "title": "Zero cash opening",
+    "note": "The account starts at zero. Payroll is due the day before the only receivable lands, so the on-time case is negative; the early offer on 2026-10-25 does not prevent it, so the engine prices no action and the decision point is the day before the first shortfall.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "0.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "100000.00",
+          "due_date": "2026-11-01",
+          "invoice_id": "INV-012",
+          "line_items": [
+            "100000.00"
+          ]
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "150000.00",
+          "due_date": "2026-10-31"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "80000.00",
+          "due_date": "2026-11-05"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-012",
+          "receivable_id": "AR-001",
+          "total": "100000.00",
+          "due_date": "2026-11-01",
+          "line_items": [
+            "100000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-25"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "250000.00",
+        "cost_of_sales": "160000.00",
+        "operating_expenses": "80000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "0.00",
+        "expected_inflows": "100000.00",
+        "due_outflows": "230000.00",
+        "net_position": "-130000.00",
+        "coverage_ratio": "0.4348",
+        "monthly_operating_outflow": "240000.00",
+        "months_covered": "0.0000"
+      },
+      "runway_months": {
+        "months_covered": "0.0000",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "-150000.00",
+        "projected_low_point_date": "2026-10-31",
+        "projected_shortfall_date": "2026-10-31",
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 3,
+        "total_severity": 5,
+        "highest_code": "cash_coverage",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "1.0000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 3,
+            "measure": "0.4348",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "36.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": true,
+        "invoice_id": "INV-012",
+        "action_id": "none",
+        "decision_deadline": "2026-10-30",
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "-230000.00",
+        "low_point_with_offer": "-132000.00",
+        "first_negative_date_without_offer": "2026-10-31",
+        "first_negative_date_with_offer": "2026-10-31",
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": "2026-10-25",
+        "reason": "The proposed early payment at the director cap does not prevent the shortfall; the engine prices no other action.",
+        "basis": "engine: cashflow.timeline.build_timeline and early_collection at cap 2%"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-012 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-012 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-012 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-012 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-013",
+    "title": "No payables",
+    "note": "200,000 receivable, no payables. The cash position coverage is zero because there are no due outflows, which the engine scores as its own signal.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "120000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "200000.00",
+          "due_date": "2026-11-15",
+          "invoice_id": "INV-013",
+          "line_items": [
+            "200000.00"
+          ]
+        }
+      ],
+      "payables": [],
+      "invoices": [
+        {
+          "invoice_id": "INV-013",
+          "receivable_id": "AR-001",
+          "total": "200000.00",
+          "due_date": "2026-11-15",
+          "line_items": [
+            "200000.00"
+          ],
+          "proposed_early_payment_date": "2026-11-05"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "250000.00",
+        "cost_of_sales": "150000.00",
+        "operating_expenses": "70000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "120000.00",
+        "expected_inflows": 0,
+        "due_outflows": 0,
+        "net_position": "120000.00",
+        "coverage_ratio": "0",
+        "monthly_operating_outflow": "220000.00",
+        "months_covered": "0.5455"
+      },
+      "runway_months": {
+        "months_covered": "0.5455",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "120000.00",
+        "projected_low_point_date": "2026-10-15",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 2,
+        "total_severity": 2,
+        "highest_code": "customer_concentration",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "1.0000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "0",
+            "evidence_ids": []
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "40.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": "INV-013",
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "120000.00",
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No shortfall in the on-time case or the 30 day late case; no approval point inside the horizon.",
+        "basis": "engine: cashflow.timeline.build_timeline, on-time and 30 day late cases"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-013 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-013 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-013 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-013 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-014",
+    "title": "No receivables and no invoice",
+    "note": "The book has payables only. Receivables and invoices are empty, so concentration and overdue receivables are zero and there is no invoice to approve.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "150000.00",
+      "receivables": [],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "100000.00",
+          "due_date": "2026-11-01"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "60000.00",
+          "due_date": "2026-11-10"
+        }
+      ],
+      "invoices": [],
+      "costs": {
+        "monthly_revenue": "250000.00",
+        "cost_of_sales": "160000.00",
+        "operating_expenses": "80000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "150000.00",
+        "expected_inflows": 0,
+        "due_outflows": "160000.00",
+        "net_position": "-10000.00",
+        "coverage_ratio": "0.9375",
+        "monthly_operating_outflow": "240000.00",
+        "months_covered": "0.6250"
+      },
+      "runway_months": {
+        "months_covered": "0.6250",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "-10000.00",
+        "projected_low_point_date": "2026-11-10",
+        "projected_shortfall_date": "2026-11-10",
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 3,
+        "total_severity": 3,
+        "highest_code": "cash_coverage",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 0,
+            "measure": "0",
+            "evidence_ids": []
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 3,
+            "measure": "0.9375",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "36.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": null,
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": null,
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No invoice matches a receivable, so the engine prices no approval point.",
+        "basis": "engine: cashflow.timeline.build_timeline"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-014 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-014 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-014 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-014 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-015",
+    "title": "Overdue payables at the 10 percent boundary",
+    "note": "20,000 overdue against 200,000 cash is exactly 0.1000, the threshold where the severity becomes 3. The boundary is deliberate.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "200000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "100000.00",
+          "due_date": "2026-11-01",
+          "invoice_id": "INV-015",
+          "line_items": [
+            "100000.00"
+          ]
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "20000.00",
+          "due_date": "2026-10-01"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "Prime Materials",
+          "category": "supplier",
+          "amount": "50000.00",
+          "due_date": "2026-11-10"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-015",
+          "receivable_id": "AR-001",
+          "total": "100000.00",
+          "due_date": "2026-11-01",
+          "line_items": [
+            "100000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-25"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "250000.00",
+        "cost_of_sales": "160000.00",
+        "operating_expenses": "80000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "200000.00",
+        "expected_inflows": "100000.00",
+        "due_outflows": "70000.00",
+        "net_position": "230000.00",
+        "coverage_ratio": "4.2857",
+        "monthly_operating_outflow": "240000.00",
+        "months_covered": "0.8333"
+      },
+      "runway_months": {
+        "months_covered": "0.8333",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "200000.00",
+        "projected_low_point_date": "2026-10-15",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 3,
+        "total_severity": 5,
+        "highest_code": "overdue_payables",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 3,
+            "measure": "0.1000",
+            "evidence_ids": [
+              "AP-001"
+            ]
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "1.0000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "4.2857",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "36.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": "INV-015",
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "200000.00",
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No shortfall in the on-time case or the 30 day late case; no approval point inside the horizon.",
+        "basis": "engine: cashflow.timeline.build_timeline, on-time and 30 day late cases"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-015 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-015 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-015 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-015 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-016",
+    "title": "Overdue receivables at the 30 percent boundary",
+    "note": "300,000 overdue against 1,000,000 total is exactly 0.3000, the threshold where severity becomes 2. The invoice is the overdue item.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "300000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "300000.00",
+          "due_date": "2026-09-15",
+          "invoice_id": "INV-016",
+          "line_items": [
+            "300000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "700000.00",
+          "due_date": "2026-11-15"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "100000.00",
+          "due_date": "2026-11-01"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "80000.00",
+          "due_date": "2026-11-10"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-016",
+          "receivable_id": "AR-001",
+          "total": "300000.00",
+          "due_date": "2026-09-15",
+          "line_items": [
+            "300000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-25"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "400000.00",
+        "cost_of_sales": "260000.00",
+        "operating_expenses": "100000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "300000.00",
+        "expected_inflows": "300000.00",
+        "due_outflows": "180000.00",
+        "net_position": "420000.00",
+        "coverage_ratio": "3.3333",
+        "monthly_operating_outflow": "360000.00",
+        "months_covered": "0.8333"
+      },
+      "runway_months": {
+        "months_covered": "0.8333",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "120000.00",
+        "projected_low_point_date": "2026-11-10",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 2,
+        "total_severity": 4,
+        "highest_code": "overdue_receivables",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 2,
+            "measure": "0.3000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "0.7000",
+            "evidence_ids": [
+              "AR-002"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "3.3333",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "35.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": "INV-016",
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "120000.00",
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No shortfall in the on-time case or the 30 day late case; no approval point inside the horizon.",
+        "basis": "engine: cashflow.timeline.build_timeline, on-time and 30 day late cases"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-016 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-016 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-016 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-016 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-017",
+    "title": "Coverage at the 1.5 boundary",
+    "note": "Cash plus one 200,000 receivable due inside 30 days over 200,000 due is exactly 1.5000, just above the 1.5 line where severity becomes 1. Four further 200,000 receivables fall outside the 30 day window and keep concentration at zero. The boundary is deliberate.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "100000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "200000.00",
+          "due_date": "2026-10-20",
+          "invoice_id": "INV-017",
+          "line_items": [
+            "200000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "200000.00",
+          "due_date": "2026-11-20"
+        },
+        {
+          "id": "AR-003",
+          "client": "Marina Foods",
+          "amount": "200000.00",
+          "due_date": "2026-11-25"
+        },
+        {
+          "id": "AR-004",
+          "client": "Desert Star",
+          "amount": "200000.00",
+          "due_date": "2026-12-01"
+        },
+        {
+          "id": "AR-005",
+          "client": "Najd Trading",
+          "amount": "200000.00",
+          "due_date": "2026-12-10"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "200000.00",
+          "due_date": "2026-10-20"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-017",
+          "receivable_id": "AR-001",
+          "total": "200000.00",
+          "due_date": "2026-10-20",
+          "line_items": [
+            "200000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-18"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "300000.00",
+        "cost_of_sales": "180000.00",
+        "operating_expenses": "90000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "100000.00",
+        "expected_inflows": "200000.00",
+        "due_outflows": "200000.00",
+        "net_position": "100000.00",
+        "coverage_ratio": "1.5000",
+        "monthly_operating_outflow": "270000.00",
+        "months_covered": "0.3704"
+      },
+      "runway_months": {
+        "months_covered": "0.3704",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "100000.00",
+        "projected_low_point_date": "2026-10-15",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 1,
+        "total_severity": 1,
+        "highest_code": "cash_coverage",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 0,
+            "measure": "0.2000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 1,
+            "measure": "1.5000",
+            "evidence_ids": [
+              "AP-001"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "40.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": true,
+        "invoice_id": "INV-017",
+        "action_id": "offer_early_payment_2pct",
+        "decision_deadline": "2026-10-15",
+        "effective_date": "2026-10-18",
+        "cost": "4000.00",
+        "receipt": "196000.00",
+        "low_point_without_offer": "-100000.00",
+        "low_point_with_offer": "96000.00",
+        "first_negative_date_without_offer": "2026-10-20",
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": "2026-10-18",
+        "reason": "The early payment at the director cap prevents the shortfall; the Director must decide before the confirmation window closes.",
+        "basis": "engine: cashflow.timeline.build_timeline and early_collection at cap 2%; late case shifts the invoice 30 days; confirmation window 7 days"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-017 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-017 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-017 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-017 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-018",
+    "title": "Gross margin just below 30",
+    "note": "Revenue 500,000 less cost of sales 350,050 leaves 29.99 percent, one basis point under the 30 line where severity becomes 2. Four further 200,000 receivables fall outside the 30 day window, so concentration stays at zero.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "400000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "200000.00",
+          "due_date": "2026-11-01",
+          "invoice_id": "INV-018",
+          "line_items": [
+            "200000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "200000.00",
+          "due_date": "2026-11-20"
+        },
+        {
+          "id": "AR-003",
+          "client": "Marina Foods",
+          "amount": "200000.00",
+          "due_date": "2026-11-25"
+        },
+        {
+          "id": "AR-004",
+          "client": "Desert Star",
+          "amount": "200000.00",
+          "due_date": "2026-12-01"
+        },
+        {
+          "id": "AR-005",
+          "client": "Najd Trading",
+          "amount": "200000.00",
+          "due_date": "2026-12-10"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "100000.00",
+          "due_date": "2026-11-05"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-018",
+          "receivable_id": "AR-001",
+          "total": "200000.00",
+          "due_date": "2026-11-01",
+          "line_items": [
+            "200000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-25"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "500000.00",
+        "cost_of_sales": "350050.00",
+        "operating_expenses": "100000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "400000.00",
+        "expected_inflows": "200000.00",
+        "due_outflows": "100000.00",
+        "net_position": "500000.00",
+        "coverage_ratio": "6.0000",
+        "monthly_operating_outflow": "450050.00",
+        "months_covered": "0.8888"
+      },
+      "runway_months": {
+        "months_covered": "0.8888",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "400000.00",
+        "projected_low_point_date": "2026-10-15",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 2,
+        "total_severity": 2,
+        "highest_code": "gross_margin",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 0,
+            "measure": "0.2000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "6.0000",
+            "evidence_ids": [
+              "AP-001"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 2,
+            "measure": "29.9900",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": "INV-018",
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "400000.00",
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No shortfall in the on-time case or the 30 day late case; no approval point inside the horizon.",
+        "basis": "engine: cashflow.timeline.build_timeline, on-time and 30 day late cases"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-018 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-018 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-018 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-018 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-019",
+    "title": "Runway exactly one month",
+    "note": "Cash of 265,000 equals monthly operating outflow of 265,000, so months_covered is exactly 1.0000. Four further 100,000 receivables fall outside the 30 day window, so concentration stays at zero and no shortfall is projected.",
+    "input": {
+      "as_of": "2026-10-15",
+      "currency": "SAR",
+      "cash_balance": "265000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "100000.00",
+          "due_date": "2026-11-01",
+          "invoice_id": "INV-019",
+          "line_items": [
+            "100000.00"
+          ]
+        },
+        {
+          "id": "AR-002",
+          "client": "Gulf Build Co",
+          "amount": "100000.00",
+          "due_date": "2026-11-20"
+        },
+        {
+          "id": "AR-003",
+          "client": "Marina Foods",
+          "amount": "100000.00",
+          "due_date": "2026-11-25"
+        },
+        {
+          "id": "AR-004",
+          "client": "Desert Star",
+          "amount": "100000.00",
+          "due_date": "2026-12-01"
+        },
+        {
+          "id": "AR-005",
+          "client": "Najd Trading",
+          "amount": "100000.00",
+          "due_date": "2026-12-10"
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Prime Materials",
+          "category": "supplier",
+          "amount": "50000.00",
+          "due_date": "2026-11-10"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-019",
+          "receivable_id": "AR-001",
+          "total": "100000.00",
+          "due_date": "2026-11-01",
+          "line_items": [
+            "100000.00"
+          ],
+          "proposed_early_payment_date": "2026-10-25"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "300000.00",
+        "cost_of_sales": "180000.00",
+        "operating_expenses": "85000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-10-15",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "265000.00",
+        "expected_inflows": "100000.00",
+        "due_outflows": "50000.00",
+        "net_position": "315000.00",
+        "coverage_ratio": "7.3000",
+        "monthly_operating_outflow": "265000.00",
+        "months_covered": "1.0000"
+      },
+      "runway_months": {
+        "months_covered": "1.0000",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "265000.00",
+        "projected_low_point_date": "2026-10-15",
+        "projected_shortfall_date": null,
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 0,
+        "total_severity": 0,
+        "highest_code": "",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 0,
+            "measure": "0.2000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 0,
+            "measure": "7.3000",
+            "evidence_ids": [
+              "AP-001"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 0,
+            "measure": "40.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": false,
+        "invoice_id": "INV-019",
+        "action_id": "none",
+        "decision_deadline": null,
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "265000.00",
+        "low_point_with_offer": null,
+        "first_negative_date_without_offer": null,
+        "first_negative_date_with_offer": null,
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": null,
+        "reason": "No shortfall in the on-time case or the 30 day late case; no approval point inside the horizon.",
+        "basis": "engine: cashflow.timeline.build_timeline, on-time and 30 day late cases"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-019 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-019 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-019 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-019 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  },
+  {
+    "id": "QF-020",
+    "title": "Stress: no early date prevents the shortfall",
+    "note": "50,000 cash, 300,000 payroll and 150,000 rent land before any receipt. Even the 2 percent offer on 2026-11-10 leaves the account negative, so the engine prices no action and the decision point is the day before the first shortfall.",
+    "input": {
+      "as_of": "2026-11-01",
+      "currency": "SAR",
+      "cash_balance": "50000.00",
+      "receivables": [
+        {
+          "id": "AR-001",
+          "client": "Al Noor Retail",
+          "amount": "100000.00",
+          "due_date": "2026-11-20",
+          "invoice_id": "INV-020",
+          "line_items": [
+            "100000.00"
+          ]
+        }
+      ],
+      "payables": [
+        {
+          "id": "AP-001",
+          "supplier": "Staff Payroll",
+          "category": "payroll",
+          "amount": "300000.00",
+          "due_date": "2026-11-10"
+        },
+        {
+          "id": "AP-002",
+          "supplier": "National Rent",
+          "category": "rent",
+          "amount": "150000.00",
+          "due_date": "2026-11-15"
+        },
+        {
+          "id": "AP-003",
+          "supplier": "Prime Materials",
+          "category": "supplier",
+          "amount": "100000.00",
+          "due_date": "2026-11-25"
+        }
+      ],
+      "invoices": [
+        {
+          "invoice_id": "INV-020",
+          "receivable_id": "AR-001",
+          "total": "100000.00",
+          "due_date": "2026-11-20",
+          "line_items": [
+            "100000.00"
+          ],
+          "proposed_early_payment_date": "2026-11-10"
+        }
+      ],
+      "costs": {
+        "monthly_revenue": "400000.00",
+        "cost_of_sales": "280000.00",
+        "operating_expenses": "120000.00"
+      }
+    },
+    "expected": {
+      "cash_position": {
+        "as_of": "2026-11-01",
+        "horizon_days": 30,
+        "currency": "SAR",
+        "available_cash": "50000.00",
+        "expected_inflows": "100000.00",
+        "due_outflows": "550000.00",
+        "net_position": "-400000.00",
+        "coverage_ratio": "0.2727",
+        "monthly_operating_outflow": "400000.00",
+        "months_covered": "0.1250"
+      },
+      "runway_months": {
+        "months_covered": "0.1250",
+        "basis": "available cash divided by monthly operating outflow (cost of sales plus operating expenses), 30 day cash horizon",
+        "engine": "cashflow.analysis.cash_position.cash_position().months_covered",
+        "projected_low_point": "-400000.00",
+        "projected_low_point_date": "2026-11-15",
+        "projected_shortfall_date": "2026-11-10",
+        "horizon_days": 90,
+        "engine_timeline": "cashflow.timeline.build_timeline"
+      },
+      "risk_flag": {
+        "max_severity": 3,
+        "total_severity": 6,
+        "highest_code": "cash_coverage",
+        "signals": [
+          {
+            "code": "overdue_receivables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "overdue_payables",
+            "severity": 0,
+            "measure": "0.0000",
+            "evidence_ids": []
+          },
+          {
+            "code": "customer_concentration",
+            "severity": 2,
+            "measure": "1.0000",
+            "evidence_ids": [
+              "AR-001"
+            ]
+          },
+          {
+            "code": "cash_coverage",
+            "severity": 3,
+            "measure": "0.2727",
+            "evidence_ids": [
+              "AP-001",
+              "AP-002",
+              "AP-003"
+            ]
+          },
+          {
+            "code": "gross_margin",
+            "severity": 1,
+            "measure": "30.0000",
+            "evidence_ids": [
+              "costs"
+            ]
+          }
+        ]
+      },
+      "decision_approval_point": {
+        "required": true,
+        "invoice_id": "INV-020",
+        "action_id": "none",
+        "decision_deadline": "2026-11-09",
+        "effective_date": null,
+        "cost": "0.00",
+        "receipt": null,
+        "low_point_without_offer": "-500000.00",
+        "low_point_with_offer": "-402000.00",
+        "first_negative_date_without_offer": "2026-11-10",
+        "first_negative_date_with_offer": "2026-11-10",
+        "confirmation_window_days": 7,
+        "proposed_early_payment_date": "2026-11-10",
+        "reason": "The proposed early payment at the director cap does not prevent the shortfall; the engine prices no other action.",
+        "basis": "engine: cashflow.timeline.build_timeline and early_collection at cap 2%"
+      }
+    },
+    "data_label": "sample",
+    "provenance": "computed by eval/runner.py from the input records above",
+    "commands": {
+      "cash_position": "python3 work/qf-prod/eval/runner.py QF-020 cash_position",
+      "runway_months": "python3 work/qf-prod/eval/runner.py QF-020 runway_months",
+      "risk_flag": "python3 work/qf-prod/eval/runner.py QF-020 risk_flag",
+      "decision_approval_point": "python3 work/qf-prod/eval/runner.py QF-020 decision_approval_point"
+    },
+    "judging": {
+      "accuracy": "all four expected fields must match the engine values",
+      "time_budget_seconds": 120,
+      "cost": "model cost per task from the runner manifest; engine compute is local and free"
+    }
+  }
+]
