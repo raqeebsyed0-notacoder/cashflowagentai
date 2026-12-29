@@ -27,3 +27,25 @@ jobs:
 
       - name: Run the test suite
         run: PYTHONPATH=src python -m pytest tests -q
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit
+        run: python -m pip install pip-audit
+
+      - name: Audit the locked runtime requirements
+        run: pip-audit -r requirements.lock --format columns
+
+      - name: Audit the test requirements
+        run: pip-audit -r requirements-dev.txt --format columns
