@@ -98,11 +98,18 @@ def snapshot(data: Path, out: Path) -> dict:
 def _audit_chain(data: Path) -> dict:
     audit = data / "audit.jsonl"
     if not audit.exists():
+        # No audit trail is a valid state for a data directory (the audit
+        # file is optional); it is not the same as a broken chain.
         return {"audit_records": 0, "audit_chain": "no audit file"}
     try:
         return {"audit_records": AuditTrail(audit).verify(), "audit_chain": "ok"}
     except Exception as exc:  # noqa: BLE001
         return {"audit_records": 0, "audit_chain": f"BROKEN: {exc}"}
+
+
+def _audit_ok(checks: dict) -> bool:
+    chain = checks.get("audit_chain")
+    return chain == "ok" or chain == "no audit file"
 
 
 def _databases(data: Path) -> list[Path]:
@@ -159,7 +166,7 @@ def verify(data: Path) -> dict:
 
     checks.update(_audit_chain(data))
     ok = (checks.get("manifest_ok") is not False and checks.get("database_readable") is True
-          and checks.get("audit_chain") == "ok")
+          and _audit_ok(checks))
     return {"ok": ok, **checks}
 
 
@@ -256,7 +263,7 @@ def drill(data: Path) -> dict:
             checks["tenant_b_deleted"], checks["tenant_a_still_present"],
             checks["restore"]["ok"], checks["tenant_a_after_restore"], checks["tenant_b_after_restore"],
             checks["tenant_a_logs_in_after_restore"], checks["tenant_b_logs_in_after_restore"],
-            checks.get("audit_chain") == "ok",
+            _audit_ok(checks),
         ])
         return result
     finally:
