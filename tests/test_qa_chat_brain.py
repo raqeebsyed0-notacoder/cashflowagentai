@@ -29,8 +29,10 @@ from cryptography.fernet import Fernet
 from cashflow import mcp_server, qa_chat, tenant_brain
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
+from preflight_helpers import onboard
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
+_ACCEPTED: dict[tuple[int, str], str] = {}
 
 
 # --------------------------------------------------------------------------- #
@@ -122,7 +124,14 @@ def env(tmp_path, monkeypatch, provider):
             "token": invite["token"],
         }
     store.close()
-    yield server.server_address[1], tenants, tmp_path, provider
+    # Onboard both tenants so these tests exercise answers, not the gate.
+    port = server.server_address[1]
+    for tenant in tenants.values():
+        client = Client(port)
+        client.accept(tenant["email"], tenant["token"])
+        onboard(client)
+        _ACCEPTED[(port, tenant["email"])] = client.cookie
+    yield port, tenants, tmp_path, provider
     server.shutdown()
     server.server_close()
 
@@ -166,6 +175,10 @@ class Client:
         return self.request("GET", path)
 
     def accept(self, email: str, token: str) -> None:
+        cached = _ACCEPTED.get((self.port, email))
+        if cached:
+            self.cookie = cached
+            return
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
             conn.request("POST", "/invite/accept",

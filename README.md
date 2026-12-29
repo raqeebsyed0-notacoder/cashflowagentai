@@ -287,6 +287,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/models.py
 ├── src/cashflow/sample.py
 ├── src/cashflow/timeline.py
+├── src/cashflow/preflight.py
 ├── src/cashflow/verification.py
 ├── src/cashflow/web/README.md
 ├── src/cashflow/web/app.py
@@ -341,6 +342,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/pins/test_def_l7.py
 ├── tests/pins/test_def_l8.py
 ├── tests/pins/test_def_l9.py
+├── tests/preflight_helpers.py
 ├── tests/test_agent_status_auth.py
 ├── tests/test_approval_guard.py
 ├── tests/test_analysis.py

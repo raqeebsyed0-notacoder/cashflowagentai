@@ -92,6 +92,7 @@ class ChatReply:
     content_hash: str = ""
     action_id: str = ""
     draft: str = ""
+    basis: dict | None = None
     mode: str = "deterministic"
     brain_provider: str = ""
     brain_model: str = ""
@@ -220,6 +221,7 @@ def append_messages(session_key: str, user_text: str, reply: ChatReply) -> dict:
         "refused": reply.refused,
         "figures": reply.figures,
         "checks": reply.checks.to_dict() if reply.checks else {},
+        **({"basis": reply.basis} if reply.basis else {}),
         **({"brain_provider": reply.brain_provider, "brain_model": reply.brain_model}
            if reply.mode == "brain" else {}),
         **({"pack_id": reply.pack_id, "content_hash": reply.content_hash,

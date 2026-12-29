@@ -18,6 +18,7 @@ from cashflow import demo_case, qa_chat
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
 from cashflow.web import dashboard as dashboard_ui
+from preflight_helpers import onboard_cookie
 
 
 class _Buttons(HTMLParser):
@@ -141,6 +142,7 @@ def test_signed_in_room_serves_dashboard_with_live_figures(env):
 def test_dashboard_chat_posts_json_with_csrf(env):
     port, t = env
     cookie = accept(port, t["email"], t["token"])
+    onboard_cookie(port, cookie)
     status, page, _, _ = call(port, "GET", "/room", headers={"Cookie": cookie})
     assert status == 200
     csrf = _csrf(page)

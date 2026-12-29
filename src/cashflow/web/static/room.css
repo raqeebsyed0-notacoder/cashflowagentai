@@ -137,6 +137,26 @@ main{flex:1;width:100%}
 .chat-form textarea::placeholder{color:var(--faint)}
 .chat-form .btn{width:auto}
 .chat-form .helper{margin:0}
+.chat-form textarea:disabled,.chat-form button:disabled{opacity:.72;cursor:not-allowed}
+
+/* Pre-flight card: what to bring, the template, the check result. */
+.preflight-table{width:100%;border-collapse:collapse;margin:16px 0}
+.preflight-table th,.preflight-table td{text-align:left;vertical-align:top;padding:10px 12px;border-top:1px solid var(--line)}
+.preflight-table thead th{font-family:var(--font-mono);font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.preflight-table tbody th{font-weight:700}
+.preflight-table td:nth-child(2){white-space:nowrap;font-weight:700}
+.preflight-table tbody tr:nth-child(5) td:nth-child(2),
+.preflight-table tbody tr:nth-child(6) td:nth-child(2){color:var(--muted);font-weight:600}
+.preflight-form{display:grid;gap:12px;max-width:560px;margin:16px 0}
+.preflight-form label{font-weight:600}
+.preflight-form input[type=file]{width:100%;min-height:44px;border:1px solid var(--line);border-radius:4px;padding:10px;font:inherit;background:var(--surface-inset);color:var(--ink)}
+.preflight-form .btn{width:auto;justify-self:start}
+.preflight-report{border:2px solid var(--ink);padding:16px;margin:16px 0 0}
+.preflight-report.is-ready{border-left:6px solid var(--ok)}
+.preflight-report.is-blocked{border-left:6px solid var(--danger)}
+.preflight-report p{margin:8px 0}
+.preflight-basis{margin:12px 0 0;font-size:14px}
+.preflight-basis.is-blocked{color:var(--danger)}
 
 /* The six specialist fleet reference checks beside a Qa answer. Figures are rendered from the
    reply's own recompute; the page computes nothing. */

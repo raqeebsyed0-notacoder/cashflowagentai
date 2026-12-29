@@ -26,8 +26,10 @@ import pytest
 from cashflow import qa_chat, verification
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
+from preflight_helpers import onboard
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
+_ACCEPTED: dict[tuple[int, str], str] = {}
 
 
 @pytest.fixture()
@@ -48,7 +50,14 @@ def env(tmp_path, monkeypatch):
     tenant["email"] = "alpha@example.com"
     tenant["token"] = invite["token"]
     store.close()
-    yield server.server_address[1], tenant, tmp_path
+    # Bring the tenant to the minimum set so these tests exercise answers,
+    # not the pre-flight gate (which has its own tests).
+    port = server.server_address[1]
+    client = Client(port)
+    client.accept(tenant["email"], tenant["token"])
+    onboard(client)
+    _ACCEPTED[(port, tenant["email"])] = client.cookie
+    yield port, tenant, tmp_path
     server.shutdown()
     server.server_close()
 
@@ -92,6 +101,10 @@ class Client:
         return self.request("GET", path)
 
     def accept(self, email: str, token: str) -> None:
+        cached = _ACCEPTED.get((self.port, email))
+        if cached:
+            self.cookie = cached
+            return
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
             conn.request("POST", "/invite/accept",
