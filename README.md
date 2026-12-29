@@ -203,7 +203,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── docs/CI.md
 ├── docs/MONITORING.md
 ├── docs/ROLLBACK.md
-.github/workflows/ci.yml
+├── .github/workflows/ci.yml
 ├── fleet/README.md
 ├── fleet/collect_delegation.py
 ├── fleet/dag_lib.py
