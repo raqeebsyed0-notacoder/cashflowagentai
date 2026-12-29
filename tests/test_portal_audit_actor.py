@@ -112,7 +112,7 @@ def prepare(port, token, tenant_id=None):
 
 
 def csrf(port, cookie):
-    status, body, _ = call(port, "GET", "/room", headers={"Cookie": cookie})
+    status, body, _ = call(port, "GET", "/portal", headers={"Cookie": cookie})
     assert status == 200, body
     match = CSRF_RE.search(body)
     assert match, body

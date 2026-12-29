@@ -88,10 +88,14 @@ def test_two_tenant_isolation_and_bridge_quota(env):
     status, _, _ = call(port, "POST", "/agent/approve", {},
         {"Authorization": f"Bearer {sess_a}", "X-Tenant-Id": tid_a})
     assert status == 404
-    # Tenant A room sees pack, tenant B room does not
-    status, body_a, _ = call(port, "GET", "/room", headers={"Cookie": cookie_a})
+    # /room is the Aurora dashboard for both tenants; no pack leaks into it.
+    for cookie in (cookie_a, cookie_b):
+        status, body, _ = call(port, "GET", "/room", headers={"Cookie": cookie})
+        assert status == 200 and "Qafloor" in body and pack_id not in body
+    # Tenant A portal sees the pack, tenant B portal does not
+    status, body_a, _ = call(port, "GET", "/portal", headers={"Cookie": cookie_a})
     assert status == 200 and pack_id in body_a
-    status, body_b, _ = call(port, "GET", "/room", headers={"Cookie": cookie_b})
+    status, body_b, _ = call(port, "GET", "/portal", headers={"Cookie": cookie_b})
     assert status == 200 and pack_id not in body_b
     # Invite reuse refused, wrong email refused
     status, _, _ = call(port, "POST", "/invite/accept",

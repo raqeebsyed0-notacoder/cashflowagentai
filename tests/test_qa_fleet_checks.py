@@ -302,7 +302,7 @@ def test_room_shows_the_fleet_reference_checks(env):
     data = ask(client, client.csrf(), "what is the lowest balance?")
     figures = {item["area"]: item["figure"] for item in data["checks"]["checks"]}
 
-    status, page, _ = client.get("/room")
+    status, page, _ = client.get("/portal")
     assert status == 200
     assert "Fleet reference checks (separate sample)" in page
     for area, figure in figures.items():

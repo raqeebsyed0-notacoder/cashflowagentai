@@ -380,11 +380,14 @@ def test_chat_prepare_creates_a_pack_in_the_tenant_state(env):
     assert state["approvals"] == {}
     assert state["sends"] == {}
 
-    # The pack is visible to that tenant's room and still unapproved.
-    status, page, _ = client.get("/room")
+    # The pack is visible to that tenant's portal room and still unapproved;
+    # /room itself is the Aurora dashboard with the Qa panel.
+    status, page, _ = client.get("/portal")
     assert status == 200
     assert data["pack_id"] in page
     assert "Chat with Qa" in page
+    status, dash, _ = client.get("/room")
+    assert status == 200 and "Qafloor" in dash and data["pack_id"] not in dash
 
     status, data2, _ = client.json("/chat", {
         "message": "prepare a pack to confirm the payment date",
@@ -422,9 +425,11 @@ def test_room_links_to_chat_for_tenants_only(env):
     port, tenants, _ = env
     alpha = Client(port)
     alpha.accept(tenants["alpha"]["email"], tenants["alpha"]["token"])
-    status, page, _ = alpha.get("/room")
+    status, page, _ = alpha.get("/portal")
     assert status == 200
     assert "Chat with Qa" in page
+    status, dash, _ = alpha.get("/room")
+    assert status == 200 and "Ask Qafloor" in dash
 
     # The public demo has no tenant session and must not offer chat.
     demo = Client(port)

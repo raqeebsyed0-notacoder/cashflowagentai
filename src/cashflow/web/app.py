@@ -63,26 +63,19 @@ from cashflow.notify import HireNotifier  # noqa: E402
 from cashflow.web import chat as chat_ui  # noqa: E402
 from cashflow.web import hire as hire_ui  # noqa: E402
 from cashflow.web import settings as settings_ui  # noqa: E402
+from cashflow.web import dashboard as dashboard_ui  # noqa: E402
 
 ALLOWED_DECISIONS = ("approve", "reject")
 REVIEW_PREFIX = "/review"
-PREVIEW_PREFIX = "/dashboard"
-PREVIEW_DIR = STATIC_DIR / "qafloor-preview"
-PREVIEW_CONTENT_TYPES = {
-    ".html": "text/html; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".ttf": "font/ttf",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".mp4": "video/mp4",
-}
-# The mockup page uses inline style attributes for its stagger delays and one
-# inline script for the Ask Qafloor panel. Everything else stays first-party.
-PREVIEW_CSP = (
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'none'; "
-    "form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+DASHBOARD_PREFIX = "/static/qafloor-dashboard"
+DASHBOARD_DIR = STATIC_DIR / "qafloor-dashboard"
+# The Aurora dashboard page uses inline style attributes for its stagger
+# delays and one first-party script for the Ask Qafloor panel, which posts
+# same-origin JSON to /chat. Nothing loads cross-origin.
+DASHBOARD_CSP = (
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+    "img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; "
+    "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 STATIC_CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
@@ -91,6 +84,7 @@ STATIC_CONTENT_TYPES = {
     ".png": "image/png",
     ".ttf": "font/ttf",
     ".woff2": "font/woff2",
+    ".mp4": "video/mp4",
 }
 DEFAULT_PORT = 8123
 
@@ -515,6 +509,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, payload)
         elif path == "/room":
             self.handle_room_get()
+        elif path == "/portal":
+            self.handle_portal_room_get()
         elif path == "/chat":
             self.handle_chat_get()
         elif path == "/hire":
@@ -554,12 +550,12 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
         elif path == "/login":
             self.handle_login_get()
-        elif path == PREVIEW_PREFIX or path.startswith(PREVIEW_PREFIX + "/"):
-            self.serve_preview(path)
+        elif path == "/dashboard" or path.startswith("/dashboard/"):
+            self._redirect("/room")
         elif path.startswith("/static/"):
             self.serve_static(path[len("/static/"):])
         elif path in ("/", "/index.html"):
-            self._redirect(PREVIEW_PREFIX + "/")
+            self._redirect("/room")
         else:
             self._send(404, b"<html><body><h1>404 not found</h1></body></html>")
 
@@ -574,6 +570,8 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_agent_post(path[len("/agent/"):])
         elif path.startswith("/room/"):
             self.handle_room_post(path[len("/room/"):])
+        elif path.startswith("/portal/"):
+            self.handle_room_post(path[len("/portal/"):])
         elif path.startswith("/approval/"):
             self.handle_approval_post(path.split("/", 2)[2])
         elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
@@ -1471,6 +1469,19 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- portal approval room -------------------------------------------- #
     def handle_room_get(self, notice: str = "", status: int = 200) -> None:
+        """GET /room: the signed-in tenant's Aurora dashboard.
+
+        A tenant session always gets the dashboard; a director login (no
+        tenant session) keeps the approval room. No session is refused 401.
+        """
+        tenant = self._signed_in_tenant()
+        if tenant is not None:
+            self._serve_tenant_dashboard(tenant)
+            return
+        self.handle_portal_room_get(notice, status)
+
+    def handle_portal_room_get(self, notice: str = "", status: int = 200) -> None:
+        """GET /portal: the approval room for tenants and the director."""
         if not self._director_authenticated("viewer"):
             return
         body = render_template(
@@ -1528,23 +1539,56 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send(404, "<html><body><h1>404 not found</h1></body></html>")
             return
-        self.handle_room_get(notice, status=200 if ok else 409)
+        self.handle_portal_room_get(notice, status=200 if ok else 409)
+
+    # -- tenant Aurora dashboard ------------------------------------------ #
+    def _serve_tenant_dashboard(self, principal: dict) -> None:
+        """Serve the approved Aurora dashboard to a signed-in tenant.
+
+        Every figure is rendered per request from the forecast code; the Qa
+        panel posts to /chat with this tenant's conversation CSRF token.
+        HEAD never writes a conversation record.
+        """
+        session_key = f"tenant-{principal['tenant_id']}"
+        record = qa_chat.load_conversation(session_key)
+        if record is None and self.command != "HEAD":
+            record = {
+                "session_key": session_key,
+                "csrf": qa_chat.new_csrf(),
+                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "messages": [],
+            }
+            try:
+                qa_chat.save_conversation(session_key, record)
+            except qa_chat.ChatStateError:
+                record = None
+        csrf = record["csrf"] if record else ""
+        tenant_name = ""
+        store = _tenant_store()
+        if store is not None:
+            try:
+                tenant_name = str(store.get_tenant(principal["tenant_id"]).get("name") or "")
+            except Exception:
+                tenant_name = ""
+            finally:
+                store.close()
+        if not tenant_name:
+            tenant_name = str(principal.get("email") or "")
+        initials = "".join(part[0].upper() for part in tenant_name.replace("@", " ").split()[:2]) or "Q"
+        can_act = str(principal.get("role") or "viewer") in ("director", "owner")
+        review = getattr(self.session, "review", None)
+        scenario_id = str(getattr(review, "scenario_id", "") or "")
+        page = dashboard_ui.render_dashboard_page(
+            tenant_name=tenant_name,
+            avatar_initials=initials,
+            can_chat=bool(csrf),
+            can_act=can_act,
+            review_scenario_id=scenario_id,
+            csrf=csrf,
+        )
+        self._send(200, page, csp=DASHBOARD_CSP)
 
     # -- static ------------------------------------------------------------ #
-    def serve_preview(self, path: str) -> None:
-        """Serve the Qafloor dashboard mockup under /dashboard/ (public, sample data only)."""
-        if path == PREVIEW_PREFIX:
-            self._redirect(PREVIEW_PREFIX + "/")
-            return
-        name = path[len(PREVIEW_PREFIX) + 1:] or "index.html"
-        target = (PREVIEW_DIR / name).resolve()
-        root = str(PREVIEW_DIR.resolve()) + "/"
-        if not str(target).startswith(root) or not target.is_file():
-            self._send(404, "<html><body><h1>404 not found</h1></body></html>")
-            return
-        ctype = PREVIEW_CONTENT_TYPES.get(target.suffix, "application/octet-stream")
-        self._send(200, target.read_bytes(), ctype, csp=PREVIEW_CSP if target.suffix == ".html" else None)
-
     def serve_static(self, filename: str) -> None:
         # Northflank deploys from a GitHub text snapshot, which cannot carry
         # the selected logo PNG binary. Its exact bytes ship as base64 text
