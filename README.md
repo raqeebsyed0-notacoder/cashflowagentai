@@ -200,6 +200,10 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── artifacts/README.md
 ├── docs/hermes-surface.md
 ├── docs/security-floor.md
+├── docs/CI.md
+├── docs/MONITORING.md
+├── docs/ROLLBACK.md
+.github/workflows/ci.yml
 ├── fleet/README.md
 ├── fleet/collect_delegation.py
 ├── fleet/dag_lib.py
@@ -284,6 +288,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/README.md
 ├── src/cashflow/web/app.py
 ├── src/cashflow/web/chat.py
+├── src/cashflow/web/dashboard.py
 ├── src/cashflow/web/checks_ui.py
 ├── src/cashflow/web/hire.py
 ├── src/cashflow/web/settings.py
@@ -292,6 +297,15 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/static/euphoria-logo.svg
 ├── src/cashflow/web/static/qafloor-selected-logo-05.png
 ├── src/cashflow/web/static/qafloor-selected-logo-05.png.b64
+├── src/cashflow/web/static/qafloor-dashboard/app.js
+├── src/cashflow/web/static/qafloor-dashboard/fonts.css
+├── src/cashflow/web/static/qafloor-dashboard/index.html
+├── src/cashflow/web/static/qafloor-dashboard/assets/qafloor-bg.mp4
+├── src/cashflow/web/static/qafloor-dashboard/assets/qafloor-bg-poster.jpg
+├── src/cashflow/web/static/qafloor-dashboard/fonts/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuFuYMZg.ttf
+├── src/cashflow/web/static/qafloor-dashboard/fonts/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuGKYMZg.ttf
+├── src/cashflow/web/static/qafloor-dashboard/fonts/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuI6fMZg.ttf
+├── src/cashflow/web/static/qafloor-dashboard/fonts/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfMZg.ttf
 ├── src/cashflow/web/static/fonts/PlayfairDisplay-Bold.ttf
 ├── src/cashflow/web/static/fonts/PlayfairDisplay-Regular.ttf
 ├── src/cashflow/web/static/fonts/Questrial-Regular.ttf
@@ -327,6 +341,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_demo_case.py
 ├── tests/test_demo_cli.py
 ├── tests/test_demo_gate.py
+├── tests/test_dashboard_perf.py
+├── tests/test_dashboard_render.py
 ├── tests/test_director_review.py
 ├── tests/test_expansion_scenario.py
 ├── tests/test_expiry_sweep.py
@@ -349,6 +365,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_readme_paths.py
 ├── tests/test_samples.py
 ├── tests/test_tenant_brain.py
+├── tests/test_tenant_dashboard.py
 ├── tests/test_timeline_acceptance.py
 ├── tests/test_session_env_wiring.py
 ├── tests/test_settlement.py

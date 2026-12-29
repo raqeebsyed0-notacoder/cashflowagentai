@@ -9,8 +9,19 @@ run the rollback.
 - Host: Northflank, serving the Qafloor beta portal dashboard at
   https://web--qafloor-beta-portal--7kbbg2g652k6.code.run
 - The app builds from the main branch. A push to main starts a rebuild that takes
-  80 to 120 seconds before the new build is serving.
-- The build is the code on main. There is no separate release tag to switch to.
+  80 to 120 seconds before the new build is serving. Northflank CI/CD is on, builds
+  main and always serves the latest build.
+- Northflank keeps the recent builds (9 were listed on 2026-12-29). The console
+  has a "Deploy earlier build" action that redeploys a previous build without a
+  code change.
+- The platform health probe is GET /health on port 8123 (already configured,
+  passing).
+- Hosting console access is held by Muse. Any console action is requested through
+  Raqeeb.
+- Storage: a 6 GB volume named qafloor-beta-data is mounted at /data. The tenant
+  database, chat state, audit log and outbox live under /data/qafloor. A redeploy
+  or restart keeps the volume. The build is the code on main; there is no separate
+  release tag to switch to.
 
 ## Who decides
 
@@ -56,6 +67,15 @@ git show <sha> --stat
 ```
 
 ## Roll back
+
+Two paths. Use path A when the console is reachable; use path B when the problem
+is in the repo and the fix should be visible in git.
+
+Path A, fast (console, no code change): ask Muse through Raqeeb to open the
+Northflank service and use "Deploy earlier build" on the last good build. Then run
+the verification curls below and record the build commit in the drill record.
+
+Path B, code revert:
 
 1. Check out main and confirm the working tree is clean. Do not start with
    uncommitted work: `git status --short`.
@@ -117,9 +137,16 @@ reverting code restores the code exactly. It does not undo data the bad version
 wrote. If the bad version changed data, a code rollback may leave that data in
 place. Confirm with Raqeeb before treating a rollback as a full recovery.
 
-QAFLOOR_TENANT_DB is not set on the host. /invite/accept returns 503 and a live
-signed-in session cannot be observed. A rollback cannot fix that, and a passing
-/health does not prove tenant onboarding works.
+Tenant data lives on the /data volume, outside the build. A code rollback does not
+touch it. Deleting or changing data is Raqeeb's call and is never part of a
+rollback.
+
+Host settings as inspected by Muse on 2026-12-29: volume qafloor-beta-data (6 GB)
+mounted /data; QAFLOOR_TENANT_DB, state, audit, outbox and brain paths set under
+/data/qafloor; CASHFLOW_COOKIE_SECURE=1; CASHFLOW_DIRECTOR_TOKEN present;
+CASHFLOW_AGENT_TOKEN absent, so the agent bridge is off on the live host. A
+passing /health does not prove sign-in works; check /invite/accept with a bogus
+token (expect 401, not 503) after any env change.
 
 ## Drill record
 

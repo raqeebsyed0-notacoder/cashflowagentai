@@ -58,15 +58,20 @@ to roll back.
 
 ## Known gaps
 
-- No uptime monitor or alert channel is configured yet. The probes above are a
-  manual checklist. Nothing in the repository runs them on a schedule, and a
-  checklist nobody runs is not evidence that the site is healthy. When a monitor
-  is added, it must run these same probes every 5 minutes and alert on two
-  consecutive failures.
-- QAFLOOR_TENANT_DB is not set on the host. /invite/accept returns 503, so invite
-  onboarding is broken on the live host, and a live signed-in session cannot be
-  created or observed. Tenant data and sign-in are unverified. A /health 200 does
-  not change that.
+- No HTTP uptime monitor or alert channel is configured yet (Northflank has none
+  built in; its platform health probe only checks GET /health on port 8123 and
+  does not alert a person). The probes above are a manual checklist. Nothing in
+  the repository runs them on a schedule, and a checklist nobody runs is not
+  evidence that the site is healthy. An external checker is needed; a scheduled
+  GitHub check on the same probes is the free option.
+- Host settings changed on 2026-12-29 (Muse): volume qafloor-beta-data (6 GB)
+  mounted /data, tenant, state, audit, outbox and brain env vars set under
+  /data/qafloor, CASHFLOW_COOKIE_SECURE=1. Live check same day: a bogus invite
+  returns 401 (invite invalid), no longer 503, so the tenant store is live.
+  CASHFLOW_AGENT_TOKEN is still absent, so the agent bridge is off live.
+- TLS is managed by code.run; the Northflank console shows no expiry date and no
+  auto-renew switch, so renewal cannot be verified from our side. The observed
+  certificate expires 2027-02-11; probe 5 watches it from outside.
 - Monitoring uses anonymous requests only. There is no synthetic signed-in probe,
   so the dashboard as a signed-in user sees it is not checked here.
 - Not monitored by this document: agent run history, audit log writes, outbound
