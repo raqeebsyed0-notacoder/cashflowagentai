@@ -105,19 +105,37 @@ def health_report() -> dict[str, Any]:
     return {"ok": not failed, "checks": checks, "failed": failed}
 
 
-def health_response() -> tuple[int, str]:
-    """The HTTP status and body for /health.
+def _detail(report: dict[str, Any]) -> str:
+    return "; ".join(
+        f"{name} {report['checks'][name]['reason']}" for name in report["failed"]
+    )
 
-    Healthy is the historical 200 "ok" so the documented probe keeps working.
-    Unhealthy is 503 with the failing components and their reason codes.
+
+def health_response() -> tuple[int, str]:
+    """Readiness answer for GET /ready: 503 with the failing components.
+
+    Never used as the process liveness probe. The hosting platform probes
+    /health; a 503 there takes every route offline with "no healthy upstream",
+    so readiness lives on its own path for monitors.
     """
     report = health_report()
     if report["ok"]:
         return 200, "ok"
-    detail = "; ".join(
-        f"{name} {report['checks'][name]['reason']}" for name in report["failed"]
-    )
-    return 503, f"unhealthy: {detail}"
+    return 503, f"unhealthy: {_detail(report)}"
+
+
+def liveness_response() -> tuple[int, str]:
+    """Liveness answer for GET /health: always 200 while the process answers.
+
+    Body is "ok" when every component is ready and "degraded: <detail>" when
+    one is not, with component names and reason codes only. A degraded body
+    must never turn the platform probe red, because the platform answers 503
+    for the whole site when a probe fails.
+    """
+    report = health_report()
+    if report["ok"]:
+        return 200, "ok"
+    return 200, f"degraded: {_detail(report)}"
 
 
 def prepare_storage() -> list[str]:

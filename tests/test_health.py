@@ -73,18 +73,33 @@ def test_health_ok_when_storage_and_sweep_are_ready(env) -> None:
     status, _headers, body = request(env["port"])
     assert status == 200, body
     assert body.strip() == "ok"
+    rstatus, _headers, rbody = request(env["port"], path="/ready")
+    assert rstatus == 200, rbody
+    assert rbody.strip() == "ok"
+
+
+def test_health_stays_200_when_a_component_fails(env, monkeypatch) -> None:
+    # /health is the platform liveness probe and must never go red, or the
+    # platform answers 503 for the whole site; /ready carries the 503.
+    monkeypatch.setenv("QAFLOOR_TENANT_DB", str(env["tmp"] / "gone.db"))
+    status, _headers, body = request(env["port"])
+    assert status == 200
+    assert body.startswith("degraded: tenant_db missing")
+    rstatus, _headers, rbody = request(env["port"], path="/ready")
+    assert rstatus == 503
+    assert "tenant_db missing" in rbody
 
 
 def test_health_503_when_tenant_db_missing(env, monkeypatch) -> None:
     monkeypatch.setenv("QAFLOOR_TENANT_DB", str(env["tmp"] / "gone.db"))
-    status, _headers, body = request(env["port"])
+    status, _headers, body = request(env["port"], path="/ready")
     assert status == 503
     assert "tenant_db missing" in body
 
 
 def test_health_503_when_audit_missing(env) -> None:
     env["audit"].unlink()
-    status, _headers, body = request(env["port"])
+    status, _headers, body = request(env["port"], path="/ready")
     assert status == 503
     assert "audit missing" in body
 
@@ -92,7 +107,7 @@ def test_health_503_when_audit_missing(env) -> None:
 def test_health_503_when_sweep_stopped(env) -> None:
     env["stop"].set()
     assert wait_until(lambda: sweep_status()["running"] is False)
-    status, _headers, body = request(env["port"])
+    status, _headers, body = request(env["port"], path="/ready")
     assert status == 503
     assert "sweep stopped" in body
 
@@ -101,7 +116,7 @@ def test_health_503_when_sweep_tick_is_stale(env, monkeypatch) -> None:
     # The sweep ticks every 60s; age the last tick past the 2x interval grace
     # without waiting for a tick that never comes.
     monkeypatch.setitem(expiry_sweep._STATUS, "last_tick", time.time() - 100000)
-    status, _headers, body = request(env["port"])
+    status, _headers, body = request(env["port"], path="/ready")
     assert status == 503
     assert "sweep stale" in body
 
@@ -110,7 +125,7 @@ def test_health_503_when_last_sweep_tick_errored(env, monkeypatch) -> None:
     monkeypatch.setitem(
         expiry_sweep._STATUS, "last_error", "deletion sweep: RuntimeError: boom"
     )
-    status, _headers, body = request(env["port"])
+    status, _headers, body = request(env["port"], path="/ready")
     assert status == 503
     assert "sweep last_tick_error" in body
 
@@ -121,16 +136,19 @@ def test_health_body_carries_no_tenant_data(env) -> None:
     store.close()
     status, _headers, body = request(env["port"])
     assert status == 200
-    assert "Secret Customer Name" not in body
-    assert str(env["db"]) not in body
-    assert "tenants.db" not in body
-    assert tenant["id"] not in body
+    rstatus, _headers, rbody = request(env["port"], path="/ready")
+    assert rstatus == 200
+    for text in (body, rbody):
+        assert "Secret Customer Name" not in text
+        assert str(env["db"]) not in text
+        assert "tenants.db" not in text
+        assert tenant["id"] not in text
 
 
 def test_health_head_mirrors_get_and_keeps_content_length(env, monkeypatch) -> None:
     monkeypatch.setenv("QAFLOOR_TENANT_DB", str(env["tmp"] / "gone.db"))
-    get_status, _headers, get_body = request(env["port"])
-    head_status, head_headers, head_body = request(env["port"], method="HEAD")
+    get_status, _headers, get_body = request(env["port"], path="/ready")
+    head_status, head_headers, head_body = request(env["port"], method="HEAD", path="/ready")
     assert head_status == get_status == 503
     assert head_body == ""
     assert int(head_headers["content-length"]) == len(get_body.encode("utf-8"))
@@ -164,6 +182,6 @@ def test_health_report_lists_every_failed_component(env, monkeypatch) -> None:
 def test_reset_sweep_status_clears_the_probe(env) -> None:
     reset_sweep_status()
     assert sweep_status()["running"] is False
-    status, _headers, body = request(env["port"])
+    status, _headers, body = request(env["port"], path="/ready")
     assert status == 503
     assert "sweep stopped" in body

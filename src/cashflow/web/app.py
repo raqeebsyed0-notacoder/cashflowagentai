@@ -72,7 +72,7 @@ from cashflow.tenancy import (  # noqa: E402
 )
 from cashflow.notify import HireNotifier  # noqa: E402
 from cashflow.audit import AuditTrail, default_audit_path  # noqa: E402
-from cashflow.health import health_response, prepare_storage  # noqa: E402
+from cashflow.health import health_response, liveness_response, prepare_storage  # noqa: E402
 from cashflow.paths import tenant_db_path  # noqa: E402
 from cashflow.import_csv import DATA_LABELS, preview_csv  # noqa: E402
 from cashflow.web import admin_invites  # noqa: E402
@@ -609,6 +609,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 (matches http.server)
         path = urlparse(self.path).path
         if path == "/health":
+            # Platform liveness probe: always 200 while the process answers.
+            status, body = liveness_response()
+            self._send(status, body, "text/plain; charset=utf-8")
+        elif path == "/ready":
+            # Readiness for monitors: 503 with the failing component names.
             status, body = health_response()
             self._send(status, body, "text/plain; charset=utf-8")
         elif path == "/import":
