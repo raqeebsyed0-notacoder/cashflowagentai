@@ -1,0 +1,43 @@
+Qafloor backup restore drill - saved output
+==========================================
+
+Date: 2026-12-29 17:57 +03 (UTC+0300)
+Repo: work/qf-prod @ 9ec689a (drill fix committed in 19f220d)
+Scope: scratch directories only. The live data volume is never passed to the drill.
+
+Verify command from the task, with the scratch dir filled in:
+  cd /home/euphoria/euphoria-v2/work/qf-prod
+  python scripts/qafloor_backup_restore.py drill /tmp/qf-drill-$$
+Observed with the script fix (system Python 3.14.9):
+
+Case 1 - scratch data dir with data/audit.jsonl removed (the reported failure)
+  setup:   cp -r data/. /tmp/qf-ev1/ && rm -f /tmp/qf-ev1/audit.jsonl
+  command: python scripts/qafloor_backup_restore.py drill /tmp/qf-ev1
+  exit:    0
+  output:
+  {"checks": {"snapshot": {"bytes": 6183, "files": 16}, "tenant_b_deleted": true, "tenant_a_still_present": true, "restore": {"files": 16, "ok": true}, "audit_chain": "no audit file", "audit_records": 0, "tenant_a_logs_in_after_restore": true, "tenant_b_logs_in_after_restore": true, "tenant_a_after_restore": true, "tenant_b_after_restore": true}, "ok": true}
+
+Case 2 - scratch data dir with audit.jsonl present
+  setup:   cp -r data/. /tmp/qf-ev2/
+  command: python scripts/qafloor_backup_restore.py drill /tmp/qf-ev2
+  exit:    0
+  output:
+  {"checks": {"snapshot": {"bytes": 7463, "files": 17}, "tenant_b_deleted": true, "tenant_a_still_present": true, "restore": {"files": 17, "ok": true}, "audit_chain": "ok", "audit_records": 12, "tenant_a_logs_in_after_restore": true, "tenant_b_logs_in_after_restore": true, "tenant_a_after_restore": true, "tenant_b_after_restore": true}, "ok": true}
+
+Case 3 - tampered audit.jsonl (negative control, must fail)
+  setup:   cp -r data/. /tmp/qf-ev3/ then replace "detail":"ok" with "detail":"tampered" in the first record
+  command: python scripts/qafloor_backup_restore.py drill /tmp/qf-ev3
+  exit:    1
+  output:
+  {"checks": {"snapshot": {"bytes": 7464, "files": 17}, "tenant_b_deleted": true, "tenant_a_still_present": true, "restore": {"files": 17, "ok": false}, "audit_chain": "BROKEN: audit seq 1: stored hash does not match its content (record was rewritten)", "audit_records": 0, "tenant_a_logs_in_after_restore": true, "tenant_b_logs_in_after_restore": true, "tenant_a_after_restore": true, "tenant_b_after_restore": true}, "ok": false}
+
+Lock interpreter check (Python 3.12 clean venv built from requirements.lock)
+  - drill without audit.jsonl: exit 0, ok true, audit_chain "no audit file",
+    both tenants log in after restore
+  - drill with audit.jsonl: exit 0, ok true, audit_chain ok, 12 records
+  The runtime lock installs and passes on the Dockerfile's Python 3.12.
+
+Why the old result was wrong: the drill treated a missing audit.jsonl as a
+broken chain. The audit file is optional; restore and both tenant logins had
+already passed. The fix treats a missing file as a valid empty chain and still
+fails on a broken or rewritten chain (case 3).
