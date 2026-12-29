@@ -1,8 +1,9 @@
-# CashFlowEngine AI dependencies.
+# CashFlowEngine AI runtime dependencies.
 #
 # The calculation engine is stdlib-only. The MCP server
 # (cashflow.mcp_server) uses the official Python mcp SDK over stdio.
-# Tests need pytest, declared here and in requirements-dev.txt.
+# Test dependencies live in requirements-dev.txt, not here: the runtime
+# image and CI must not carry a test runner.
+# The locked set, with hashes, is requirements.lock.
 
 mcp==2.4.1
-pytest>=8.0
