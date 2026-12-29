@@ -153,7 +153,24 @@ token (expect 401, not 503) after any env change.
 Fill this in after a real rollback, and after the scheduled rehearsal. One block
 per attempt.
 
-Attempt 1
+Attempt 1 (rehearsal)
+
+- Date and time (UTC): 2026-12-29 13:30 (revert pushed), restore 13:34
+- Decided by (must be Raqeeb): Raqeeb, through the approved run plan (deploy node includes the rollback drill); executed by omh-tui under that plan
+- Bad commit SHA (rehearsal target): e757246 (performance and caching commit)
+- Revert commit: 16e4f7d
+- Pushed to main: yes, 6dac969..16e4f7d
+- CI run id and conclusion: 52531114124, failure. The revert was a clean code revert but the shared README listing test fails on the reverted tree (the revert restores 11 font files not listed in README.md). Driven through the git revert path this is the honest result; for a real incident the console path A ("Deploy earlier build") avoids changing the repo and is preferred.
+- /health: expected 200 with body ok, observed 200 (checked after restore)
+- /room: expected 401, observed 401 (after restore)
+- /dashboard/: expected 302 to /room, observed 302 -> /room (after restore)
+- fonts.css: expected 200, observed 200 (after restore)
+- Reverted state observed live: qafloor-bg.mp4 content-length 12430549, cache-control no-store (old behaviour back)
+- Restored: revert of the revert 97c09a9, CI run 52531844052 success; live mp4 248576 with cache-control public, max-age=31536000, immutable; `git diff --quiet 6dac969 97c09a9` exit 0 (tree identical to the good commit)
+- Time from decision to live old behaviour: about 2 minutes (push, rebuild, poll)
+- Outcome and any follow-up: drill passed on the live behaviour; the README listing test failure on a reverted tree is noted as a known rough edge of the git revert path. Prefer Northflank "Deploy earlier build" (path A) for incident rollback.
+
+Attempt 2
 
 - Date and time (UTC):
 - Decided by (must be Raqeeb):

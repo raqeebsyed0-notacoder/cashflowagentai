@@ -201,6 +201,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── docs/hermes-surface.md
 ├── docs/security-floor.md
 ├── docs/CI.md
+├── docs/PRODUCTION_AUDIT.md
 ├── docs/MONITORING.md
 ├── docs/ROLLBACK.md
 ├── .github/workflows/ci.yml
