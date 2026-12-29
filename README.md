@@ -388,6 +388,33 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_web_server_lifecycle.py
 ```
 
+2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:
+
+```text
+├── Qafloor_Championship_Deck_v2.pdf
+├── artifacts/Qafloor_Championship_Deck_v2.pdf
+├── deck/QA-REPORT.md
+├── deck/build_deck.py
+├── deck/deck.html
+├── deck/fonts/IBMPlexMono-Regular.ttf
+├── deck/fonts/Inter-Bold.ttf
+├── deck/fonts/Inter-Regular.ttf
+├── deck/fonts/Inter.ttf
+├── deck/fonts/PlayfairDisplay-Bold.ttf
+├── deck/fonts/PlayfairDisplay-Italic.ttf
+├── deck/fonts/PlayfairDisplay-Regular.ttf
+├── deck/logo/euphoria-logo-final-dark-bg.png
+├── deck/logo/euphoria-logo-final-light-bg.png
+├── docs/cost-per-day-2026-12-29.md
+├── docs/hosting-direction-2026-12-29.md
+├── docs/pricing-considerations-2026-12-29.md
+├── docs/pricing-decision-2026-12-29.md
+├── docs/pricing-proposal-2026-12-29.md
+├── src/cashflow/health.py
+├── src/cashflow/paths.py
+└── src/cashflow/web/asset_version.py
+```
+
 ```text
 ├── frontend/ (source and the prebuilt front-door build)
 ├── frontend/components.json
