@@ -1,0 +1,75 @@
+# Monitoring
+
+This note says what to check on the live Qafloor beta portal, how often, what
+counts as a failure, who is alerted, and what to do next. It is the monitoring
+plan for the host at
+https://web--qafloor-beta-portal--7kbbg2g652k6.code.run.
+
+## Cadence and alert rule
+
+- Check every 5 minutes.
+- A single failed probe is a warning. Recheck once after 5 minutes.
+- Two consecutive failures of the same probe is an alert.
+- Exception: /room returning 200 to an unauthenticated request is a security
+  failure, not a blip. Raise the alert immediately, even on the first failure.
+- An alert goes to Raqeeb, the owner. Techie, the builder seat, does the fix work
+  and prepares any change. Only Raqeeb approves a push to main or a rollback.
+
+## Probes and thresholds
+
+| # | Probe | Pass | Failure means |
+|---|-------|------|---------------|
+| 1 | GET /health | 200 and body exactly ok | The process is not serving or is unhealthy |
+| 2 | GET /room with no cookies | Must not be 200. Expected 401 | The auth boundary is open. Treat as urgent |
+| 3 | GET /dashboard/ | 302 with Location /room | Routing broke, or the dashboard is served without the redirect |
+| 4 | GET /static/qafloor-dashboard/fonts.css | 200 with content-type text/css | The asset path is broken or the server errors |
+| 5 | TLS certificate on the live host | Valid, notAfter 2027-02-11 | Expired, or fewer than 30 days left, or the wrong certificate |
+
+Probe 2 is checked without any cookie and without following a redirect. Probe 3 is
+checked without following the redirect, so the 302 and its Location are visible.
+
+## Checks by hand
+
+Run these when a probe fails, or when you want a reading without a monitor.
+
+```bash
+BASE=https://web--qafloor-beta-portal--7kbbg2g652k6.code.run
+
+curl -sS -o /dev/null -w '%{http_code}\n' "$BASE/health"
+curl -sS "$BASE/health"
+curl -sS -o /dev/null -w '%{http_code}\n' "$BASE/room"
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$BASE/dashboard/"
+curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' "$BASE/static/qafloor-dashboard/fonts.css"
+
+echo | openssl s_client -connect web--qafloor-beta-portal--7kbbg2g652k6.code.run:443 \
+  -servername web--qafloor-beta-portal--7kbbg2g652k6.code.run 2>/dev/null \
+  | openssl x509 -noout -dates
+```
+
+The TLS line should show notAfter=Feb 11 2027. Read it in UTC.
+
+## Recovery path
+
+If a probe fails twice and the cause is code, follow docs/ROLLBACK.md. The owner
+approves the rollback push. If the cause is a setting or a missing environment
+value, fix that instead and record why a rollback was not needed. If the portal
+does not recover within 15 minutes of the first failure, Raqeeb decides whether
+to roll back.
+
+## Known gaps
+
+- No uptime monitor or alert channel is configured yet. The probes above are a
+  manual checklist. Nothing in the repository runs them on a schedule, and a
+  checklist nobody runs is not evidence that the site is healthy. When a monitor
+  is added, it must run these same probes every 5 minutes and alert on two
+  consecutive failures.
+- QAFLOOR_TENANT_DB is not set on the host. /invite/accept returns 503, so invite
+  onboarding is broken on the live host, and a live signed-in session cannot be
+  created or observed. Tenant data and sign-in are unverified. A /health 200 does
+  not change that.
+- Monitoring uses anonymous requests only. There is no synthetic signed-in probe,
+  so the dashboard as a signed-in user sees it is not checked here.
+- Not monitored by this document: agent run history, audit log writes, outbound
+  mail, and the background job state. Those have no live check recorded here.
+- The dashboard performance budget is measured separately and is not a probe in
+  this list.
