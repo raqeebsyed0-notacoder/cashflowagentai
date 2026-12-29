@@ -240,3 +240,44 @@ footer code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
   .meta { grid-template-columns: 1fr; }
   .decision-group { flex-direction: column; }
 }
+
+/* decision history (/history) */
+.history-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0 8px;
+  font-size: 0.95rem;
+}
+.history-table th,
+.history-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+}
+.history-table thead th {
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.72;
+}
+.history-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.history-table .mono {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.inline-form {
+  display: inline;
+  margin: 0;
+}
+.linklike {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent, #3290ed);
+  text-decoration: underline;
+  cursor: pointer;
+}

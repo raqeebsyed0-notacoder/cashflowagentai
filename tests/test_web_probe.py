@@ -93,7 +93,17 @@ class ProbeClient:
     # -- session helpers ---------------------------------------------------- #
     def login(self) -> str:
         """Authenticate and return the ``Cookie`` header value."""
-        response = self.form("POST", "/login", {"director_token": DIRECTOR_TOKEN})
+        page = self.request("GET", "/login")
+        assert page.status == 200, f"sign-in page unavailable: {page.status}"
+        marker = 'name="csrf_token" value="'
+        start = page.body.find(marker)
+        assert start != -1, "the sign-in page must carry a csrf_token field"
+        start += len(marker)
+        token = page.body[start:page.body.find('"', start)]
+        response = self.form(
+            "POST", "/login",
+            {"director_token": DIRECTOR_TOKEN, "csrf_token": token},
+        )
         assert response.status == 302, f"login failed: {response.status} {response.body[:120]}"
         set_cookie = response.headers.get("set-cookie", "")
         assert set_cookie, "login must set a session cookie"
@@ -157,7 +167,17 @@ def test_get_approval_with_forged_cookie_is_401(probe) -> None:
 
 def test_login_issues_httponly_cookie_that_grants_the_screen(probe) -> None:
     client, session, _ = probe
-    login = client.form("POST", "/login", {"director_token": DIRECTOR_TOKEN})
+    page = client.request("GET", "/login")
+    assert page.status == 200
+    marker = 'name="csrf_token" value="'
+    start = page.body.find(marker)
+    assert start != -1, "the sign-in page must carry a csrf_token field"
+    start += len(marker)
+    token_field = page.body[start:page.body.find('"', start)]
+    login = client.form(
+        "POST", "/login",
+        {"director_token": DIRECTOR_TOKEN, "csrf_token": token_field},
+    )
     set_cookie = login.headers.get("set-cookie", "")
     assert "HttpOnly" in set_cookie
     assert "SameSite=Strict" in set_cookie
@@ -172,7 +192,15 @@ def test_login_issues_httponly_cookie_that_grants_the_screen(probe) -> None:
 
 def test_login_with_wrong_token_is_401(probe) -> None:
     client, _, _ = probe
-    response = client.form("POST", "/login", {"director_token": "not-the-token"})
+    page = client.request("GET", "/login")
+    assert page.status == 200
+    marker = 'name="csrf_token" value="'
+    start = page.body.find(marker) + len(marker)
+    token = page.body[start:page.body.find('"', start)]
+    response = client.form(
+        "POST", "/login",
+        {"director_token": "not-the-token", "csrf_token": token},
+    )
     assert response.status == 401
     assert "set-cookie" not in response.headers, "a failed login must not issue a session cookie"
 

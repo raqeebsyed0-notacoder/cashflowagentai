@@ -103,9 +103,16 @@ class Client:
         return self.request(method, path, urlencode(fields).encode("ascii"), merged)
 
     # -- session helpers ---------------------------------------------------- #
+
     def login(self) -> str:
-        """Authenticate as the Director and return the ``Cookie`` header value."""
-        response = self.form("POST", "/login", {"director_token": DIRECTOR_TOKEN})
+        """Authenticate and return the ``Cookie`` header value."""
+        page = self.request("GET", "/login")
+        assert page.status == 200, f"sign-in page unavailable: {page.status}"
+        token = login_csrf(page.body)
+        response = self.form(
+            "POST", "/login",
+            {"director_token": DIRECTOR_TOKEN, "csrf_token": token},
+        )
         assert response.status == 302, f"login failed: {response.status} {response.body[:120]}"
         set_cookie = response.headers.get("set-cookie", "")
         assert set_cookie.startswith(f"{web.DIRECTOR_COOKIE}="), f"login set no session cookie: {set_cookie!r}"
@@ -124,14 +131,20 @@ class Client:
 
 
 def csrf_from(body: str) -> str:
-    """Pull the hidden CSRF token out of a rendered approval page."""
-    start = body.find(CSRF_MARKER)
-    assert start != -1, "the approval form must carry a csrf_token field"
-    start += len(CSRF_MARKER)
+    """Pull the hidden CSRF token out of a rendered page."""
+    marker = 'name="csrf_token" value="'
+    start = body.find(marker)
+    assert start != -1, "the form must carry a csrf_token field"
+    start += len(marker)
     end = body.find('"', start)
     token = body[start:end]
     assert token, "the csrf_token field must not be empty"
     return token
+
+
+def login_csrf(body: str) -> str:
+    """Pull the hidden CSRF token out of the sign-in page."""
+    return csrf_from(body)
 
 
 def receipt_records(path: Path) -> dict:

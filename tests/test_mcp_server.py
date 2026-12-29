@@ -25,6 +25,8 @@ def server_params(tmp_path):
     env["PYTHONPATH"] = str(SRC)
     env["CASHFLOW_MCP_STATE_FILE"] = str(tmp_path / "mcp_state.json")
     env["CASHFLOW_AUDIT_FILE"] = str(tmp_path / "audit.jsonl")
+    # --yes is a non-interactive shortcut: the CLI refuses it without this.
+    env["CASHFLOW_TEST_MODE"] = "1"
     return StdioServerParameters(
         command=sys.executable, args=["-m", "cashflow.mcp_server"], env=env
     ), env
@@ -199,8 +201,23 @@ def test_director_approve_shows_pack_and_requires_confirmation(tmp_path):
     assert approved.returncode == 0, approved.stderr
 
 
+def test_director_approve_yes_flag_requires_test_mode(tmp_path):
+    pack, env = _prepare_pack(tmp_path, "confirm_payment_date")
+    env.pop("CASHFLOW_TEST_MODE", None)
+    out = subprocess.run(
+        [sys.executable, "-m", "cashflow.director_approve", "--yes", pack["pack_id"]],
+        env=env, capture_output=True, text=True)
+    assert out.returncode != 0
+    assert "Refused" in out.stderr
+    # Nothing was approved, so the send still refuses.
+    async def run(session, env2):
+        return payload(await session.call_tool("simulate_send", {"pack_id": pack["pack_id"]}))
+    assert asyncio.run(call(tmp_path, run))["ok"] is False
+
+
 def test_director_approve_yes_flag_labelled(tmp_path):
     pack, env = _prepare_pack(tmp_path, "confirm_payment_date")
+    env["CASHFLOW_TEST_MODE"] = "1"
     out = subprocess.run(
         [sys.executable, "-m", "cashflow.director_approve", "--yes", pack["pack_id"]],
         env=env, capture_output=True, text=True)

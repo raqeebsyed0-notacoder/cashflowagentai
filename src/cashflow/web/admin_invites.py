@@ -153,8 +153,11 @@ def invites_page(*, tenants: list[dict], selected: dict | None,
         )
 
     parts.append(
-        '<p class="helper"><a href="/room">Open the tenant room</a> · '
-        '<a href="/logout">Sign out</a></p>'
+        '<p class="helper"><a href="/room">Open the tenant room</a></p>'
+        '<form method="post" action="/logout" class="inline-form">'
+        '<input type="hidden" name="csrf_token" value="' + _esc(csrf_token) + '">'
+        '<button class="linklike" type="submit">Sign out</button>'
+        "</form>"
         "</section>"
     )
     return _shell("invites", "".join(parts))

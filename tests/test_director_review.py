@@ -393,7 +393,13 @@ class Probe:
         return self.request(method, path, urlencode(fields).encode("ascii"), merged)
 
     def login(self) -> str:
-        response = self.form("POST", "/login", {"director_token": PROBE_TOKEN})
+        page = self.request("GET", "/login")
+        assert page.status == 200, f"sign-in page unavailable: {page.status}"
+        match = re.search(r'name="csrf_token" value="([^"]+)"', page.body)
+        assert match, "the sign-in page must carry a csrf_token field"
+        response = self.form("POST", "/login",
+                            {"director_token": PROBE_TOKEN,
+                             "csrf_token": match.group(1)})
         assert response.status == 302, f"login failed: {response.status}"
         return response.headers["set-cookie"].split(";", 1)[0]
 

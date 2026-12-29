@@ -82,9 +82,19 @@ def call(port, method, path, body=None, form=False, cookie=None):
     return response.status, text, cookies
 
 
+def login_csrf(port):
+    status, body, _ = call(port, "GET", "/login")
+    assert status == 200, status
+    match = re.search(r'name="csrf_token" value="([^"]+)"', body)
+    assert match, body
+    return match.group(1)
+
+
 def login_director(port):
     status, _, cookies = call(
-        port, "POST", "/login", {"director_token": DIRECTOR_TOKEN}, form=True
+        port, "POST", "/login",
+        {"director_token": DIRECTOR_TOKEN, "csrf_token": login_csrf(port)},
+        form=True,
     )
     assert status == 302, status
     return "; ".join(cookies)
@@ -147,14 +157,16 @@ def test_accept_with_password_then_login(env):
     # A wrong password is refused and a correct one signs in.
     status, _, _ = call(
         port, "POST", "/login",
-        {"email": "guest@example.com", "password": "wrong-password"},
+        {"email": "guest@example.com", "password": "wrong-password",
+         "csrf_token": login_csrf(port)},
         form=True,
     )
     assert status == 401
 
     status, _, cookies = call(
         port, "POST", "/login",
-        {"email": "guest@example.com", "password": PASSWORD},
+        {"email": "guest@example.com", "password": PASSWORD,
+         "csrf_token": login_csrf(port)},
         form=True,
     )
     assert status == 302, status
@@ -274,7 +286,8 @@ def test_login_uses_live_tenant_when_email_reused(env):
 
     status, _, cookies = call(
         port, "POST", "/login",
-        {"email": "shared@example.com", "password": PASSWORD},
+        {"email": "shared@example.com", "password": PASSWORD,
+         "csrf_token": login_csrf(port)},
         form=True,
     )
     assert status == 302, status

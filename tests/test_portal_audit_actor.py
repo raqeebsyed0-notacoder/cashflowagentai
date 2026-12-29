@@ -23,6 +23,18 @@ OPERATOR_TOKEN = "operator-agent-token"
 CSRF_RE = re.compile(r'name="csrf_token" value="([0-9a-f]+)"')
 
 
+def login_csrf(port):
+    """GET /login and return its CSRF token (the app session token)."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request("GET", "/login")
+    resp = conn.getresponse()
+    body = resp.read().decode("utf-8")
+    assert resp.status == 200, body
+    match = CSRF_RE.search(body)
+    assert match, "the sign-in page must carry a csrf_token field"
+    return match.group(1)
+
+
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("CASHFLOW_MCP_STATE_FILE", str(tmp_path / "mcp.json"))
@@ -203,7 +215,7 @@ def test_shared_director_row_is_labelled_not_fabricated(env):
     pack = prepare(env["port"], OPERATOR_TOKEN)  # operator session, default state
     status, _, set_cookie = call(
         env["port"], "POST", "/login",
-        {"director_token": DIRECTOR_TOKEN},
+        {"director_token": DIRECTOR_TOKEN, "csrf_token": login_csrf(env["port"])},
         form=True,
     )
     assert status == 302

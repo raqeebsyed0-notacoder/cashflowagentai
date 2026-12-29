@@ -217,6 +217,12 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
         "<h1>Know when cash hits the floor. Move the date.</h1>",
         public_lede if read_only else tenant_lede,
         ("<p><a href='/chat'>Chat with Qa</a></p>" if chat_link else ""),
+        ("<p class='room-nav'><a href='/history'>Decision history</a>"
+         + ("" if read_only else
+            "<form method='post' action='/logout' class='inline-form'>"
+            "<input type='hidden' name='csrf_token' value='" + _esc(csrf_token) + "'>"
+            "<button class='linklike' type='submit'>Sign out</button></form>")
+         + "</p>"),
         "<section class='top-figures'>"
         "<div><p class='label'>Lowest balance, base case</p>"
         f"<div class='big mono'>{_esc(base['lowest'])}</div>"

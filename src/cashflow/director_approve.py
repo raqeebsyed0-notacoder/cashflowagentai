@@ -9,8 +9,9 @@ binds approval to pack_id plus the pack content hash at approval time.
 
 The director is shown the pack figures, draft, assumptions and content
 hash, and must type the pack_id or yes to approve. --yes skips the typed
-confirmation for tests and scripted demo only, and is labelled as such
-in the output.
+confirmation for tests and scripted demo only, and is refused unless a
+test-mode environment variable (CASHFLOW_TEST_MODE or QAFLOOR_TEST_MODE)
+is set. It is labelled as such in the output.
 
 Limit: the state file is director territory and unsigned. Anyone with
 write access to it can forge an approval. Accepted for this sample data
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from .mcp_server import _content_hash, audit_log, load_state, save_state, state_lock
@@ -32,6 +34,19 @@ LIMIT_LINE = (
     "write access can forge approval. Sample data prototype only, not "
     "production, not tamper proof."
 )
+
+# --yes is a non-interactive shortcut for tests and scripted demos. It is
+# refused unless an explicit test-mode variable is set, so a shell or a
+# scripted run cannot approve a pack just by passing a flag.
+TEST_MODE_ENV_VARS = ("CASHFLOW_TEST_MODE", "QAFLOOR_TEST_MODE", "TEST_MODE")
+
+
+def _test_mode_enabled() -> bool:
+    """True when an explicit test-mode variable is set to a truthy value."""
+    return any(
+        os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+        for name in TEST_MODE_ENV_VARS
+    )
 
 
 def _show_pack(pack: dict) -> None:
@@ -63,6 +78,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Skip typed confirmation. Tests and scripted demo only, labelled.",
     )
     args = parser.parse_args(argv)
+
+    # --yes is refused unless a test-mode variable is set: a plain shell must
+    # not be able to approve a pack without a human in the loop.
+    if args.yes and not _test_mode_enabled():
+        try:
+            audit_log("director_approve", "refused", pack_id=args.pack_id,
+                      reason="--yes requires a test-mode environment variable")
+        except Exception:
+            pass
+        print("Refused: --yes is for tests and scripted demo only. "
+              "Set CASHFLOW_TEST_MODE=1 when a non-interactive run is intended.",
+              file=sys.stderr)
+        return 1
 
     try:
         with state_lock():
@@ -104,17 +132,25 @@ def main(argv: list[str] | None = None) -> int:
                     print("Aborted: confirmation not given. Nothing approved.")
                     return 1
 
+            director_email = os.environ.get("CASHFLOW_DIRECTOR_EMAIL", "").strip()
+            approved_by = director_email or "director (portal stand-in command)"
             state["approvals"][args.pack_id] = {
                 "content_hash": content_hash,
-                "approved_by": "director (portal stand-in command)",
+                "approved_by": approved_by,
+                "approved_by_email": director_email,
+                "test_mode": args.yes,
             }
             save_state(state)
             audit_log("director_approve", "ok", pack_id=args.pack_id,
-                      content_hash=content_hash, yes_flag=args.yes)
-            print(
-                f"Approved {args.pack_id} at content hash {content_hash}. "
-                "Director-only stand-in for the portal. Sample data only."
-            )
+                      content_hash=content_hash, yes_flag=args.yes,
+                      test_mode=_test_mode_enabled())
+            if args.yes:
+                print(f"Approved {args.pack_id} at content hash {content_hash}. "
+                      "Director-only stand-in for the portal, approved in test "
+                      "mode with --yes (no typed confirmation). Sample data only.")
+            else:
+                print(f"Approved {args.pack_id} at content hash {content_hash}. "
+                      "Director-only stand-in for the portal. Sample data only.")
             print(LIMIT_LINE)
             return 0
     except Exception as exc:  # corrupt state, missing keys, IO errors

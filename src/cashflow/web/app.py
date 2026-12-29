@@ -120,11 +120,39 @@ DEFAULT_PORT = 8123
 
 
 def _cookie_secure() -> bool:
-    """HTTPS-only cookies. The host sets COOKIE_SECURE; accept either name."""
-    return any(
-        os.environ.get(name, "").strip() == "1"
-        for name in ("CASHFLOW_COOKIE_SECURE", "COOKIE_SECURE")
-    )
+    """HTTPS-only cookies by default.
+
+    The host sets CASHFLOW_COOKIE_SECURE=0 (or COOKIE_SECURE=0) only for a
+    deliberate plain-HTTP local run.  Unset must mean Secure: a session cookie
+    that travels over plain HTTP is the finding this default closes.
+    """
+    for name in ("CASHFLOW_COOKIE_SECURE", "COOKIE_SECURE"):
+        raw = os.environ.get(name, "").strip().lower()
+        if raw in ("0", "false", "no", "off"):
+            return False
+    return True
+
+
+def _director_session_ttl() -> int:
+    """Absolute director session lifetime in seconds (default one hour).
+
+    Read per issue so an operator can shorten it for a demo without a restart;
+    0 means the session expires as soon as it is issued.
+    """
+    raw = os.environ.get("CASHFLOW_DIRECTOR_SESSION_SECONDS", "").strip()
+    if not raw:
+        return _DIRECTOR_SESSION_TTL_SECONDS
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return _DIRECTOR_SESSION_TTL_SECONDS
+
+
+def _prune_director_sessions() -> None:
+    now = time.time()
+    for sid, expires in list(_DIRECTOR_SESSIONS.items()):
+        if expires <= now:
+            _DIRECTOR_SESSIONS.pop(sid, None)
 
 # --- DEF-3: Director authentication ----------
 # The single shared Director credential is read from the environment variable
@@ -140,7 +168,11 @@ _CSRF_TOKENS: dict[str, str] = {}
 
 DIRECTOR_COOKIE = "cashflow_director"
 _LOGIN_FAILS: dict[str, list[float]] = {}
-_DIRECTOR_SESSIONS: set[str] = set()
+# Director sessions are records, not a bare membership set: each carries the
+# absolute expiry the cookie's Max-Age advertises, so a cookie stops working
+# even if the browser keeps it. Expired entries are pruned on every use.
+_DIRECTOR_SESSIONS: dict[str, float] = {}
+_DIRECTOR_SESSION_TTL_SECONDS = 3600
 _LOGIN_FAIL_LIMIT = 10
 _LOGIN_WINDOW_SECONDS = 300
 _RATE_HITS: dict[str, list[float]] = {}
@@ -152,6 +184,48 @@ def _rate_limited(key: str, limit: int = 60, window: float = 60.0) -> bool:
     hits = [t for t in _RATE_HITS.get(key, []) if now - t < window]
     hits.append(now); _RATE_HITS[key] = hits
     return len(hits) > limit
+
+
+# --- login throttle, keyed by the account that is being signed in to ---------- #
+# The old key was the client IP. Behind a shared proxy every customer shared
+# one bucket, so one client could lock the director out. The key is now the
+# account: the tenant email, or the director credential being attempted. A
+# wrong guess is its own bucket, so one account's failures cannot touch
+# another's. Counters are pruned and cleared on success.
+def _prune_login_fails() -> None:
+    now = time.monotonic()
+    for key, hits in list(_LOGIN_FAILS.items()):
+        alive = [t for t in hits if now - t < _LOGIN_WINDOW_SECONDS]
+        if alive:
+            _LOGIN_FAILS[key] = alive
+        else:
+            _LOGIN_FAILS.pop(key, None)
+
+
+def _login_blocked(key: str) -> bool:
+    _prune_login_fails()
+    return len(_LOGIN_FAILS.get(key, ())) >= _LOGIN_FAIL_LIMIT
+
+
+def _login_record_failure(key: str) -> None:
+    now = time.monotonic()
+    hits = [t for t in _LOGIN_FAILS.get(key, ()) if now - t < _LOGIN_WINDOW_SECONDS]
+    hits.append(now)
+    _LOGIN_FAILS[key] = hits
+
+
+def _login_clear(key: str) -> None:
+    _LOGIN_FAILS.pop(key, None)
+
+
+def _login_key_for(form: dict[str, str]) -> str:
+    """Stable account key for whichever login form the POST carries."""
+    if form.get("email") or form.get("password"):
+        email = form.get("email", "").strip().lower()
+        return "tenant:" + email
+    # The director credential is the account: a wrong guess is a different
+    # account attempt, so spraying guesses cannot lock the real one out.
+    return "director:" + _sha256_hex(form.get("director_token", ""))[:32]
 
 def _tenant_store():
     db = os.environ.get("QAFLOOR_TENANT_DB", "")
@@ -228,22 +302,29 @@ def verify_agent_credential(supplied_bearer: str) -> bool:
 
 def mint_director_session() -> str:
     import secrets
+    _prune_director_sessions()
     sid = secrets.token_urlsafe(24)
-    _DIRECTOR_SESSIONS.add(sid)
+    _DIRECTOR_SESSIONS[sid] = time.time() + _director_session_ttl()
     sig = hmac.new(director_credential_hash().encode(), sid.encode(), hashlib.sha256).hexdigest()
     return f"{sid}.{sig}"
 
 
 def director_session_valid(value: str) -> bool:
     sid, dot, sig = (value or "").partition(".")
-    if not dot or sid not in _DIRECTOR_SESSIONS:
+    if not dot:
+        return False
+    expires = _DIRECTOR_SESSIONS.get(sid)
+    if expires is None:
+        return False
+    if expires <= time.time():
+        _DIRECTOR_SESSIONS.pop(sid, None)
         return False
     expected = hmac.new(director_credential_hash().encode(), sid.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(sig, expected)
 
 
 def revoke_director_session(value: str) -> None:
-    _DIRECTOR_SESSIONS.discard((value or "").partition(".")[0])
+    _DIRECTOR_SESSIONS.pop((value or "").partition(".")[0], None)
 
 
 def parse_cookie_header(header: str) -> dict[str, str]:
@@ -366,8 +447,14 @@ class AppraisalSession:
                 source=str(self.store.path),
             )
 
-    def decide(self, decision: str, by: str) -> dict:
-        """Run the approval, persist the receipt, and return the rendered record."""
+    def decide(self, decision: str, by: str, *, actor_user_id: str = "",
+               actor_email: str = "") -> dict:
+        """Run the approval, persist the receipt, and return the rendered record.
+
+        ``by`` is the signed-in actor's name or email.  When the caller knows
+        the user record it also passes the id and email, so the receipt names
+        the person rather than a typed label.
+        """
         invoice = self.invoice
         if decision == "approve":
             self.engine.approve(invoice, by=by)
@@ -378,6 +465,8 @@ class AppraisalSession:
             "decision": decision,
             "status": invoice.status,
             "approved_by": by,
+            "approved_by_user_id": actor_user_id,
+            "approved_by_email": actor_email,
             "at": _now(),
             "audit": [
                 entry
@@ -434,6 +523,25 @@ def audit_list_html(audit: list[dict]) -> str:
         for entry in audit
     )
     return f'<ul class="audit-list">{rows}</ul>'
+
+
+def _history_rows_html(rows: list[dict[str, str]]) -> str:
+    """Render the /history table rows, escaped, newest first already applied."""
+    if not rows:
+        return ('<tr><td colspan="5" class="muted">No decisions recorded yet. '
+                "The audit trail is empty.</td></tr>")
+    parts = []
+    for row in rows:
+        parts.append(
+            "<tr>"
+            f'<td class="mono">{html_escape(row["at"])}</td>'
+            f'<td>{html_escape(row["subject"])}</td>'
+            f'<td><span class="badge">{html_escape(row["decision"])}</span></td>'
+            f'<td>{html_escape(row["actor"])}</td>'
+            f'<td class="muted">{html_escape(row["detail"])}</td>'
+            "</tr>"
+        )
+    return "".join(parts)
 
 
 # --------------------------------------------------------------------------- #
@@ -557,6 +665,8 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_export_get()
         elif path == "/settings":
             self.handle_settings_get()
+        elif path == "/history":
+            self.handle_history_get()
         elif path == "/demo":
             self.handle_demo_get()
         elif path == "/terms":
@@ -574,23 +684,16 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/admin/invites":
             self.handle_admin_invites_get()
         elif path == "/logout":
-            # HEAD must stay side-effect free: never revoke on a probe.
-            store = _tenant_store() if self.command != "HEAD" else None
-            if store is not None:
-                try: store.revoke_session(self._cookies().get(TENANT_COOKIE, ""))
-                finally: store.close()
-            self.send_response(302)
-            self.send_header("Location", "/login")
-            self.send_header("Content-Length", "0")
-            if self.command != "HEAD":
-                revoke_director_session(self._cookies().get(DIRECTOR_COOKIE, ""))
-                secure = "; Secure" if _cookie_secure() else ""
-                self.send_header("Set-Cookie", f"{DIRECTOR_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
-                self.send_header("Set-Cookie", f"{TENANT_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
-                self.send_header("Set-Cookie", f"{TENANT_ID_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
-            for name, value in SECURITY_HEADERS.items():
-                self.send_header(name, value)
-            self.end_headers()
+            # GET is refused: sign out is a state change and needs the form's
+            # CSRF token. The POST route is do_POST -> handle_logout_post.
+            self._send(
+                403,
+                "<html><body><h1>403 forbidden</h1>"
+                "<p>Sign out requires the confirmation form. "
+                "Use the Sign out button on the page.</p>"
+                "</body></html>",
+            )
+            return
         elif path == "/login":
             if self.command == "POST":
                 self.handle_login_post()
@@ -648,6 +751,8 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_settings_remove()
         elif path == "/login":
             self.handle_login_post()
+        elif path == "/logout":
+            self.handle_logout_post()
         elif path in ("/terms", "/privacy"):
             # Legal pages are static and read-only: a POST must not render them.
             self._send(405, "<html><body><h1>405 method not allowed</h1>"
@@ -657,6 +762,32 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send(404, b"<html><body><h1>404 not found</h1></body></html>")
 
+
+    def handle_logout_post(self) -> None:
+        """POST /logout: revoke the signed-in sessions and expire the cookies."""
+        form = self._read_form()
+        if not self._require_csrf(form):
+            return
+        cookies = self._cookies()
+        tenant_token = cookies.get(TENANT_COOKIE, "")
+        tenant_id = cookies.get(TENANT_ID_COOKIE, "")
+        if tenant_token and tenant_id:
+            store = _tenant_store()
+            if store is not None:
+                try:
+                    store.revoke_session(tenant_token)
+                finally:
+                    store.close()
+        revoke_director_session(cookies.get(DIRECTOR_COOKIE, ""))
+        # The response must start before any Set-Cookie header, or the status
+        # line lands after the headers and browsers see a malformed reply.
+        self.send_response(303)
+        self.send_header("Location", "/login")
+        self.send_header("Content-Length", "0")
+        self._clear_session_cookies()
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
+        self.end_headers()
 
     # -- agent HTTP bridge (test deployment) ------------------------------ #
     def _send_json(self, status, obj):
@@ -682,9 +813,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 store.authorize(token, tenant_id, "viewer")
                 store.consume_quota(tenant_id, 1, session_token=token)
-            except Exception as exc:
+            except Exception:
                 store.close()
-                self._send_json(403, {"ok": False, "reason": f"Tenant agent denied: {type(exc).__name__}"})
+                # Generic text: the exception class is internal detail and
+                # must not reach the browser.
+                self._send_json(403, {"ok": False, "reason": "Tenant agent denied."})
                 return
             store.close()
             session_key = f"tenant-{tenant_id}"
@@ -958,7 +1091,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         decision = form.get("decision", "").lower()
-        by = form.get("by", "manager-1")
+        by, by_user, by_email = self._approval_actor(form)
         if decision not in ALLOWED_DECISIONS:
             self._send(
                 400,
@@ -980,7 +1113,7 @@ class Handler(BaseHTTPRequestHandler):
             self.session._decided = True
 
         try:
-            self.session.decide(decision, by)
+            self.session.decide(decision, by, actor_user_id=by_user, actor_email=by_email)
         except (PaymentGuardError, ValueError, InvariantError) as exc:
             # The decision did not land, so the invoice is still open for a
             # legitimate retry: release the lock before reporting the refusal.
@@ -995,6 +1128,77 @@ class Handler(BaseHTTPRequestHandler):
 
         # Re-render with the saved decision shown back to the manager.
         self.handle_approval_get(invoice_id)
+
+    # -- signed-in actor and decision history ------------------------------ #
+    def _approval_actor(self, form: dict[str, str]) -> tuple[str, str, str]:
+        """Return (approved_by, user_id, email) for the signed-in user.
+
+        A tenant session is authoritative: the signed-in tenant's email is
+        recorded and any client-supplied name in the form is ignored.  The
+        shared director credential has no user record, so it falls back to the
+        named director on the form -- the demo's one named director -- never
+        to a tenant email.
+        """
+        principal = getattr(self, "_tenant_principal", None)
+        if principal:
+            email = str(principal.get("email") or "").strip()
+            if email:
+                return email, str(principal.get("user_id") or ""), email
+        by = str(form.get("by") or "director (portal)").strip()
+        return by, "", ""
+
+    def handle_history_get(self) -> None:
+        """GET /history: decisions from the append-only audit trail.
+
+        Requires a signed-in director or tenant. The page is a read-only view
+        over the same hash-chained log the engine and the portal write to, so
+        what is listed is what would verify. A read failure is generic: the
+        parser or IO error is never echoed to the browser.
+        """
+        if not (self._director_authenticated("viewer") or self._signed_in_tenant()):
+            return
+        try:
+            from cashflow.audit import AuditTrail, default_audit_path
+
+            records = AuditTrail(default_audit_path()).read()
+        except Exception:
+            self._send(
+                500,
+                "<html><body><h1>500 history unavailable</h1>"
+                "<p>The audit trail could not be read. Nothing was changed.</p>"
+                "</body></html>",
+            )
+            return
+        rows: list[dict[str, str]] = []
+        for record in records:
+            kind = record.get("kind")
+            if kind == "transition" and record.get("to") in (Status.APPROVED, Status.REJECTED):
+                rows.append({
+                    "at": str(record.get("ts", "")),
+                    "subject": str(record.get("invoice", "")),
+                    "decision": ("Approved" if record.get("to") == Status.APPROVED
+                                 else "Rejected"),
+                    "actor": str(record.get("by", "")),
+                    "detail": str(record.get("detail", "")),
+                })
+            elif (kind == "mcp_tool_call"
+                  and record.get("tool") in ("portal_approve", "portal_reject")
+                  and record.get("detail") == "ok"):
+                rows.append({
+                    "at": str(record.get("ts", "")),
+                    "subject": str(record.get("pack_id", "")),
+                    "decision": ("Approved" if record.get("tool") == "portal_approve"
+                                 else "Rejected"),
+                    "actor": str(record.get("actor_email") or record.get("actor") or ""),
+                    "detail": f"pack {record.get('pack_id', '')}",
+                })
+        rows.reverse()  # newest first
+        body = render_template(
+            "history.html",
+            HISTORY_ROWS=_history_rows_html(rows),
+            HISTORY_COUNT=str(len(rows)),
+        )
+        self._send(200, body)
 
     # -- Director review GET --------------------------------------------- #
     def handle_review_get(self, path: str) -> None:
@@ -1125,9 +1329,9 @@ class Handler(BaseHTTPRequestHandler):
             }
             try:
                 qa_chat.save_conversation(session_key, record)
-            except qa_chat.ChatStateError as exc:
+            except qa_chat.ChatStateError:
                 self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
-                               f"<p>{type(exc).__name__}. The thread was not changed.</p>"
+                               "<p>The thread could not be saved. Nothing was changed.</p>"
                                "</body></html>")
                 return
         self._chat_page(record)
@@ -1195,9 +1399,9 @@ class Handler(BaseHTTPRequestHandler):
                 tenant_id=principal["tenant_id"],
             )
             record = qa_chat.append_messages(session_key, text, reply)
-        except qa_chat.ChatStateError as exc:
+        except qa_chat.ChatStateError:
             self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
-                           f"<p>{type(exc).__name__}. The thread was not changed.</p>"
+                           "<p>The thread could not be saved. Nothing was changed.</p>"
                            "</body></html>")
             return
         except Exception:
@@ -1585,8 +1789,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 prev = preview_csv(form.get("csv", ""), data_label=form.get("data_label", "sample"))
                 notice = f"Import preview: {len(prev.rows)} rows, {len(prev.errors)} errors, totals in {prev.totals_in} out {prev.totals_out}"
-            except Exception as exc:
-                notice = f"Import refused: {exc}"
+            except Exception:
+                # Generic text: a parser or IO message can carry file paths
+                # or input fragments, so the operator gets a fixed line and
+                # the detail stays in the server log.
+                notice = "Import refused. Check the file and try again; nothing was imported."
             self.handle_room_get(notice)
             return
         if action == "approve":
@@ -1831,6 +2038,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.end_headers()
 
+    def _clear_session_cookies(self) -> None:
+        """Expire the director and both tenant cookies on the same attributes
+        they were set with, so the browser drops them immediately."""
+        secure = "; Secure" if _cookie_secure() else ""
+        for name in (DIRECTOR_COOKIE, TENANT_COOKIE, TENANT_ID_COOKIE):
+            self.send_header(
+                "Set-Cookie",
+                f"{name}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}",
+            )
+
     def _admin_page(self, *, selected_tenant_id: str | None = None,
                     new_link: str | None = None, new_email: str | None = None,
                     new_expires_at: str | None = None,
@@ -2045,6 +2262,8 @@ class Handler(BaseHTTPRequestHandler):
             '<p>Director: enter the director token. Tenant: use the email and '
             "password you set when you accepted your invite.</p>"
             '<form method="post" action="/login">'
+            '<input type="hidden" name="csrf_token" value="'
+            f'{self.session._csrf_token}">'
             '<label for="director_token">Director token</label>'
             '<input id="director_token" type="password" name="director_token" '
             'autocomplete="current-password" required>'
@@ -2052,6 +2271,7 @@ class Handler(BaseHTTPRequestHandler):
             "</form>"
             '<hr class="login-rule">'
             '<form method="post" action="/login">'
+            f'<input type="hidden" name="csrf_token" value="{self.session._csrf_token}">'
             '<label for="email">Email</label>'
             '<input id="email" name="email" type="email" autocomplete="username" '
             'required>'
@@ -2071,8 +2291,25 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- login POST ----------------------------------------------------- #
 
+    def _require_csrf(self, form: dict[str, str]) -> bool:
+        """True when the form carries this session's CSRF token; else 403."""
+        supplied = form.get("csrf_token", "")
+        if not supplied or not hmac.compare_digest(supplied, self.session._csrf_token):
+            self._send(
+                403,
+                "<html><body><h1>403 forbidden</h1>"
+                "<p>Missing or invalid CSRF token. Reload the page and try again.</p>"
+                "</body></html>",
+            )
+            return False
+        return True
+
     def handle_login_post(self) -> None:
+        # CSRF is checked before the credential is verified: a cross-site
+        # POST cannot sign anyone in, and cannot probe the credential either.
         form = self._read_form()
+        if not self._require_csrf(form):
+            return
         if form.get("email") or form.get("password"):
             self.handle_tenant_login(form)
         else:
@@ -2080,16 +2317,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_director_login(self, form: dict[str, str]) -> None:
         token = form.get("director_token", "")
-        ip = self.client_address[0] if self.client_address else "unknown"
-        now = time.monotonic()
-        fails = [t for t in _LOGIN_FAILS.get(ip, []) if now - t < _LOGIN_WINDOW_SECONDS]
-        _LOGIN_FAILS[ip] = fails
-        if len(fails) >= _LOGIN_FAIL_LIMIT:
-            self._send(429, '<html><body><h1>429 too many attempts</h1></body></html>')
+        key = _login_key_for(form)
+        if _login_blocked(key):
+            self._send(429, '<html><body><h1>429 too many attempts</h1>'
+                           '<p>Try again later.</p></body></html>')
             return
         # Verify the submitted token against the configured credential.
         if not verify_director_credential(token):
-            _LOGIN_FAILS.setdefault(ip, []).append(now)
+            _login_record_failure(key)
             self._send(
                 401,
                 '<html><body><h1>401 unauthorized</h1>'
@@ -2097,16 +2332,20 @@ class Handler(BaseHTTPRequestHandler):
                 '</body></html>',
             )
             return
-        # Set the session cookie: HTTP-only, SameSite=Strict.  The value is the
-        # HMAC digest of the credential, never the credential itself.
+        _login_clear(key)
+        # Set the session cookie: HTTP-only, SameSite=Strict, with the same
+        # absolute expiry the session record carries (Max-Age), and Secure by
+        # default.  The value is the HMAC digest of the credential, never the
+        # credential itself.
         self.session._director_identity = "director (portal)"
+        ttl = _director_session_ttl()
+        secure = "; Secure" if _cookie_secure() else ""
         self.send_response(302)
         self.send_header("Location", "/room")
         self.send_header(
             "Set-Cookie",
-            "{}={}; HttpOnly; SameSite=Strict; Path=/{}".format(
-                DIRECTOR_COOKIE, mint_director_session(),
-                "; Secure" if _cookie_secure() else "",
+            "{}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}{}".format(
+                DIRECTOR_COOKIE, mint_director_session(), ttl, secure,
             ),
         )
         self.send_header("Content-Length", "0")
@@ -2118,13 +2357,10 @@ class Handler(BaseHTTPRequestHandler):
         """Tenant email+password sign-in. Sets the session cookie pair."""
         email = form.get("email", "")
         password = form.get("password", "")
-        ip = self.client_address[0] if self.client_address else "unknown"
-        key = f"tenant_login:{ip}"
-        now = time.monotonic()
-        fails = [t for t in _LOGIN_FAILS.get(key, []) if now - t < _LOGIN_WINDOW_SECONDS]
-        _LOGIN_FAILS[key] = fails
-        if len(fails) >= _LOGIN_FAIL_LIMIT:
-            self._send(429, '<html><body><h1>429 too many attempts</h1></body></html>')
+        key = _login_key_for(form)
+        if _login_blocked(key):
+            self._send(429, '<html><body><h1>429 too many attempts</h1>'
+                           '<p>Try again later.</p></body></html>')
             return
         store = _tenant_store()
         if store is None:
@@ -2135,7 +2371,7 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             store.close()
         if result is None:
-            _LOGIN_FAILS.setdefault(key, []).append(now)
+            _login_record_failure(key)
             self._send(
                 401,
                 "<html><body><h1>401 unauthorized</h1>"
@@ -2144,9 +2380,8 @@ class Handler(BaseHTTPRequestHandler):
                 "</body></html>",
             )
             return
-        _LOGIN_FAILS.pop(key, None)
+        _login_clear(key)
         self._send_tenant_session(result, "/room")
-
     def log_message(self, fmt: str, *args: object) -> None:  # quieter console
         print(f"[approval] {fmt % args}", flush=True)
 

@@ -204,3 +204,24 @@ main{flex:1;width:100%}
  .invite-table{font-size:13px}
  .invite-table th:nth-child(2),.invite-table td:nth-child(2){display:none}
 }
+/* room nav: decision-history link and sign-out form */
+.room-nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+.room-nav .inline-form {
+  display: inline;
+  margin: 0;
+}
+.room-nav .linklike {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent, #3290ed);
+  text-decoration: underline;
+  cursor: pointer;
+}

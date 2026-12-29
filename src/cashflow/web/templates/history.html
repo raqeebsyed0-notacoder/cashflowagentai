@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Decision history &middot; CashFlowEngine AI</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='12' font-weight='700'>CF</text></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div class="masthead__brand">
+      <span class="masthead__logo" aria-hidden="true">CF</span>
+      <div class="masthead__title">
+        <h1>CashFlowEngine <span class="masthead__brand-name">AI</span></h1>
+        <p class="masthead__tagline">GCC receivables &middot; decision history</p>
+      </div>
+    </div>
+    <p class="masthead__status">
+      <span class="muted">@HISTORY_COUNT@ decisions recorded</span>
+    </p>
+  </header>
+
+  <main class="wrap">
+    <section class="card" aria-labelledby="history-title">
+      <div class="card__head">
+        <p class="label">Append-only audit trail</p>
+        <h2 id="history-title">Decision history</h2>
+      </div>
+      <p class="form-text">
+        Every approval and rejection written to the hash-chained audit log,
+        newest first. The trail is read-only here: this page cannot change a
+        decision, and a tampered or incomplete trail is refused rather than
+        shown as if it were complete.
+      </p>
+      <table class="history-table">
+        <thead>
+          <tr><th scope="col">When</th><th scope="col">Subject</th><th scope="col">Decision</th>
+              <th scope="col">Approved by</th><th scope="col">Detail</th></tr>
+        </thead>
+        <tbody>
+          @HISTORY_ROWS@
+        </tbody>
+      </table>
+      <p class="form-hint">
+        <a href="/room">Back to the approval room</a>
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <p>CashFlowEngine demo core &middot; stdlib-only &middot; decisions persisted to <code>data/approvals.json</code></p>
+    <p><a href="/review">Director review: the expansion decision</a></p>
+  </footer>
+</div>
+</body>
+</html>
