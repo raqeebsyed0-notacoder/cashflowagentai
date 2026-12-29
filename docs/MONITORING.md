@@ -19,14 +19,16 @@ https://web--qafloor-beta-portal--7kbbg2g652k6.code.run.
 
 | # | Probe | Pass | Failure means |
 |---|-------|------|---------------|
-| 1 | GET /health | 200 and body exactly ok (503 names the missing component: tenant_db, audit or sweep) | The process is not serving, or a component is missing, or the sweep is stopped, stale or erroring |
+| 1 | GET /health | 200, body ok or degraded: <component> <reason> | The process is not serving |
 | 2 | GET /room with no cookies | Must not be 200. Expected 401 | The auth boundary is open. Treat as urgent |
 | 3 | GET /dashboard/ | 302 with Location /room | Routing broke, or the dashboard is served without the redirect |
 | 4 | GET /static/qafloor-dashboard/fonts.css | 200 with content-type text/css | The asset path is broken or the server errors |
 | 5 | TLS certificate on the live host | Valid, notAfter 2027-02-11 | Expired, or fewer than 30 days left, or the wrong certificate |
+| 6 | GET /ready | 200 and body exactly ok when every component passes; 503 naming the failing component when one does | A component is missing, the sweep is stopped, stale or erroring, or the tenant DB or audit file is unavailable |
 
 Probe 2 is checked without any cookie and without following a redirect. Probe 3 is
 checked without following the redirect, so the 302 and its Location are visible.
+Probe 6 is checked the same way: no cookie, no redirect.
 
 ## Checks by hand
 

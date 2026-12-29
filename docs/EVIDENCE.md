@@ -262,14 +262,17 @@ calls); any wave-1 feature owned by another node; user interviews or willingness
 
 ## 9. P8 readiness, asset cache-busting and data paths (2026-12-29, phobia)
 
-Changed in commits 812d5b8 and bc2ddd7 on qafloor-prod-2026-12-29:
+Changed in commits 812d5b8, bc2ddd7 and 7b1d0b1 on qafloor-prod-2026-12-29:
 
-- `/health` is a readiness probe, not a static ping: it opens the tenant DB,
-  checks the audit file is present, and requires the expiry sweep to be
-  running with a fresh tick. Any failure returns 503 naming the component
-  (`tenant_db missing`, `audit missing`, `sweep stopped`, `sweep stale`,
-  `sweep last_tick_error`). The sweep logs its start and a summary line per
-  tick and records the last tick error.
+- `/health` is the platform liveness probe: it always answers 200 while the
+  process answers, with body `ok` when every component is ready and
+  `degraded: <component> <reason>` when one is not, so a failing component
+  never takes the whole site offline. `/ready` is the readiness probe: 200
+  `ok` when the tenant DB, audit file and expiry sweep all pass, 503 naming
+  the failing component(s) (`tenant_db missing`, `audit missing`,
+  `sweep stopped`, `sweep stale`, `sweep last_tick_error`) otherwise. The
+  sweep logs its start and a summary line per tick and records the last tick
+  error.
 - Dashboard assets are served under `/static/qafloor-dashboard/v<build>/<asset>`
   with `Cache-Control: public, max-age=31536000, immutable` and an ETag equal
   to the sha256 of the bytes; a repeat with that ETag is 304 with an empty
