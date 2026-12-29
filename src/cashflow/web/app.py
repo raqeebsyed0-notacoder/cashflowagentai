@@ -88,6 +88,14 @@ STATIC_CONTENT_TYPES = {
 }
 DEFAULT_PORT = 8123
 
+
+def _cookie_secure() -> bool:
+    """HTTPS-only cookies. The host sets COOKIE_SECURE; accept either name."""
+    return any(
+        os.environ.get(name, "").strip() == "1"
+        for name in ("CASHFLOW_COOKIE_SECURE", "COOKIE_SECURE")
+    )
+
 # --- DEF-3: Director authentication ----------
 # The single shared Director credential is read from the environment variable
 # CASHFLOW_DIRECTOR_TOKEN.  It is verified with constant-time comparison and
@@ -541,7 +549,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             if self.command != "HEAD":
                 revoke_director_session(self._cookies().get(DIRECTOR_COOKIE, ""))
-                secure = "; Secure" if os.environ.get("CASHFLOW_COOKIE_SECURE") == "1" else ""
+                secure = "; Secure" if _cookie_secure() else ""
                 self.send_header("Set-Cookie", f"{DIRECTOR_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
                 self.send_header("Set-Cookie", f"{TENANT_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
                 self.send_header("Set-Cookie", f"{TENANT_ID_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}")
@@ -1614,7 +1622,50 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, "not found")
             return
         content_type = STATIC_CONTENT_TYPES.get(path.suffix, "application/octet-stream")
-        self._send(200, path.read_bytes(), content_type)
+        # /static/qafloor-dashboard ships fixed build assets (fonts, stylesheet,
+        # script, background video). They are immutable: a year of shared cache,
+        # validated by an ETag so a repeat view costs one 304. HTML stays
+        # no-store because the dashboard page is rendered per request from the
+        # tenant's live ledger and other static HTML must never be pinned.
+        dashboard_asset = (
+            DASHBOARD_DIR.resolve() in path.parents
+            and path.suffix.lower() not in (".html", ".htm")
+        )
+        body = path.read_bytes()
+        if not dashboard_asset:
+            # Everything outside the dashboard keeps the app-wide no-store
+            # baseline through the normal _send path, so a file that forgets a
+            # policy can never be cached by accident.
+            self._send(200, body, content_type)
+            return
+        etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+        if_none_match = self.headers.get("If-None-Match", "")
+        if etag in [part.strip() for part in if_none_match.split(",") if part.strip()]:
+            # 304 repeats the validators, carries no body, and keeps every
+            # security header so a cached copy cannot drop a policy.
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            self.send_header("Content-Length", "0")
+            for name, value in SECURITY_HEADERS.items():
+                if name == "Cache-Control":
+                    continue
+                self.send_header(name, value)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        for name, value in SECURITY_HEADERS.items():
+            if name == "Cache-Control":
+                continue
+            self.send_header(name, value)
+        self.end_headers()
+        # HEAD mirrors GET headers (including Content-Length) with no body.
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
 
     # -- login GET ----------------------------------------------------- #
@@ -1633,7 +1684,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(401, "<h1>401 invite invalid, expired, or already used</h1>"); return
         finally:
             store.close()
-        secure = "; Secure" if os.environ.get("CASHFLOW_COOKIE_SECURE") == "1" else ""
+        secure = "; Secure" if _cookie_secure() else ""
         self.send_response(302)
         self.send_header("Location", "/room")
         self.send_header("Set-Cookie", f"{TENANT_COOKIE}={result['session_token']}; HttpOnly; SameSite=Strict; Path=/{secure}")
@@ -1703,7 +1754,7 @@ class Handler(BaseHTTPRequestHandler):
             "Set-Cookie",
             "{}={}; HttpOnly; SameSite=Strict; Path=/{}".format(
                 DIRECTOR_COOKIE, mint_director_session(),
-                "; Secure" if os.environ.get("CASHFLOW_COOKIE_SECURE") == "1" else "",
+                "; Secure" if _cookie_secure() else "",
             ),
         )
         self.send_header("Content-Length", "0")
