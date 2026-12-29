@@ -369,6 +369,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_mcp_server.py
 ├── tests/test_portal_audit_actor.py
 ├── tests/test_portal_room.py
+├── tests/test_preflight.py
 ├── tests/test_qa_chat.py
 ├── tests/test_qa_chat_brain.py
 ├── tests/test_qa_fleet_checks.py
