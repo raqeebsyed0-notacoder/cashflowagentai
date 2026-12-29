@@ -58,8 +58,16 @@ from cashflow.web.review import (  # noqa: E402
 )
 from cashflow.web import room as portal_room  # noqa: E402
 from cashflow import qa_chat, tenant_brain  # noqa: E402
-from cashflow.tenancy import Expired, NotFound, TenantInactive  # noqa: E402
+from cashflow.tenancy import (  # noqa: E402
+    Expired,
+    InvalidToken,
+    NotFound,
+    PermissionDenied,
+    TenantInactive,
+    TenancyError,
+)
 from cashflow.notify import HireNotifier  # noqa: E402
+from cashflow.web import admin_invites  # noqa: E402
 from cashflow.web import chat as chat_ui  # noqa: E402
 from cashflow.web import hire as hire_ui  # noqa: E402
 from cashflow.web import settings as settings_ui  # noqa: E402
@@ -560,10 +568,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
             self.handle_review_get(path)
         elif path == "/invite":
-            self._send(200, "<h1>Qafloor invite</h1><form method=post action=/invite/accept>"
-                       "<label>Email <input name=email type=email required></label>"
-                       "<label>Invite token <input name=token required></label>"
-                       "<button>Accept invite</button></form>")
+            self._send(200, admin_invites.invite_landing_page())
+        elif path == "/invite/accept":
+            self.handle_invite_accept_get()
+        elif path == "/admin/invites":
+            self.handle_admin_invites_get()
         elif path == "/logout":
             # HEAD must stay side-effect free: never revoke on a probe.
             store = _tenant_store() if self.command != "HEAD" else None
@@ -625,6 +634,8 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_review_post(path)
         elif path == "/invite/accept":
             self.handle_invite_accept()
+        elif path == "/admin/invites":
+            self.handle_admin_invites_post()
         elif path == "/chat":
             self.handle_chat_post()
         elif path == "/hire":
@@ -1780,27 +1791,228 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- login GET ----------------------------------------------------- #
 
+    def _operator_director(self) -> bool:
+        """True only for the operator director cookie, never a tenant session."""
+        expected_hash = director_credential_hash()
+        supplied = self._cookies().get(DIRECTOR_COOKIE, "")
+        if not expected_hash or not supplied:
+            return False
+        return director_session_valid(supplied)
+
+    def _require_operator_director(self) -> bool:
+        if self._operator_director():
+            return True
+        self._send(
+            401,
+            "<html><body><h1>401 unauthorized</h1>"
+            "<p>Director sign-in required.</p>"
+            '<p><a href="/login">Sign in as director</a></p>'
+            "</body></html>",
+        )
+        return False
+
+    def _send_tenant_session(self, result: dict, location: str = "/room") -> None:
+        """Set the tenant session cookie pair and redirect."""
+        secure = "; Secure" if _cookie_secure() else ""
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.send_header(
+            "Set-Cookie",
+            f"{TENANT_COOKIE}={result['session_token']}; HttpOnly; "
+            f"SameSite=Strict; Path=/{secure}",
+        )
+        self.send_header(
+            "Set-Cookie",
+            f"{TENANT_ID_COOKIE}={result['tenant_id']}; HttpOnly; "
+            f"SameSite=Strict; Path=/{secure}",
+        )
+        self.send_header("Content-Length", "0")
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
+        self.end_headers()
+
+    def _admin_page(self, *, selected_tenant_id: str | None = None,
+                    new_link: str | None = None, new_email: str | None = None,
+                    new_expires_at: str | None = None,
+                    error: str | None = None) -> None:
+        """Render the invite console for the chosen tenant (or the first)."""
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<h1>503 invites not configured</h1>")
+            return
+        try:
+            tenants = store.list_tenants()
+            selected = None
+            if tenants:
+                if selected_tenant_id and any(
+                        t["id"] == selected_tenant_id for t in tenants):
+                    selected = next(
+                        t for t in tenants if t["id"] == selected_tenant_id)
+                else:
+                    selected = tenants[0]
+            invites = store.list_invites(selected["id"]) if selected else []
+        finally:
+            store.close()
+        body = admin_invites.invites_page(
+            tenants=tenants,
+            selected=selected,
+            invites=invites,
+            csrf_token=self.session._csrf_token,
+            new_link=new_link,
+            new_email=new_email,
+            new_expires_at=new_expires_at,
+            error=error,
+        )
+        self._send(200, body)
+
+    def handle_admin_invites_get(self) -> None:
+        if not self._require_operator_director():
+            return
+        selected = parse_qs(urlparse(self.path).query).get("tenant", [""])[0]
+        self._admin_page(selected_tenant_id=selected or None)
+
+    def handle_admin_invites_post(self) -> None:
+        if not self._require_operator_director():
+            return
+        form = self._read_form()
+        if not hmac.compare_digest(form.get("csrf_token", ""),
+                                   self.session._csrf_token):
+            self._send(
+                403,
+                "<html><body><h1>403 forbidden</h1>"
+                "<p>Missing or invalid CSRF token. Reload the page.</p>"
+                "</body></html>",
+            )
+            return
+        tenant_id = form.get("tenant_id", "")
+        email = form.get("email", "").strip().lower()
+        role = form.get("role", "viewer")
+        try:
+            ttl_hours = int(form.get("ttl_hours", "72"))
+        except ValueError:
+            self._admin_page(selected_tenant_id=tenant_id,
+                             error="Link lifetime must be a whole number of hours.")
+            return
+        if not 1 <= ttl_hours <= 720:
+            self._admin_page(
+                selected_tenant_id=tenant_id,
+                error="Link lifetime must be between 1 and 720 hours.",
+            )
+            return
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<h1>503 invites not configured</h1>")
+            return
+        try:
+            try:
+                created = store.invite_user(tenant_id, email, role,
+                                           ttl_hours=ttl_hours)
+            except (ValueError, NotFound, TenancyError) as exc:
+                self._admin_page(
+                    selected_tenant_id=tenant_id,
+                    error=f"Could not create the invite: {exc}",
+                )
+                return
+            base = os.environ.get("QAFLOOR_PUBLIC_BASE_URL", "").rstrip("/")
+            if not base:
+                host = self.headers.get("Host", "127.0.0.1")
+                scheme = "https" if _cookie_secure() else "http"
+                base = f"{scheme}://{host}"
+            link = (f"{base}/invite/accept?token={quote(created['token'])}"
+                    f"&email={quote(created['email'])}")
+            self._admin_page(
+                selected_tenant_id=tenant_id,
+                new_link=link,
+                new_email=created["email"],
+                new_expires_at=created["expires_at"],
+            )
+        finally:
+            store.close()
+
+    def handle_invite_accept_get(self) -> None:
+        """GET /invite/accept: the sign-up page, prefilled from a shared link."""
+        query = parse_qs(urlparse(self.path).query)
+        email = query.get("email", [""])[0]
+        token = query.get("token", [""])[0]
+        self._send(200, admin_invites.invite_accept_page(email=email, token=token))
+
     def handle_invite_accept(self) -> None:
-        """Invite-only onboarding: single-use token -> tenant session cookie."""
-        if _rate_limited(f"invite:{self.client_address[0]}", 20, 300):
+        """Invite onboarding: single-use token -> password -> session cookie."""
+        # A single-use 256-bit token makes guessing infeasible, so this cap only
+        # stops floods. It is generous because many users can share one office
+        # NAT and the test umbrella reruns the whole suite in one process.
+        if _rate_limited(f"invite:{self.client_address[0]}", 2000, 300):
             self._send(429, "<h1>429 rate limited</h1>"); return
+        form = self._read_form()
+        token = form.get("token", "")
+        email = form.get("email", "")
+        password = form.get("password")
+        confirm = form.get("confirm")
+        if "password" in form:
+            # The sign-up page always carries both fields. A missing or
+            # mismatched password is refused, never silently skipped.
+            if not password or not confirm or password != confirm:
+                self._send(
+                    400,
+                    admin_invites.invite_accept_page(
+                        email=email, token=token,
+                        error="Passwords must be at least 8 characters and match.",
+                    ),
+                )
+                return
+        else:
+            # Legacy API callers without the new field keep the old behaviour:
+            # they open a session and set no password. The web sign-up page
+            # always requires one.
+            password = None
         store = _tenant_store()
         if store is None:
             self._send(503, "<h1>503 invite onboarding not configured</h1>"); return
-        form = self._read_form()
         try:
-            result = store.accept_invite(form.get("token", ""), email=form.get("email", ""))
-        except Exception:
-            self._send(401, "<h1>401 invite invalid, expired, or already used</h1>"); return
+            try:
+                result = store.accept_invite(token, email=email, password=password)
+            except ValueError as exc:
+                self._send(
+                    400,
+                    admin_invites.invite_accept_page(
+                        email=email, token=token, error=str(exc)),
+                )
+                return
+            except PermissionDenied:
+                self._send(
+                    401,
+                    admin_invites.invite_accept_page(
+                        email=email, token=token,
+                        error="That invite was issued to a different email address."),
+                )
+                return
+            except Expired:
+                self._send(
+                    401,
+                    admin_invites.invite_accept_page(
+                        email=email, token=token,
+                        error="This invite has expired."),
+                )
+                return
+            except InvalidToken:
+                self._send(
+                    401,
+                    admin_invites.invite_accept_page(
+                        email=email, token=token,
+                        error="This invite is invalid, already used, or expired."),
+                )
+                return
+            except TenancyError:
+                self._send(
+                    401,
+                    admin_invites.invite_accept_page(
+                        email=email, token=token,
+                        error="This invite cannot be used right now."),
+                )
+                return
         finally:
             store.close()
-        secure = "; Secure" if _cookie_secure() else ""
-        self.send_response(302)
-        self.send_header("Location", "/room")
-        self.send_header("Set-Cookie", f"{TENANT_COOKIE}={result['session_token']}; HttpOnly; SameSite=Strict; Path=/{secure}")
-        self.send_header("Set-Cookie", f"{TENANT_ID_COOKIE}={result['tenant_id']}; HttpOnly; SameSite=Strict; Path=/{secure}")
-        for n, v in SECURITY_HEADERS.items(): self.send_header(n, v)
-        self.end_headers()
+        self._send_tenant_session(result, "/room")
 
     def handle_legal_get(self, page: str) -> None:
         """GET /terms or /privacy: public legal pages, no auth, static wording."""
@@ -1821,30 +2033,39 @@ class Handler(BaseHTTPRequestHandler):
         body = (
             '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>qafloor — director login</title>'
+            '<title>qafloor — sign in</title>'
             '<link rel="stylesheet" href="/static/room.css"></head><body>'
             '<header class="top"><span class="logo-crop logo-crop--light" '
             'role="img" aria-label="qafloor"><img '
             'src="/static/qafloor-selected-logo-05.png" alt=""></span>'
             '<span class="mono sample-tag">SAMPLE DATA</span></header>'
             '<main><section class="login-wrap">'
-            '<p class="eyebrow">Director approval</p>'
-            '<h1>Director Login</h1>'
-            '<p>Review one prepared cash move. Nothing sends without your approval.</p>'
-            '<p>Enter the director token to authenticate. '
-            'Nothing is approved or sent from this page.</p>'
+            '<p class="eyebrow">Sign in</p>'
+            "<h1>Qafloor sign in</h1>"
+            '<p>Director: enter the director token. Tenant: use the email and '
+            "password you set when you accepted your invite.</p>"
             '<form method="post" action="/login">'
             '<label for="director_token">Director token</label>'
             '<input id="director_token" type="password" name="director_token" '
             'autocomplete="current-password" required>'
-            '<button class="btn btn--primary" type="submit">Login</button>'
-            '</form>'
+            '<button class="btn btn--primary" type="submit">Sign in as director</button>'
+            "</form>"
+            '<hr class="login-rule">'
+            '<form method="post" action="/login">'
+            '<label for="email">Email</label>'
+            '<input id="email" name="email" type="email" autocomplete="username" '
+            'required>'
+            '<label for="password">Password</label>'
+            '<input id="password" name="password" type="password" '
+            'autocomplete="current-password" required>'
+            '<button class="btn btn--primary" type="submit">Sign in</button>'
+            "</form>"
             '<p><a href="/demo">Open sample demo, no login</a>. '
-            'Read only. The demo cannot approve or send.</p>'
-            '</section></main>'
+            "Read only. The demo cannot approve or send.</p>"
+            "</section></main>"
             '<footer class="foot"><span>Sample data, simulated sending. '
-            'No money has moved.</span></footer>'
-            '</body></html>'
+            "No money has moved.</span></footer>"
+            "</body></html>"
         )
         self._send(200, body.encode("utf-8"))
 
@@ -1852,6 +2073,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_login_post(self) -> None:
         form = self._read_form()
+        if form.get("email") or form.get("password"):
+            self.handle_tenant_login(form)
+        else:
+            self.handle_director_login(form)
+
+    def handle_director_login(self, form: dict[str, str]) -> None:
         token = form.get("director_token", "")
         ip = self.client_address[0] if self.client_address else "unknown"
         now = time.monotonic()
@@ -1886,6 +2113,39 @@ class Handler(BaseHTTPRequestHandler):
         for name, value in SECURITY_HEADERS.items():
             self.send_header(name, value)
         self.end_headers()
+
+    def handle_tenant_login(self, form: dict[str, str]) -> None:
+        """Tenant email+password sign-in. Sets the session cookie pair."""
+        email = form.get("email", "")
+        password = form.get("password", "")
+        ip = self.client_address[0] if self.client_address else "unknown"
+        key = f"tenant_login:{ip}"
+        now = time.monotonic()
+        fails = [t for t in _LOGIN_FAILS.get(key, []) if now - t < _LOGIN_WINDOW_SECONDS]
+        _LOGIN_FAILS[key] = fails
+        if len(fails) >= _LOGIN_FAIL_LIMIT:
+            self._send(429, '<html><body><h1>429 too many attempts</h1></body></html>')
+            return
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<h1>503 sign-in not configured</h1>")
+            return
+        try:
+            result = store.login(email, password)
+        finally:
+            store.close()
+        if result is None:
+            _LOGIN_FAILS.setdefault(key, []).append(now)
+            self._send(
+                401,
+                "<html><body><h1>401 unauthorized</h1>"
+                "<p>Invalid email or password.</p>"
+                '<p><a href="/login">Try again</a></p>'
+                "</body></html>",
+            )
+            return
+        _LOGIN_FAILS.pop(key, None)
+        self._send_tenant_session(result, "/room")
 
     def log_message(self, fmt: str, *args: object) -> None:  # quieter console
         print(f"[approval] {fmt % args}", flush=True)

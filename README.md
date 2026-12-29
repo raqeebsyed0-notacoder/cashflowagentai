@@ -183,6 +183,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── scripts/qafloor_e2e.py
 ├── scripts/qafloor_hire.py
 ├── scripts/qafloor_ops.py
+├── scripts/e2e_invite_auth.py
 ├── src/cashflow/expiry_sweep.py
 ├── src/cashflow/import_csv.py
 ├── src/cashflow/notify.py
@@ -196,6 +197,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_import_notify.py
 ├── tests/test_tenancy.py
 ├── tests/test_tenant_portal.py
+├── tests/test_invite_auth.py
 ├── vercel.json
 ├── artifacts/README.md
 ├── docs/hermes-surface.md
@@ -288,6 +290,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/verification.py
 ├── src/cashflow/web/README.md
 ├── src/cashflow/web/app.py
+├── src/cashflow/web/admin_invites.py
 ├── src/cashflow/web/chat.py
 ├── src/cashflow/web/dashboard.py
 ├── src/cashflow/web/checks_ui.py

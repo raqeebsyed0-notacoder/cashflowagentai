@@ -58,6 +58,13 @@ CREATE TABLE IF NOT EXISTS users (
     tenant_id  uuid NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
     email      text NOT NULL CHECK (email = lower(email) AND email LIKE '%@%.%'),
     role       text NOT NULL CHECK (role IN ('viewer', 'director', 'owner')),
+    -- Salted PBKDF2-HMAC-SHA256 hash, self-describing:
+    --   pbkdf2_sha256$<iterations>$<salt>$<digest>
+    -- NULL means the account predates password login or has not set one yet;
+    -- such an account only gets access by accepting a fresh invite.
+    password_hash text CHECK (
+        password_hash IS NULL OR password_hash LIKE 'pbkdf2_sha256$%'
+    ),
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, email)
 );

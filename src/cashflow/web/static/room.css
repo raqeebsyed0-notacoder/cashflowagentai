@@ -89,6 +89,7 @@ h3{font-size:20px;line-height:1.25;margin:24px 0 8px}
 .login-wrap label{display:block;font-weight:600;margin:16px 0 8px}
 .login-wrap input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:4px;padding:12px;font:inherit;background:var(--surface-inset);color:var(--ink)}
 .login-wrap .btn{margin-top:24px}
+.login-rule{border:0;border-top:1px solid var(--line);margin:24px 0}
 @media(max-width:800px){
  .top{padding:8px 16px;min-height:72px}
  .top-right{gap:10px}
@@ -183,4 +184,23 @@ main{flex:1;width:100%}
  .theme-switch{padding:6px 10px;gap:8px;font-size:11px}
  .theme-switch__label{min-width:32px}
  .skip-link{left:12px}
+}
+
+/* ---- Operator invite console ---- */
+.admin-wrap{max-width:1080px;margin:32px auto;padding:32px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.admin-wrap label{display:block;font-weight:600;margin:16px 0 8px}
+.admin-wrap input,.admin-wrap select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:4px;padding:12px;font:inherit;background:var(--surface-inset);color:var(--ink)}
+.admin-wrap .btn{margin-top:24px}
+.invite-form{max-width:520px}
+.invite-list{margin-top:40px}
+.invite-table{width:100%;border-collapse:collapse;margin:16px 0 0;font-size:14px}
+.invite-table th,.invite-table td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.invite-table th{font-family:var(--font-mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.invite-table .mono{font-size:13px;overflow-wrap:anywhere}
+.invite-link{display:block;width:100%;min-height:72px;border:1px solid var(--line);border-radius:4px;padding:12px;font-family:var(--font-mono);font-size:13px;word-break:break-all;background:var(--surface-inset);color:var(--ink)}
+.notice--warn{border-left:4px solid var(--accent-strong)}
+@media(max-width:800px){
+ .admin-wrap{margin:16px;padding:20px 16px}
+ .invite-table{font-size:13px}
+ .invite-table th:nth-child(2),.invite-table td:nth-child(2){display:none}
 }

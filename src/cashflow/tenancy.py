@@ -6,8 +6,12 @@ on every table and row-level-security policies.
 
 Security model
 --------------
-* Invite-only: there is no self-signup and no password. A user exists only
-  after accepting a single-use, expiring invite token for a tenant.
+* Invite-only: there is no self-signup. A user exists only after accepting a
+  single-use, expiring invite token for a tenant; the acceptance page sets that
+  user's email password. Passwords are stored as salted PBKDF2-HMAC-SHA256
+  hashes and compared in constant time. An existing tenant database gains the
+  ``users.password_hash`` column when it is opened, so rows created before this
+  feature keep working with no password and sign in only through a fresh invite.
 * Invite and session tokens are returned to the caller exactly once, in
   plaintext. Only their SHA-256 hashes are stored, so a database leak does
   not leak usable tokens.
@@ -32,6 +36,7 @@ check the session, tenant, and role.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
 import re
@@ -62,6 +67,14 @@ ROLES = ("viewer", "director", "owner")
 _ROLE_RANK = {role: rank for rank, role in enumerate(ROLES)}
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _GLOBAL_KILL_KEY = "global_kill_switch"
+
+# Password storage: PBKDF2-HMAC-SHA256 with a per-password random salt. The
+# iteration count is stored inside the hash so a future increase does not lock
+# existing users out. 240k iterations is a deliberate cost per check.
+_HASH_ALGORITHM = "pbkdf2_sha256"
+_PASSWORD_ITERATIONS = 240_000
+_PASSWORD_MIN_LENGTH = 8
+_DUMMY_HASH_CACHE: str | None = None
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tenants (
@@ -235,6 +248,58 @@ def _to_epoch(value, *, now: float, ttl_seconds: float | None, default_ttl: floa
     return now + ttl
 
 
+def _check_password(password: str) -> str:
+    """Validate a new password and return it unchanged.
+
+    Raises ValueError for a missing or too-short password. The check is on the
+    caller's new password only; an existing hash is never re-validated here.
+    """
+    if not isinstance(password, str) or len(password) < _PASSWORD_MIN_LENGTH:
+        raise ValueError(f"password must be at least {_PASSWORD_MIN_LENGTH} characters")
+    return password
+
+
+def _hash_password(password: str) -> str:
+    """Return a self-describing salted PBKDF2-HMAC-SHA256 hash string."""
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, _PASSWORD_ITERATIONS
+    )
+    return f"{_HASH_ALGORITHM}${_PASSWORD_ITERATIONS}${salt.hex()}${digest.hex()}"
+
+
+def _verify_password(password: str, stored: str | None) -> bool:
+    """Constant-time check of a password against a stored hash string."""
+    if not stored:
+        return False
+    try:
+        algorithm, iterations, salt_hex, digest_hex = stored.split("$")
+        if algorithm != _HASH_ALGORITHM:
+            return False
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(digest_hex)
+        iterations = int(iterations)
+    except (ValueError, AttributeError):
+        return False
+    if iterations < 1 or len(salt) < 16 or len(expected) != 32:
+        return False
+    actual = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, iterations
+    )
+    return hmac.compare_digest(actual, expected)
+
+
+def _dummy_password_hash() -> str:
+    """A real hash used to spend the same work on an unknown email.
+
+    Cached because building it costs a full PBKDF2 run.
+    """
+    global _DUMMY_HASH_CACHE
+    if _DUMMY_HASH_CACHE is None:
+        _DUMMY_HASH_CACHE = _hash_password("qafloor-not-a-real-password")
+    return _DUMMY_HASH_CACHE
+
+
 class TenantStore:
     """Persistent invite-only tenant store backed by SQLite.
 
@@ -262,6 +327,9 @@ class TenantStore:
             self._conn.executescript(_SCHEMA)
             self._ensure_column("tenants", "deleted_at", "REAL")
             self._ensure_column("hires", "contact_email", "TEXT")
+            # Password migration: existing tenant DBs get the column on open.
+            # Old rows stay NULL and sign in only through a fresh invite.
+            self._ensure_column("users", "password_hash", "TEXT")
             self._conn.commit()
 
     def close(self) -> None:
@@ -991,11 +1059,16 @@ class TenantStore:
             "expires_at": _iso(expiry),
         }
 
-    def accept_invite(self, token, *, email=None, session_ttl_hours=12) -> dict:
+    def accept_invite(self, token, *, email=None, session_ttl_hours=12,
+                      password=None) -> dict:
         """Consume an invite (single-use) and open a session for the user.
 
         If ``email`` is given it must match the invited address. Accepting a
-        second invite for an existing user updates their role.
+        second invite for an existing user updates their role. When ``password``
+        is given it is validated and stored as a salted PBKDF2 hash; when it is
+        None the password is left unchanged (a new account has none and can only
+        sign in after accepting a fresh invite). The web sign-up page always
+        passes a password.
         """
         now = self._now()
         session_token = secrets.token_urlsafe(32)
@@ -1034,6 +1107,11 @@ class TenantStore:
                 self._conn.execute(
                     "UPDATE users SET role = ? WHERE id = ?",
                     (invite["role"], user_id))
+            if password is not None:
+                _check_password(password)
+                self._conn.execute(
+                    "UPDATE users SET password_hash = ? WHERE id = ?",
+                    (_hash_password(password), user_id))
             session_id = self._insert_session(
                 invite["tenant_id"], user_id, session_token,
                 now + session_ttl_hours * 3600)
@@ -1081,6 +1159,111 @@ class TenantStore:
             "role": user["role"],
             "session_expires_at": _iso(now + ttl_hours * 3600),
         }
+
+    def set_user_password(self, user_id: str, password: str) -> None:
+        """Set or replace a user's password, storing only a salted hash."""
+        _check_password(password)
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT tenant_id, email FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+            if row is None:
+                raise NotFound("user not found")
+            self._conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (_hash_password(password), user_id))
+            self._audit(row["tenant_id"], "password.updated", actor=user_id,
+                        details={"email": row["email"]})
+
+    def login(self, email: str, password: str, *, ttl_hours: float = 12) -> dict | None:
+        """Email+password sign-in. Returns a session dict, or None if invalid.
+
+        The email is looked up across tenants (the same address can exist in
+        more than one). Every candidate is checked, and an unknown address spends
+        the same PBKDF2 work as a known one, so a wrong password does not reveal
+        which address exists. A disabled, expired or killed tenant signs out.
+        """
+        email = str(email).strip().lower()
+        if not isinstance(password, str) or not password or not _EMAIL_RE.match(email):
+            if password:
+                _verify_password(password, _dummy_password_hash())
+            return None
+        now = self._now()
+        with self._lock, self._conn:
+            rows = self._conn.execute(
+                "SELECT id, tenant_id, email, role, password_hash FROM users"
+                " WHERE email = ? ORDER BY created_at",
+                (email,),
+            ).fetchall()
+            if not rows:
+                _verify_password(password, _dummy_password_hash())
+                return None
+            matched = None
+            for row in rows:
+                if not _verify_password(password, row["password_hash"]):
+                    continue
+                try:
+                    self._check_tenant_live(self._tenant_row(row["tenant_id"]))
+                except TenancyError:
+                    # Same address in a disabled/expired tenant: keep looking
+                    # for a live one instead of locking the account out.
+                    continue
+                matched = row
+                break
+            if matched is None:
+                return None
+            session_token = secrets.token_urlsafe(32)
+            session_id = self._insert_session(
+                matched["tenant_id"], matched["id"], session_token,
+                now + ttl_hours * 3600)
+            self._audit(matched["tenant_id"], "session.login",
+                        actor=matched["id"],
+                        details={"email": matched["email"]})
+        return {
+            "user_id": matched["id"],
+            "tenant_id": matched["tenant_id"],
+            "email": matched["email"],
+            "role": matched["role"],
+            "session_id": session_id,
+            "session_token": session_token,
+            "session_expires_at": _iso(now + ttl_hours * 3600),
+        }
+
+    def list_invites(self, tenant_id: str) -> list[dict]:
+        """Invites for one tenant with a live status. Token hashes stay out."""
+        now = self._now()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, tenant_id, email, role, expires_at, used_at, created_at"
+                " FROM invites WHERE tenant_id = ?"
+                " ORDER BY created_at DESC, rowid DESC",
+                (tenant_id,),
+            ).fetchall()
+        out = []
+        for row in rows:
+            if row["used_at"] is not None:
+                status = "accepted"
+            elif row["expires_at"] <= now:
+                status = "expired"
+            else:
+                status = "pending"
+            out.append({
+                "id": row["id"],
+                "email": row["email"],
+                "role": row["role"],
+                "status": status,
+                "expires_at": _iso(row["expires_at"]),
+                "used_at": _iso(row["used_at"]),
+                "created_at": _iso(row["created_at"]),
+            })
+        return out
+
+    def list_tenants(self) -> list[dict]:
+        """Every tenant, for the operator console. Operator-only in the web."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM tenants ORDER BY created_at, rowid").fetchall()
+        return [self._tenant_dict(row) for row in rows]
 
     def revoke_session(self, session_token) -> bool:
         """Revoke one session by its plaintext token. True if one was live."""
