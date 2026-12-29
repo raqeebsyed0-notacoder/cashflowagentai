@@ -551,6 +551,10 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_settings_get()
         elif path == "/demo":
             self.handle_demo_get()
+        elif path == "/terms":
+            self.handle_legal_get("terms")
+        elif path == "/privacy":
+            self.handle_legal_get("privacy")
         elif path.startswith("/approval/"):
             self.handle_approval_get(path.split("/", 2)[2])
         elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
@@ -579,7 +583,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header(name, value)
             self.end_headers()
         elif path == "/login":
-            self.handle_login_get()
+            if self.command == "POST":
+                self.handle_login_post()
+            else:
+                self.handle_login_get()
+        elif path in ("/terms", "/privacy"):
+            # Legal pages are static and read-only: a POST must not render them.
+            self._send(405, "<html><body><h1>405 method not allowed</h1>"
+                           "<p>Use GET for the terms and privacy pages.</p>"
+                           "</body></html>",
+                       headers={"Allow": "GET"})
         elif path == "/dashboard" or path.startswith("/dashboard/"):
             self._redirect("/room")
         elif path == "/favicon.svg" and LANDING_FAVICON.is_file():
@@ -624,6 +637,12 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_settings_remove()
         elif path == "/login":
             self.handle_login_post()
+        elif path in ("/terms", "/privacy"):
+            # Legal pages are static and read-only: a POST must not render them.
+            self._send(405, "<html><body><h1>405 method not allowed</h1>"
+                           "<p>Use GET for the terms and privacy pages.</p>"
+                           "</body></html>",
+                       headers={"Allow": "GET"})
         else:
             self._send(404, b"<html><body><h1>404 not found</h1></body></html>")
 
@@ -1518,12 +1537,16 @@ class Handler(BaseHTTPRequestHandler):
         """GET /portal: the approval room for tenants and the director."""
         if not self._director_authenticated("viewer"):
             return
+        can_act = True
+        if self._tenant_principal is not None:
+            can_act = str(self._tenant_principal.get("role") or "") in ("director", "owner")
         body = render_template(
             "room.html",
             ROOM_BODY=portal_room.room_body(
                 self.session._csrf_token, notice,
                 session_key=self._room_session_key(),
                 chat_link=self._tenant_principal is not None,
+                can_act=can_act,
             ),
         )
         self._send(status, body)
@@ -1779,6 +1802,21 @@ class Handler(BaseHTTPRequestHandler):
         for n, v in SECURITY_HEADERS.items(): self.send_header(n, v)
         self.end_headers()
 
+    def handle_legal_get(self, page: str) -> None:
+        """GET /terms or /privacy: public legal pages, no auth, static wording."""
+        sections = {"terms": _TERMS_SECTIONS, "privacy": _PRIVACY_SECTIONS}.get(page)
+        if sections is None:
+            self._send(404, "<html><body><h1>404 not found</h1></body></html>")
+            return
+        titles = {"terms": "Terms of use", "privacy": "Privacy"}
+        body = render_template(
+            "legal.html",
+            LEGAL_TITLE=titles[page],
+            LEGAL_BODY=_legal_sections(sections),
+            DISCLAIMER_LINE=DISCLAIMER_LINE,
+        )
+        self._send(200, body)
+
     def handle_login_get(self) -> None:
         body = (
             '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
@@ -1856,6 +1894,141 @@ class Handler(BaseHTTPRequestHandler):
 # --------------------------------------------------------------------------- #
 # server
 # --------------------------------------------------------------------------- #
+DISCLAIMER_LINE = ("Estimates from stated assumptions. Not financial advice. "
+                  "No funds move. Sample data.")
+
+
+def _legal_sections(sections) -> str:
+    """Render static (heading, paragraphs, bullets) tuples as legal HTML."""
+    parts = []
+    for heading, paragraphs, bullets in sections:
+        block = f"<h2>{html_escape(heading)}</h2>"
+        for paragraph in paragraphs:
+            block += f"<p>{html_escape(paragraph)}</p>"
+        if bullets:
+            block += "<ul>" + "".join(
+                f"<li>{html_escape(item)}</li>" for item in bullets
+            ) + "</ul>"
+        parts.append(block)
+    return "".join(parts)
+
+
+_TERMS_SECTIONS = [
+    ("What this is",
+     ["Qafloor is a demo of cash-flow forecasting and a director approval step. "
+      "It is not a bank, a payments provider or an accounting system. You can "
+      "try the public sample room at /demo without an account."],
+     []),
+    ("Sample data",
+     ["Unless you sign in and import your own numbers, every figure is invented "
+      "sample data. Nothing here describes a real company, invoice, supplier or "
+      "bank account. The sample ledger is labelled wherever it appears."],
+     []),
+    ("Estimates from stated assumptions",
+     ["Every forecast is an estimate built from the assumptions shown with it, "
+      "not a prediction or a promise. If an invoice pays late, cash can fall "
+      "below zero. The dashboard shows that case next to the base case so the "
+      "difference is visible."],
+     []),
+    ("Not financial advice",
+     ["Qafloor and Qa do not give financial, legal, tax or accounting advice. "
+      "Qa prepares drafts and packs: it recommends, it does not decide. "
+      "Decisions about payments, discounts and cash are yours. Ask a qualified "
+      "professional before you act."],
+     []),
+    ("No funds move",
+     ["The demo never moves money. There is no bank, payment or card "
+      "integration. Sending is simulated, and approving a pack in the demo "
+      "transfers nothing. No money has moved in any sample run."],
+     []),
+    ("Qa cannot approve",
+     ["Qa has no approve tool. Only a signed-in director or owner can approve "
+      "or hold a pack, and a simulated send happens only after approval. The "
+      "agent cannot bypass that step."],
+     []),
+    ("No warranty; no liability",
+     ["The demo is provided as-is, without warranty of any kind. It is a "
+      "sample, not a contract for services and not an offer of financial "
+      "guidance. We are not liable for decisions made from it. Any real "
+      "engagement needs its own written agreement."],
+     []),
+    ("Your use",
+     ["Do not use the demo to process real personal or financial data unless "
+      "you are entitled to do so and have your own agreement in place. Keep "
+      "your director token private. Do not use another person's account."],
+     []),
+    ("Changes",
+     ["We may change the demo and these notices. The page shows the current "
+      "version; there is no separate version history."],
+     []),
+    ("Contact",
+     ["Questions about the demo go to the operator of this Qafloor instance. "
+      "There is no support desk or service level in the demo."],
+     []),
+]
+
+_PRIVACY_SECTIONS = [
+    ("Who is responsible",
+     ["The operator of this Qafloor instance (Euphoria Experiences) is "
+      "responsible for the demo data described here. This page covers the "
+      "demo, not any separate product you may be offered later."],
+     []),
+    ("What we process",
+     ["Your session cookie: an HttpOnly, SameSite=Strict cookie that keeps you "
+      "signed in for this demo. It is not used for advertising.",
+      "What you type in chat with Qa, and any data you import after signing "
+      "in, stored in the instance's configured files.",
+      "The public front door loads fonts and a 3D scene from third-party "
+      "providers (Google Fonts and Spline). As with any web page, those "
+      "providers may receive your request and IP address.",
+      "When the Qa model lane is connected, the text you send Qa may be sent "
+      "to the model provider (Nous Portal) to generate a draft. The figures "
+      "come from Qafloor's own tools, not from the model."],
+     []),
+    ("Why we process it",
+     ["To run the forecast, prepare a pack, answer your question, and keep "
+      "the audit record of approvals and simulated sends. The audit record "
+      "binds content, not a person's identity."],
+     []),
+    ("What we do not do",
+     ["We do not sell data, run advertising or profiling, or share data for "
+      "marketing. The demo does not move money and does not contact your bank "
+      "or suppliers."],
+     []),
+    ("Cookies and local storage",
+     ["Only strictly necessary session cookies are set, plus a local-storage "
+      "value that remembers your theme choice. No non-essential cookies or "
+      "consent banner are needed for them."],
+     []),
+    ("Retention and deletion",
+     ["The demo has no automatic retention schedule. Chat transcripts and "
+      "imported data stay in the instance's files until the operator deletes "
+      "them. You can ask the operator to delete your data, and a signed-in "
+      "owner or director can download their own record with /export. Tenant "
+      "deletion does not by itself erase chat transcripts or the audit trail."],
+     []),
+    ("Security",
+     ["Session cookies are HttpOnly and SameSite=Strict (Secure where the host "
+      "requires it), state-changing forms carry CSRF tokens, and tenant data "
+      "is scoped to the session. No system is risk-free; this is a demo, not "
+      "a production service."],
+     []),
+    ("Your rights",
+     ["If you have data-protection rights in your jurisdiction (such as under "
+      "Saudi PDPL or GDPR), you can ask the operator for access, correction or "
+      "deletion. This demo has no self-service access or deletion route; ask "
+      "the operator and they will action it manually."],
+     []),
+    ("Changes",
+     ["We may change this notice. The page shows the current version."],
+     []),
+    ("Contact",
+     ["Questions or a deletion request go to the operator of this Qafloor "
+      "instance."],
+     []),
+]
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True

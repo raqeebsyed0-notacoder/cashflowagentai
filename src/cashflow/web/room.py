@@ -179,13 +179,25 @@ def _last_checks(session_key: str | None) -> dict | None:
 
 
 def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
-              read_only: bool = False, chat_link: bool = False) -> str:
+              read_only: bool = False, chat_link: bool = False,
+              can_act: bool = True) -> str:
+    """Render the approval room body.
+
+    read_only is the public /demo (no login, no controls). can_act is false
+    for a tenant viewer on /portal: they may read the pack and the forecast,
+    but the approve, hold and send controls belong to a director or owner.
+    The POST routes still enforce the role server-side; this only keeps the
+    controls off a viewer's screen.
+    """
     try:
         state = load_state(session_key)
     except Exception as exc:  # corrupt state shown plainly, never faked
         state = None
         notice = notice or f"State could not be read: {type(exc).__name__}: {exc}"
     pack = latest_pack(state) if state else None
+    # Controls belong to a director or owner. A viewer reads the pack and the
+    # forecast; the POST routes enforce the role server-side too.
+    actions_visible = not read_only and can_act
     base = _forecast("base")
     late = _forecast("late_30")
     public_lede = (
@@ -298,17 +310,17 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
             f"<h2>{_esc(pack['figures']['action']['title'])}</h2>"
             f"<p class='mono'>Pack {_esc(pack['pack_id'])}</p>"
             f"<p>Status: <span class='status-chip'>{_esc(status)}</span></p>"
-            + ("<p>Read only. A director must log in to approve or hold. "
-             "Cost as shown. No money moves.</p>" if read_only else
-             "<p>Step 1 approve or hold. Step 2 simulated send, only after "
-             "approval. Cost as shown. No money moves.</p>")
+            + ("<p>Read only. Only a director or owner can approve or hold. "
+               "Cost as shown. No money moves.</p>" if not actions_visible else
+               "<p>Step 1 approve or hold. Step 2 simulated send, only after "
+               "approval. Cost as shown. No money moves.</p>")
             + "<div class='decision-grid'><div>"
             f"{_figures_html(pack)}</div><div>"
             f"<h3>Authoritative pack draft, simulated send text</h3><p class='draft'>{_esc(pack['draft'])}</p>"
             f"<h3>Assumptions</h3><ul>{assumptions}</ul>"
             f"<p class='hash'>Content hash: <code>{_esc(pack.get('content_hash', ''))}</code></p>"
             + (f"<p class='receipt'>{_esc(send_record['receipt'])}</p>" if send_record else "")
-            + ("" if read_only else
+            + ("" if not actions_visible else
                "<div class='actions'>"
                + _form("/room/approve", csrf_token, pack["pack_id"], "Approve move", "primary")
                + _form("/room/reject", csrf_token, pack["pack_id"], "Hold / reject", "plain")
@@ -319,7 +331,7 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
                   "director approval.</p></form>")
                + "</div>")
             + "</div></div>"
-            + ("" if read_only else
+            + ("" if not actions_visible else
                "<div class='sticky-actions'>"
                + _form("/room/approve", csrf_token, pack["pack_id"], "Approve move", "primary")
                + _form("/room/reject", csrf_token, pack["pack_id"], "Hold / reject", "plain")
@@ -340,7 +352,7 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
         f"Lowest {_esc(base['lowest'])} on {_esc(base['lowest_date'])}. "
         "Approval and simulated sending leave this forecast unchanged. "
         "No money has moved.</p>"
-        + ("" if read_only else
+        + ("" if not actions_visible else
            _form("/room/reset", csrf_token, "", "Reset sample state", "plain"))
         + "</section>"
     )

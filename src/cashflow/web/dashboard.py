@@ -389,6 +389,12 @@ def _context(
         invoice_id=mcp_server.INVOICE_ID,
         review_scenario_id=review_scenario_id,
     )
+    reports_item = ""
+    if can_act:
+        reports_item = (
+            '<a href="/export" aria-label="Export your data" style="--d:.46s">'
+            '<svg class="ic"><use href="#i-doc"/></svg></a>'
+        )
 
     values = {
         "CSRF_TOKEN": csrf,
@@ -399,6 +405,7 @@ def _context(
         "HERO_TITLE_LINE2": html.escape(line2, quote=True),
         "HERO_BLURB": html.escape(blurb, quote=True),
         "RAIL_CARDS": rail,
+        "REPORTS_ITEM": reports_item,
         "CHART_ZERO_Y": zero_y,
         "CHART_FILL_PATH": fill_path,
         "CHART_BASE_PATH": base_path,

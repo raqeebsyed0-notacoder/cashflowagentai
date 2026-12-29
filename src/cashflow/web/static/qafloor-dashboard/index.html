@@ -1070,6 +1070,35 @@ a.rlabel:hover{ background: rgba(255,255,255,.26); }
   }
 }
 
+.disclaimer{
+  position:absolute;
+  left:calc(126*var(--u));
+  right:calc(396*var(--u));
+  bottom:calc(26*var(--u));
+  z-index:2;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:calc(16*var(--u));
+  font-size:calc(11*var(--u));
+  color:rgba(255,255,255,.55);
+}
+.disclaimer a{color:rgba(255,255,255,.82)}
+.disclaimer a:hover{color:#ffffff}
+
+@media (max-width: 860px){
+  .disclaimer{
+    position:static;
+    order:3;
+    left:auto;
+    right:auto;
+    bottom:auto;
+    margin:0 calc(20*var(--u)) calc(28*var(--u));
+    padding:calc(16*var(--u)) 0;
+    border-top:1px solid rgba(255,255,255,.18);
+    font-size:calc(12*var(--u));
+  }
+}
 @media (max-width: 420px){
   :root{ --u: calc(100vw / 430); }
   .title{ font-size: calc(44*var(--u)); line-height: calc(54*var(--u)); }
@@ -1176,11 +1205,10 @@ a.rlabel:hover{ background: rgba(255,255,255,.26); }
     <svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><use href="#logo"/></svg>
 
     <nav class="nav" aria-label="Main">
-      <a href="#" aria-label="Overview" aria-current="page" style="--d:.36s"><svg class="ic"><use href="#i-grid"/></svg></a>
-      <a href="#" aria-label="Cash &amp; runway" style="--d:.41s"><svg class="ic"><use href="#i-chart"/></svg></a>
-      <a href="#" aria-label="Reports" style="--d:.46s"><svg class="ic"><use href="#i-doc"/></svg></a>
-      <a href="#" aria-label="Calendar" style="--d:.51s"><svg class="ic"><use href="#i-cal"/></svg></a>
-      <a href="#" aria-label="Settings" style="--d:.56s"><svg class="ic"><use href="#i-gear"/></svg></a>
+      <a href="/room" aria-label="Overview" aria-current="page" style="--d:.36s"><svg class="ic"><use href="#i-grid"/></svg></a>
+      <a href="/room#forecast" aria-label="Cash &amp; runway" style="--d:.41s"><svg class="ic"><use href="#i-chart"/></svg></a>
+      @REPORTS_ITEM@
+      <a href="/settings" aria-label="Settings" style="--d:.56s"><svg class="ic"><use href="#i-gear"/></svg></a>
     </nav>
 
     <a class="logout" href="/logout" aria-label="Sign out">
@@ -1219,7 +1247,7 @@ a.rlabel:hover{ background: rgba(255,255,255,.26); }
     <p class="tag">Sample data · simulated sending · no money has moved</p>
   </section>
 
-  <section class="forecast">
+  <section class="forecast" id="forecast">
     <div class="fc-meta">
       <span class="fc-cap">Cash balance · AED thousands</span>
       <span class="legend">
@@ -1304,6 +1332,11 @@ a.rlabel:hover{ background: rgba(255,255,255,.26); }
     <button class="qa-toggle" id="qa-toggle" type="button" aria-expanded="false" data-href="#qa-working">Show the working</button>
     <p class="qa-foot">Qa prepares answers and packs. Qa cannot approve and nothing is sent.</p>
   </section>
+
+  <footer class="disclaimer">
+    <span>Estimates from stated assumptions. Not financial advice. No funds move. Sample data.</span>
+    <span><a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></span>
+  </footer>
 
 </div>
 <script src="/static/qafloor-dashboard/app.js"></script>
