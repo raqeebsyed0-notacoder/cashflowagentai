@@ -80,14 +80,30 @@ class Server:
 # --------------------------------------------------------------------------- #
 # routing: redirect, static, 404
 # --------------------------------------------------------------------------- #
-def test_root_redirects_to_the_approval_page(tmp_path: Path) -> None:
+def test_root_redirects_to_the_dashboard_preview(tmp_path: Path) -> None:
     receipt = tmp_path / "approvals.json"
     with Server(receipt) as live:
-        invoice_id = live.session.invoice.id
         for path in ("/", "/index.html"):
             status, headers, _ = live.get(path)
             assert status == 302, f"{path} did not redirect: {status}"
-            assert headers.get("location") == f"/approval/{invoice_id}", headers.get("location")
+            assert headers.get("location") == "/dashboard/", headers.get("location")
+
+
+def test_dashboard_preview_serves_the_mockup_and_its_assets(tmp_path: Path) -> None:
+    receipt = tmp_path / "approvals.json"
+    with Server(receipt) as live:
+        status, headers, body = live.get("/dashboard/")
+        assert status == 200, f"/dashboard/ did not serve the page: {status}"
+        assert "Qafloor — cash forecast" in body
+        csp = headers.get("content-security-policy", "")
+        assert "style-src 'self' 'unsafe-inline'" in csp and "script-src 'self' 'unsafe-inline'" in csp
+        css_status, css_headers, css_body = live.get("/dashboard/fonts.css")
+        assert css_status == 200 and css_headers.get("content-type", "").startswith("text/css")
+        assert "@font-face" in css_body
+        bare_status, bare_headers, _ = live.get("/dashboard")
+        assert bare_status == 302 and bare_headers.get("location") == "/dashboard/"
+        escape_status, _escape_headers, _escape_body = live.get("/dashboard/../app.py")
+        assert escape_status == 404
 
 
 def test_static_route_serves_the_stylesheet(tmp_path: Path) -> None:
@@ -97,6 +113,14 @@ def test_static_route_serves_the_stylesheet(tmp_path: Path) -> None:
     assert status == 200, f"the stylesheet route did not serve the file: {status}"
     assert headers.get("content-type", "").startswith("text/css"), headers.get("content-type")
     assert body.strip(), "the stylesheet response was empty"
+
+
+def test_dashboard_preview_contains_its_assets_in_the_repo() -> None:
+    preview = web.PREVIEW_DIR
+    assert (preview / "index.html").is_file()
+    assert (preview / "fonts.css").is_file()
+    assert (preview / "assets" / "qafloor-bg.mp4").is_file()
+    assert web.PREVIEW_CONTENT_TYPES[".mp4"] == "video/mp4"
 
 
 def test_unknown_routes_return_404(tmp_path: Path) -> None:

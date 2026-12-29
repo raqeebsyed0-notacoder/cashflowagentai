@@ -60,6 +60,24 @@ from cashflow.web import room as portal_room  # noqa: E402
 
 ALLOWED_DECISIONS = ("approve", "reject")
 REVIEW_PREFIX = "/review"
+PREVIEW_PREFIX = "/dashboard"
+PREVIEW_DIR = STATIC_DIR / "qafloor-preview"
+PREVIEW_CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".ttf": "font/ttf",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".mp4": "video/mp4",
+}
+# The mockup page uses inline style attributes for its stagger delays and one
+# inline script for the Ask Qafloor panel. Everything else stays first-party.
+PREVIEW_CSP = (
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'none'; "
+    "form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+)
 STATIC_CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
@@ -385,13 +403,16 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
 
     # -- helpers ------------------------------------------------------------ #
-    def _send(self, status: int, body: bytes | str, content_type: str = "text/html; charset=utf-8") -> None:
+    def _send(self, status: int, body: bytes | str, content_type: str = "text/html; charset=utf-8",
+              csp: str | None = None) -> None:
         if isinstance(body, str):
             body = body.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         for name, value in SECURITY_HEADERS.items():
+            if name == "Content-Security-Policy" and csp is not None:
+                value = csp
             self.send_header(name, value)
         self.end_headers()
         # HEAD mirrors GET headers (including Content-Length) with no body.
@@ -482,10 +503,12 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
         elif path == "/login":
             self.handle_login_get()
+        elif path == PREVIEW_PREFIX or path.startswith(PREVIEW_PREFIX + "/"):
+            self.serve_preview(path)
         elif path.startswith("/static/"):
             self.serve_static(path[len("/static/"):])
         elif path in ("/", "/index.html"):
-            self._redirect(f"/approval/{self.session.invoice.id}")
+            self._redirect(PREVIEW_PREFIX + "/")
         else:
             self._send(404, b"<html><body><h1>404 not found</h1></body></html>")
 
@@ -867,6 +890,20 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_room_get(notice, status=200 if ok else 409)
 
     # -- static ------------------------------------------------------------ #
+    def serve_preview(self, path: str) -> None:
+        """Serve the Qafloor dashboard mockup under /dashboard/ (public, sample data only)."""
+        if path == PREVIEW_PREFIX:
+            self._redirect(PREVIEW_PREFIX + "/")
+            return
+        name = path[len(PREVIEW_PREFIX) + 1:] or "index.html"
+        target = (PREVIEW_DIR / name).resolve()
+        root = str(PREVIEW_DIR.resolve()) + "/"
+        if not str(target).startswith(root) or not target.is_file():
+            self._send(404, "<html><body><h1>404 not found</h1></body></html>")
+            return
+        ctype = PREVIEW_CONTENT_TYPES.get(target.suffix, "application/octet-stream")
+        self._send(200, target.read_bytes(), ctype, csp=PREVIEW_CSP if target.suffix == ".html" else None)
+
     def serve_static(self, filename: str) -> None:
         # Northflank deploys from a GitHub text snapshot, which cannot carry
         # the selected logo PNG binary. Its exact bytes ship as base64 text
