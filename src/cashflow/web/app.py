@@ -27,6 +27,7 @@ import hashlib
 import hmac
 import html
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -59,19 +60,23 @@ from cashflow.web.review import (  # noqa: E402
     page_context as review_page_context,
 )
 from cashflow.web import room as portal_room  # noqa: E402
-from cashflow import qa_chat, tenant_brain  # noqa: E402
+from cashflow import preflight, qa_chat, tenant_brain  # noqa: E402
 from cashflow.tenancy import (  # noqa: E402
     Expired,
     InvalidToken,
     NotFound,
     PermissionDenied,
+    QuotaExceeded,
     TenantInactive,
     TenancyError,
 )
 from cashflow.notify import HireNotifier  # noqa: E402
 from cashflow.audit import AuditTrail, default_audit_path  # noqa: E402
+from cashflow.health import health_response, prepare_storage  # noqa: E402
+from cashflow.paths import tenant_db_path  # noqa: E402
 from cashflow.import_csv import DATA_LABELS, preview_csv  # noqa: E402
 from cashflow.web import admin_invites  # noqa: E402
+from cashflow.web import asset_version  # noqa: E402
 from cashflow.web import chat as chat_ui  # noqa: E402
 from cashflow.web import hire as hire_ui  # noqa: E402
 from cashflow.web import settings as settings_ui  # noqa: E402
@@ -604,7 +609,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 (matches http.server)
         path = urlparse(self.path).path
         if path == "/health":
-            self._send(200, "ok", "text/plain; charset=utf-8")
+            status, body = health_response()
+            self._send(status, body, "text/plain; charset=utf-8")
         elif path == "/import":
             # The import is a POST-only state-free preview; GET must not
             # accept a file or imply a read endpoint.
@@ -687,6 +693,19 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_legal_get("terms")
         elif path == "/privacy":
             self.handle_legal_get("privacy")
+        elif path == "/preflight/template.csv":
+            # The template is a static file. It needs a tenant session so a
+            # stranger cannot enumerate the route, and it spends no credit.
+            principal = self._signed_in_tenant()
+            if principal is None:
+                self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                               "<p>Sign in with your tenant invite to download "
+                               "the template.</p></body></html>")
+                return
+            self._send(200, preflight.TEMPLATE_CSV, "text/csv; charset=utf-8",
+                       headers={"Content-Disposition":
+                                'attachment; filename="qafloor-preflight-template.csv"'})
+            return
         elif path.startswith("/approval/"):
             self.handle_approval_get(path.split("/", 2)[2])
         elif path == REVIEW_PREFIX or path.startswith(REVIEW_PREFIX + "/"):
@@ -753,6 +772,8 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_review_post(path)
         elif path == "/invite/accept":
             self.handle_invite_accept()
+        elif path == "/preflight/upload":
+            self.handle_preflight_upload()
         elif path == "/admin/invites":
             self.handle_admin_invites_post()
         elif path == "/chat":
@@ -1307,7 +1328,8 @@ class Handler(BaseHTTPRequestHandler):
         return principal
 
     def _chat_page(self, record: dict | None, status: int = 200,
-                   brain=None) -> None:
+                   brain=None, report: dict | None = None,
+                   kept_previous: bool = False) -> None:
         csrf = record["csrf"] if record else qa_chat.new_csrf()
         messages = record["messages"] if record else []
         principal = self._tenant_principal
@@ -1316,12 +1338,25 @@ class Handler(BaseHTTPRequestHandler):
         if brain is None:
             brain = (tenant_brain.summary(principal["tenant_id"])
                      if principal else None)
+        basis = ((record.get("basis") or record.get("last_check"))
+                 if record else None)
         body = chat_ui.chat_page(
             messages,
             csrf,
             brain_status=self._brain_status_dict(brain),
+            basis=basis,
+            report=report,
+            kept_previous=kept_previous,
         )
         self._send(status, render_template("chat.html", CHAT_BODY=body))
+
+    def _quota_status(self, tenant_id: str) -> dict:
+        """Today's quota for a tenant. Read-only; never spends credit."""
+        store = _tenant_store()
+        try:
+            return store.quota_status(tenant_id)
+        finally:
+            store.close()
 
     def handle_chat_get(self) -> None:
         principal = self._signed_in_tenant()
@@ -1408,13 +1443,73 @@ class Handler(BaseHTTPRequestHandler):
                                "</body></html>")
                 return
             brain = tenant_brain.summary(principal["tenant_id"])
+            basis = record.get("basis") if record else None
+            basis_obj = preflight.PreflightBasis.from_dict(basis) if basis else None
+            last = record.get("last_check") if record else None
+            check_obj = (preflight.PreflightBasis.from_dict(last)
+                         if last else basis_obj)
+            if basis_obj is None or not basis_obj.ready:
+                # A question before the minimum set is a refusal, not an
+                # answer: it names what is missing and consumes nothing.
+                missing = (list(check_obj.missing) if check_obj
+                           else list(preflight.REQUIRED_METRICS))
+                sentence = preflight.lock_sentence(check_obj)
+                reply = qa_chat.ChatReply(
+                    text=sentence + " No credit was used.",
+                    refused=True, mode="deterministic",
+                )
+                record = qa_chat.append_messages(session_key, text, reply)
+                if is_json:
+                    self._send_json(200, {
+                        "ok": False,
+                        "reply": reply.text,
+                        "mode": reply.mode,
+                        "tools": [],
+                        "refused": True,
+                        "figures": {},
+                        "missing": missing,
+                        "quota_used": 0,
+                        "quota": self._quota_status(principal["tenant_id"]),
+                    })
+                else:
+                    self._chat_page(record)
+                return
             reply = qa_chat.answer(
                 text,
                 session_key=session_key,
                 brain=brain,
                 tenant_id=principal["tenant_id"],
             )
+            # The answer names the file and figures it used, so the owner can
+            # see the basis and the numbers are never invented from chat text.
+            reply.basis = basis_obj.to_dict()
             record = qa_chat.append_messages(session_key, text, reply)
+            store = _tenant_store()
+            try:
+                try:
+                    quota = store.consume_quota(principal["tenant_id"], 1)
+                except QuotaExceeded:
+                    # Roll back the answer so a refusal is never charged.
+                    fresh = qa_chat.load_conversation(session_key)
+                    if fresh is not None:
+                        fresh["messages"] = fresh["messages"][:-2]
+                        qa_chat.save_conversation(session_key, fresh)
+                    status = store.quota_status(principal["tenant_id"])
+                    self._send_json(200, {
+                        "ok": False,
+                        "reply": ("Daily Qa quota is exhausted for today. "
+                                  "No answer was delivered and no extra credit was used."),
+                        "mode": "deterministic",
+                        "tools": [],
+                        "refused": True,
+                        "figures": {},
+                        "missing": [],
+                        "quota_used": 0,
+                        "quota": status,
+                    })
+                    return
+            finally:
+                store.close()
         except qa_chat.ChatStateError:
             self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
                            "<p>The thread could not be saved. Nothing was changed.</p>"
@@ -1444,6 +1539,10 @@ class Handler(BaseHTTPRequestHandler):
                 "content_hash": reply.content_hash,
                 "action_id": reply.action_id,
                 "draft": reply.draft,
+                "basis": reply.basis,
+                "missing": [],
+                "quota_used": 1,
+                "quota": quota,
                 "messages": len(record["messages"]),
             }
             if reply.mode == "brain":
@@ -1452,6 +1551,81 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, payload)
             return
         self._chat_page(record, brain=brain)
+
+    # -- tenant pre-flight upload -------------------------------------------------- #
+    def handle_preflight_upload(self) -> None:
+        """Check an owner's CSV without spending credit.
+
+        The check parses the file and saves it as the thread basis only when
+        the minimum set is complete and nothing is wrong. A refused file
+        changes nothing. This route never calls Qa and never consumes quota.
+        """
+        if _rate_limited(f"preflight:{self.client_address[0]}", 20, 60):
+            self._send(429, "<html><body><h1>429 rate limited</h1></body></html>")
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>Sign in with your tenant invite to check a file.</p>"
+                           "</body></html>")
+            return
+        raw = self._read_limited_body(self.IMPORT_MAX_BYTES)
+        if raw is None:
+            self._send(413, "<html><body><h1>413 file too large</h1></body></html>")
+            return
+        content_type = self.headers.get("Content-Type") or ""
+        fields = self._parse_multipart(raw, content_type)
+        if fields is None:
+            self._send(400, "<html><body><h1>400 multipart form required</h1>"
+                           "<p>Use the upload form on the chat page.</p>"
+                           "</body></html>")
+            return
+        session_key=f"tenant-{principal['tenant_id']}"
+        try:
+            record = qa_chat.load_conversation(session_key)
+        except qa_chat.ChatStateError:
+            self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
+                           "<p>The thread could not be read. Nothing was changed.</p>"
+                           "</body></html>")
+            return
+        if record is None:
+            self._send(409, "<html><body><h1>409 open the chat page first</h1>"
+                           "<p>Open the chat page, then upload the file from it.</p>"
+                           "</body></html>")
+            return
+        expected = record["csrf"]
+        supplied = str(fields.get("csrf_token", ""))
+        if not expected or not hmac.compare_digest(supplied, expected):
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Missing or invalid CSRF token. Reload the chat page.</p>"
+                           "</body></html>")
+            return
+        file_text = fields.get("file")
+        if file_text is None:
+            self._send(400, "<html><body><h1>400 a CSV file is required</h1>"
+                           "<p>Choose a .csv file and check it.</p>"
+                           "</body></html>")
+            return
+        filename = str(fields.get("filename") or "upload.csv")
+        basis = preflight.parse_preflight_csv(file_text, filename=filename)
+        kept_previous = False
+        if basis.ready:
+            record["basis"] = basis.to_dict()
+        else:
+            kept_previous = bool(record.get("basis"))
+        # The last check is kept even when it is refused, so a later question
+        # can name exactly what that file was missing. It never replaces a
+        # good basis.
+        record["last_check"] = basis.to_dict()
+        try:
+            qa_chat.save_conversation(session_key, record)
+        except qa_chat.ChatStateError:
+            self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
+                           "<p>The thread could not be saved. Nothing was changed.</p>"
+                           "</body></html>")
+            return
+        report = preflight.report(basis, kept_previous=kept_previous)
+        self._chat_page(record, report=report, kept_previous=kept_previous)
 
     # -- per-day hire ------------------------------------------------------- #
     def handle_hire_get(self) -> None:
@@ -1780,6 +1954,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         fields: dict[str, str] = {}
         file_text: str | None = None
+        file_name = ""
         for part in message.iter_parts():
             name = part.get_param("name", header="content-disposition")
             if not name:
@@ -1787,10 +1962,15 @@ class Handler(BaseHTTPRequestHandler):
             if part.get_filename() is not None:
                 payload = part.get_payload(decode=True) or b""
                 file_text = payload.decode("utf-8-sig", errors="replace")
+                file_name = part.get_filename() or ""
             else:
                 fields[name] = part.get_content()
         if file_text is not None:
             fields["file"] = file_text
+            if file_name:
+                # The upload check reports the name the owner used. The import
+                # route ignores this key and keeps using the text only.
+                fields["filename"] = file_name
         return fields
 
     def _import_json(self, preview) -> dict:
@@ -2148,6 +2328,16 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- static ------------------------------------------------------------ #
     def serve_static(self, filename: str) -> None:
+        # The dashboard HTML is served per request with the current build
+        # version injected into its asset URLs, so a deploy reaches every
+        # client. It stays no-store: it carries the CSRF token and is rendered
+        # per request.
+        if filename == "qafloor-dashboard/index.html":
+            body = asset_version.inject(
+                (DASHBOARD_DIR / "index.html").read_text(encoding="utf-8")
+            ).encode("utf-8")
+            self._send(200, body, "text/html; charset=utf-8")
+            return
         # Northflank deploys from a GitHub text snapshot, which cannot carry
         # the selected logo PNG binary. Its exact bytes ship as base64 text
         # beside it; decode and serve/write those bytes unchanged. This is
@@ -2164,6 +2354,19 @@ class Handler(BaseHTTPRequestHandler):
                         pass  # read-only runtime: serving bytes still works
                 self._send(200, logo, "image/png")
                 return
+        version = asset_version.version_in_path("/static/" + filename)
+        if version is not None:
+            # /static/qafloor-dashboard/v<hash>/<asset> maps to the real build
+            # file. The URL is immutable only while it names the current build.
+            relative = "/".join(filename.split("/")[2:])
+            path = (DASHBOARD_DIR / relative).resolve()
+            dashboard_root = DASHBOARD_DIR.resolve()
+            if not str(path).startswith(str(dashboard_root) + "/") or not path.is_file():
+                self._send(404, "not found")
+                return
+            content_type = STATIC_CONTENT_TYPES.get(path.suffix, "application/octet-stream")
+            self._serve_build_file(path, content_type, version == asset_version.build_id())
+            return
         path = (STATIC_DIR / filename).resolve()
         # Tightened prefix check: must start with STATIC_DIR.resolve() + "/"
         # (trailing separator ensures we don't escape the static root).
@@ -2173,29 +2376,34 @@ class Handler(BaseHTTPRequestHandler):
             return
         content_type = STATIC_CONTENT_TYPES.get(path.suffix, "application/octet-stream")
         # /static/qafloor-dashboard ships fixed build assets (fonts, stylesheet,
-        # script, background video). They are immutable: a year of shared cache,
-        # validated by an ETag so a repeat view costs one 304. HTML stays
-        # no-store because the dashboard page is rendered per request from the
-        # tenant's live ledger and other static HTML must never be pinned.
+        # script, background video). Only the versioned URL for the current
+        # build is immutable for a year; the unversioned URL is no-store so a
+        # deploy reaches returning clients. HTML stays no-store because the
+        # dashboard page is rendered per request.
         dashboard_asset = (
             DASHBOARD_DIR.resolve() in path.parents
             and path.suffix.lower() not in (".html", ".htm")
         )
-        body = path.read_bytes()
         if not dashboard_asset:
             # Everything outside the dashboard keeps the app-wide no-store
             # baseline through the normal _send path, so a file that forgets a
             # policy can never be cached by accident.
-            self._send(200, body, content_type)
+            self._send(200, path.read_bytes(), content_type)
             return
+        self._serve_build_file(path, content_type, False)
+
+    def _serve_build_file(self, path: Path, content_type: str, immutable: bool) -> None:
+        """Send one build file with an ETag and the cache policy for its URL."""
+        body = path.read_bytes()
         etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+        cache_control = asset_version.IMMUTABLE if immutable else asset_version.NO_STORE
         if_none_match = self.headers.get("If-None-Match", "")
         if etag in [part.strip() for part in if_none_match.split(",") if part.strip()]:
             # 304 repeats the validators, carries no body, and keeps every
             # security header so a cached copy cannot drop a policy.
             self.send_response(304)
             self.send_header("ETag", etag)
-            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            self.send_header("Cache-Control", cache_control)
             self.send_header("Content-Length", "0")
             for name, value in SECURITY_HEADERS.items():
                 if name == "Cache-Control":
@@ -2207,7 +2415,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("ETag", etag)
-        self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        self.send_header("Cache-Control", cache_control)
         for name, value in SECURITY_HEADERS.items():
             if name == "Cache-Control":
                 continue
@@ -2761,6 +2969,12 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", DEFAULT_PORT)), help=f"bind port (default {DEFAULT_PORT})")
     args = parser.parse_args()
 
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    logger = logging.getLogger("qafloor.web")
+
     # Origin/host check: refuse non-loopback without explicit opt-in.
     _check_origin_bind_address(args.host)
 
@@ -2776,11 +2990,19 @@ def main() -> None:
     # sandbox on the day their hire ends. The sweep runs in this process,
     # so it dies with the portal and restarts with it. Disable with
     # QAFLOOR_SWEEP=0 only for a deliberate single-run/manual setup.
+    db_path = str(tenant_db_path())
+    storage_problems = prepare_storage()
+    for problem in storage_problems:
+        logger.error("qafloor storage problem at startup: %s", problem)
+    # Automatic expiry: a tenant who never opens /hire still loses their
+    # sandbox on the day their hire ends. The sweep runs in this process,
+    # so it dies with the portal and restarts with it. Disable with
+    # QAFLOOR_SWEEP=0 only for a deliberate single-run/manual setup; /health
+    # then reports 503 because the sweep is not running.
     sweep_store = None
     sweep_thread = None
     sweep_stop = None
-    db_path = os.environ.get("QAFLOOR_TENANT_DB", "")
-    if db_path and os.environ.get("QAFLOOR_SWEEP", "1") != "0":
+    if os.environ.get("QAFLOOR_SWEEP", "1") != "0":
         from cashflow.expiry_sweep import interval_from_env, start_sweep_thread
         from cashflow.tenancy import TenantStore
         interval = interval_from_env()
@@ -2788,13 +3010,15 @@ def main() -> None:
             sweep_store = TenantStore(db_path, notifier=HireNotifier())
             sweep_thread, sweep_stop = start_sweep_thread(sweep_store,
                                                          interval=interval)
-            print(f"\n[qafloor] expiry sweep every {interval:.0f}s\n", flush=True)
+            logger.info("qafloor expiry sweep every %.0fs on %s", interval, db_path)
         except Exception as exc:
-            print(f"\n[qafloor] expiry sweep not started: "
-                  f"{type(exc).__name__}: {exc}\n", flush=True)
+            logger.error("qafloor expiry sweep not started: %s: %s",
+                         type(exc).__name__, exc)
             sweep_store = None
             sweep_thread = None
             sweep_stop = None
+    else:
+        logger.info("qafloor expiry sweep disabled (QAFLOOR_SWEEP=0)")
     print(f"\nCashFlowEngine approval screen -> http://{args.host}:{args.port}/approval/{session.invoice.id}\n", flush=True)
     try:
         server.serve_forever()

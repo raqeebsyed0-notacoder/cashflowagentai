@@ -21,7 +21,7 @@ from cashflow.web import app as web_app
 
 
 @pytest.fixture()
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, healthy_storage):
     monkeypatch.setenv("CASHFLOW_MCP_STATE_FILE", str(tmp_path / "mcp.json"))
     monkeypatch.setenv("CASHFLOW_AUDIT_FILE", str(tmp_path / "audit.jsonl"))
     monkeypatch.setenv("QAFLOOR_TENANT_DB", str(tmp_path / "tenants.db"))

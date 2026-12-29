@@ -11,10 +11,12 @@ Pins the perf gate from the Qafloor production-readiness run:
 * fonts.css declares at most six @font-face rules, only the Inter family the
   page uses, only the weights 400/500/600/700 the page's CSS asks for, and
   every url points at a file that exists;
-* /static/qafloor-dashboard/<asset> answers 200 with
+* /static/qafloor-dashboard/v<build-hash>/<asset> answers 200 with
   Cache-Control: public, max-age=31536000, immutable and an ETag that is the
   sha256 of the bytes. A repeat request with that ETag answers 304 with an
-  empty body; a wrong ETag still answers 200 with the full body.
+  empty body; a wrong ETag still answers 200 with the full body. The same
+  bytes under the unversioned /static/qafloor-dashboard/<asset> URL answer
+  200 with no-store, so a deploy reaches returning clients immediately.
 * HTML stays no-store: the dashboard template and /login. Static CSS outside
   the dashboard (room.css) stays no-store too, so the immutable cache is
   limited to the dashboard build assets and never to a rendered page.
@@ -36,6 +38,7 @@ from pathlib import Path
 import pytest
 
 import cashflow.web.app as web
+from cashflow.web import asset_version
 
 FIRST_LOAD_BUDGET = 2_500_000
 FONT_FACE_LIMIT = 6
@@ -91,9 +94,21 @@ def live(tmp_path: Path) -> int:
         assert not thread.is_alive(), "the server thread survived shutdown()"
 
 
+def _injected_template() -> str:
+    """The dashboard HTML as the server sends it, with the build version in."""
+    return asset_version.inject(
+        (web.DASHBOARD_DIR / "index.html").read_text(encoding="utf-8")
+    )
+
+
+def _local_path(url: str) -> Path:
+    """The file a dashboard URL serves, version prefix or not."""
+    return web.STATIC_DIR / asset_version.unversioned(url).removeprefix("/static/")
+
+
 def test_first_load_asset_bytes_under_budget() -> None:
     """The signed-in dashboard's first load is under 2.5 MB, measured not assumed."""
-    html = (web.DASHBOARD_DIR / "index.html").read_text(encoding="utf-8")
+    html = _injected_template()
     referenced = {
         url for url in PAGE_ASSET.findall(html) if url.startswith(DASHBOARD_PREFIX + "/")
     }
@@ -101,7 +116,7 @@ def test_first_load_asset_bytes_under_budget() -> None:
     total = 0
     detail: dict[str, int] = {}
     for url in sorted(referenced):
-        path = web.STATIC_DIR / url.removeprefix("/static/")
+        path = _local_path(url)
         assert path.is_file(), f"the page names a missing asset: {url}"
         detail[url] = path.stat().st_size
         total += detail[url]
@@ -109,8 +124,12 @@ def test_first_load_asset_bytes_under_budget() -> None:
         f"first load is {total} bytes, over the {FIRST_LOAD_BUDGET} budget: {detail}"
     )
     # The budget is not met by hiding the video: it must actually be small.
-    video = detail.get(f"{DASHBOARD_PREFIX}/assets/qafloor-bg.mp4")
-    poster = detail.get(f"{DASHBOARD_PREFIX}/assets/qafloor-bg-poster.jpg")
+    video_key = next((u for u in detail if u.endswith("/assets/qafloor-bg.mp4")), None)
+    poster_key = next(
+        (u for u in detail if u.endswith("/assets/qafloor-bg-poster.jpg")), None
+    )
+    video = detail.get(video_key) if video_key else None
+    poster = detail.get(poster_key) if poster_key else None
     assert video is not None and video <= 1_200_000, f"background video is {video} bytes"
     assert poster is not None and poster <= 60_000, f"poster is {poster} bytes"
 
@@ -128,16 +147,18 @@ def test_fonts_css_is_trimmed_to_the_faces_the_page_uses() -> None:
         assert (web.DASHBOARD_DIR / "fonts" / name).is_file(), f"missing font: {name}"
 
 
-def test_dashboard_assets_send_immutable_cache_and_etag(live: int) -> None:
-    """Dashboard assets are immutable for a year and validate with a 304."""
+def test_versioned_dashboard_assets_send_immutable_cache_and_etag(live: int) -> None:
+    """Versioned URLs are immutable for a year, validate with a 304, and the
+    unversioned URL for the same bytes is no-store."""
     client = Client(live)
-    paths = [
-        f"{DASHBOARD_PREFIX}/fonts.css",
-        f"{DASHBOARD_PREFIX}/app.js",
-        f"{DASHBOARD_PREFIX}/assets/qafloor-bg.mp4",
-        f"{DASHBOARD_PREFIX}/assets/qafloor-bg-poster.jpg",
-    ]
-    for path in paths:
+    html = _injected_template()
+    paths = {
+        url for url in PAGE_ASSET.findall(html) if url.startswith(DASHBOARD_PREFIX + "/")
+    }
+    assert paths, "the dashboard template must name its assets"
+    version = asset_version.build_id()
+    for path in sorted(paths):
+        assert asset_version.version_in_path(path) == version, f"{path} is not the current build"
         status, headers, body = client.get(path)
         assert status == 200, f"{path} answered {status}"
         assert headers["cache-control"] == IMMUTABLE, f"{path} cache-control: {headers.get('cache-control')}"
@@ -153,6 +174,52 @@ def test_dashboard_assets_send_immutable_cache_and_etag(live: int) -> None:
         # A wrong validator must not be silently honoured.
         status3, _, body3 = client.get(path, if_none_match='"not-the-etag"')
         assert status3 == 200 and body3 == body, f"{path} answered {status3} to a bogus If-None-Match"
+        # The unversioned URL for the same bytes must not be pinned.
+        unversioned = asset_version.unversioned(path)
+        status4, headers4, body4 = client.get(unversioned)
+        assert status4 == 200, f"{unversioned} answered {status4}"
+        assert headers4["cache-control"] == "no-store", f"{unversioned} is pinned: {headers4.get('cache-control')}"
+        assert body4 == body, f"{unversioned} served different bytes"
+
+
+def test_unversioned_dashboard_assets_are_not_immutable(live: int) -> None:
+    """The stable paths answer 200 with no-store so a deploy reaches clients."""
+    client = Client(live)
+    paths = [
+        f"{DASHBOARD_PREFIX}/fonts.css",
+        f"{DASHBOARD_PREFIX}/app.js",
+        f"{DASHBOARD_PREFIX}/assets/qafloor-bg.mp4",
+        f"{DASHBOARD_PREFIX}/assets/qafloor-bg-poster.jpg",
+    ]
+    for path in paths:
+        status, headers, body = client.get(path)
+        assert status == 200, f"{path} answered {status}"
+        assert headers["cache-control"] == "no-store", f"{path} cache-control: {headers.get('cache-control')}"
+        etag = headers["etag"]
+        status2, headers2, body2 = client.get(path, if_none_match=etag)
+        assert status2 == 304, f"{path} repeat answered {status2}, expected 304"
+        assert headers2["cache-control"] == "no-store"
+
+
+def test_stale_version_is_not_immutable(live: int) -> None:
+    """An old build URL still serves the bytes, but never promises a year."""
+    client = Client(live)
+    stale = f"{DASHBOARD_PREFIX}/v{'0' * asset_version.VERSION_LENGTH}/app.js"
+    status, headers, body = client.get(stale)
+    assert status == 200, f"stale build URL answered {status}"
+    assert headers["cache-control"] == "no-store"
+    assert body == (web.DASHBOARD_DIR / "app.js").read_bytes()
+
+
+def test_dashboard_html_uses_the_current_build_version() -> None:
+    """The served HTML points every dashboard asset at the current build."""
+    html = _injected_template()
+    version = asset_version.build_id()
+    assert f"/v{version}/" in html
+    paths = [url for url in PAGE_ASSET.findall(html) if url.startswith(DASHBOARD_PREFIX + "/")]
+    assert paths
+    for url in paths:
+        assert asset_version.version_in_path(url) == version, url
 
 
 def test_html_pages_stay_no_store(live: int) -> None:

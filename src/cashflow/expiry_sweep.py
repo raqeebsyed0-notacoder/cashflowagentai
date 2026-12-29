@@ -25,7 +25,9 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from dataclasses import dataclass, field
+from typing import Any
 
 from .tenancy import TenantStore
 
@@ -33,6 +35,43 @@ logger = logging.getLogger("qafloor.expiry_sweep")
 
 DEFAULT_INTERVAL_SECONDS = 300.0
 MIN_INTERVAL_SECONDS = 1.0
+
+# What /health reads. The background thread updates it after every tick, so a
+# sweep that stops, stalls or errors becomes visible to the readiness probe
+# instead of leaving the process looking healthy.
+_STATUS_LOCK = threading.Lock()
+_STATUS: dict[str, Any] = {
+    "running": False,
+    "started_at": None,
+    "last_tick": None,
+    "last_error": None,
+    "interval": None,
+    "ticks": 0,
+    "error_ticks": 0,
+}
+
+
+def sweep_status() -> dict[str, Any]:
+    """A copy of the sweep's current status for /health."""
+    with _STATUS_LOCK:
+        return dict(_STATUS)
+
+
+def reset_sweep_status() -> None:
+    """Clear the status (tests and a fresh process start here)."""
+    with _STATUS_LOCK:
+        _STATUS.clear()
+        _STATUS.update(
+            {
+                "running": False,
+                "started_at": None,
+                "last_tick": None,
+                "last_error": None,
+                "interval": None,
+                "ticks": 0,
+                "error_ticks": 0,
+            }
+        )
 
 
 def interval_from_env(default: float = DEFAULT_INTERVAL_SECONDS) -> float:
@@ -114,15 +153,44 @@ class ExpirySweep:
         """
         interval = self.interval if interval is None else float(interval)
         wait = wait or (lambda seconds: stop_event.wait(seconds))
-        while not stop_event.is_set():
-            report = self.tick()
-            if report.errors:
-                logger.error("qafloor sweep error: %s", "; ".join(report.errors))
-            elif report.warned or report.deleted:
-                logger.info("qafloor sweep: warned=%s deleted=%s",
-                            len(report.warned), len(report.deleted))
-            if wait(interval):
-                break
+        with _STATUS_LOCK:
+            _STATUS.update(
+                {
+                    "running": True,
+                    "started_at": time.time(),
+                    "interval": interval,
+                    "last_error": None,
+                }
+            )
+        logger.info("qafloor expiry sweep started (interval %.0fs)", interval)
+        try:
+            while not stop_event.is_set():
+                report = self.tick()
+                now = time.time()
+                with _STATUS_LOCK:
+                    _STATUS["last_tick"] = now
+                    _STATUS["ticks"] += 1
+                    if report.errors:
+                        _STATUS["last_error"] = "; ".join(report.errors)
+                        _STATUS["error_ticks"] += 1
+                    else:
+                        _STATUS["last_error"] = None
+                if report.errors:
+                    logger.error("qafloor sweep error: %s", "; ".join(report.errors))
+                elif report.warned or report.deleted:
+                    logger.info("qafloor sweep: warned=%s deleted=%s",
+                                len(report.warned), len(report.deleted))
+                if wait(interval):
+                    break
+        except Exception:  # noqa: BLE001 - the loop must not die silently
+            logger.exception("qafloor sweep loop crashed")
+            with _STATUS_LOCK:
+                _STATUS["running"] = False
+            raise
+        finally:
+            with _STATUS_LOCK:
+                _STATUS["running"] = False
+            logger.info("qafloor expiry sweep stopped")
 
 
 def start_sweep_thread(store: TenantStore, interval: float | None = None, *,

@@ -16,11 +16,12 @@ from cashflow.web import app as web_app
 
 
 @pytest.fixture()
-def room(tmp_path, monkeypatch):
+def room(tmp_path, monkeypatch, healthy_storage):
     state = tmp_path / "mcp_state.json"
     audit = tmp_path / "audit.jsonl"
     monkeypatch.setenv("CASHFLOW_MCP_STATE_FILE", str(state))
     monkeypatch.setenv("CASHFLOW_AUDIT_FILE", str(audit))
+    monkeypatch.setenv("QAFLOOR_TENANT_DB", str(healthy_storage["db"]))
     monkeypatch.setattr(web_app, "CASHFLOW_DIRECTOR_TOKEN", "test-director-token")
     session = web_app.AppraisalSession(tmp_path / "approvals.json")
     web_app.Handler.session = session

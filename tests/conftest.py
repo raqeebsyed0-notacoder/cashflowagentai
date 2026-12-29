@@ -19,6 +19,7 @@ operator's configured server.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -64,3 +65,41 @@ def _hermetic_smtp_config():
     finally:
         for name, value in saved.items():
             os.environ[name] = value
+
+
+@pytest.fixture()
+def healthy_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A writable tenant DB, audit file and a running expiry sweep.
+
+    /health is a readiness probe: an instance is healthy only when all three
+    are present and the sweep is ticking. Tests that hit /health use this so
+    they exercise the healthy path instead of a half-configured one.
+    """
+    import time
+
+    from cashflow.expiry_sweep import (
+        reset_sweep_status,
+        start_sweep_thread,
+        sweep_status,
+    )
+    from cashflow.tenancy import TenantStore
+
+    db = tmp_path / "tenants.db"
+    audit = tmp_path / "audit.jsonl"
+    monkeypatch.setenv("QAFLOOR_TENANT_DB", str(db))
+    monkeypatch.setenv("CASHFLOW_AUDIT_FILE", str(audit))
+    monkeypatch.delenv("QAFLOOR_SWEEP", raising=False)
+    store = TenantStore(db)
+    audit.touch()
+    thread, stop = start_sweep_thread(TenantStore(db), interval=60)
+    deadline = time.time() + 5
+    while time.time() < deadline and sweep_status()["last_tick"] is None:
+        time.sleep(0.01)
+    try:
+        yield {"db": db, "audit": audit, "store": store, "stop": stop,
+               "thread": thread}
+    finally:
+        stop.set()
+        thread.join(timeout=5)
+        store.close()
+        reset_sweep_status()

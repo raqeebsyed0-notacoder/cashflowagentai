@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from cashflow import demo_case, mcp_server
+from cashflow.web import asset_version
 
 DASHBOARD_DIR = Path(__file__).resolve().parent / "static" / "qafloor-dashboard"
 TEMPLATE_PATH = DASHBOARD_DIR / "index.html"
@@ -432,7 +433,9 @@ def _context(
         raise ValueError(f"unresolved dashboard placeholders: {sorted(set(leftover))}")
     if not can_chat:
         text = text.replace('id="ask" href="#qa-panel"', 'id="ask" hidden href="#qa-panel"')
-    return text
+    # Version the fixed-name build assets so the immutable header is correct:
+    # the URL changes when the bytes change.
+    return asset_version.inject(text)
 
 
 def render_dashboard_page(

@@ -38,6 +38,8 @@ from pathlib import Path
 from typing import Mapping
 from urllib.parse import urlparse
 
+from cashflow.paths import notify_outbox_path
+
 __all__ = ["NotifyResult", "NotifyError", "notify_pack_ready", "build_message"]
 
 _CURRENCY_RE = re.compile(r"\b(AED|SAR|QAR|KWD|BHD|OMR|USD|EUR|GBP)\b", re.IGNORECASE)
@@ -130,7 +132,7 @@ def notify_pack_ready(
     host = env.get("QAFLOOR_SMTP_HOST", "").strip()
     sender = env.get("QAFLOOR_SMTP_FROM", "").strip()
     if not host or not sender:
-        outbox = Path(env.get("QAFLOOR_OUTBOX_FILE", "data/notify-outbox.jsonl"))
+        outbox = Path(env.get("QAFLOOR_OUTBOX_FILE") or notify_outbox_path())
         outbox.parent.mkdir(parents=True, exist_ok=True)
         record = {
             "status": "dry_run",

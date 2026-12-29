@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from cashflow.audit import AuditTrail, default_audit_path
+from cashflow.paths import review_outbox_directory, review_store_file
 
 APP_DIR = Path(__file__).resolve().parent
 REPO_ROOT = APP_DIR.parent.parent.parent  # repo/
@@ -129,17 +130,20 @@ def decision_artefact_path() -> Path:
 
 
 def review_store_path() -> Path:
-    override = os.environ.get("CASHFLOW_REVIEW_STORE")
-    if override:
-        return Path(override)
-    return REPO_ROOT / "data" / "review-decisions.json"
+    """The decision record: <data root>/review-decisions.json.
+
+    The data root is /data on the live host and the repository data/ directory
+    for local runs; CASHFLOW_REVIEW_STORE overrides the file.
+    """
+    return review_store_file()
 
 
 def review_outbox_path() -> Path:
-    override = os.environ.get("CASHFLOW_REVIEW_OUTBOX")
-    if override:
-        return Path(override)
-    return REPO_ROOT / "fleet" / "outbox"
+    """Workflow execution records: <data root>/outbox.
+
+    CASHFLOW_REVIEW_OUTBOX overrides the directory.
+    """
+    return review_outbox_directory()
 
 
 def run_dir_for(artefact: dict) -> Path | None:

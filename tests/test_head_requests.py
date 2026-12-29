@@ -17,8 +17,9 @@ import cashflow.web.app as web
 
 
 @pytest.fixture()
-def port(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def port(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, healthy_storage):
     monkeypatch.setattr(web, "CASHFLOW_DIRECTOR_TOKEN", "head-probe-token")
+    monkeypatch.setenv("QAFLOOR_TENANT_DB", str(healthy_storage["db"]))
     session = web.AppraisalSession(tmp_path / "approvals.json")
     monkeypatch.setattr(web.Handler, "session", session)
     server = web.Server(web.Handler, "127.0.0.1", 0)

@@ -15,7 +15,7 @@ from html.parser import HTMLParser
 import pytest
 
 from cashflow import demo_case, mcp_server
-from cashflow.web import dashboard
+from cashflow.web import asset_version, dashboard
 
 TENANT = "Layla Hassan"
 INITIALS = "LH"
@@ -287,13 +287,20 @@ def test_no_scripted_answer_or_fake_question() -> None:
 
 
 def test_csrf_meta_single_external_script_and_no_inline_js() -> None:
-    text = template()
+    text = asset_version.inject(template())
     assert re.search(r'<meta name="csrf-token" content="@CSRF_TOKEN@">', text)
     scripts = re.findall(r"<script[^>]*>", text)
-    assert scripts == ['<script src="/static/qafloor-dashboard/app.js">']
+    assert len(scripts) == 1
+    # The script is external and versioned with the build, never inline.
+    assert re.fullmatch(
+        r'<script src="/static/qafloor-dashboard/v[0-9a-f]{%d}/app.js">'
+        % asset_version.VERSION_LENGTH,
+        scripts[0],
+    ), scripts[0]
     assert not re.search(r"<script(?![^>]*\bsrc=)", text), "inline script found"
     assert "</script>" not in text.replace(
-        '<script src="/static/qafloor-dashboard/app.js"></script>', ""
+        f'<script src="/static/qafloor-dashboard/v{asset_version.build_id()}/app.js"></script>',
+        "",
     )
     assert "javascript:" not in text.lower()
     assert "onclick=" not in text.lower()

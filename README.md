@@ -15,7 +15,7 @@ This repository is an evolving championship prototype. The sections below distin
 
 ## Status 2026-12-24, championship prototype
 Sample data only, simulated send, no money moves. Hermes runtime chooses MCP tool calls. CashFlow code computes figures. MCP exposes run_forecast, list_actions, prepare_pack, simulate_send, no approval tool. Director approves in portal room over same pack hash. Per judge instance session key and token. Tests 228 passed 2 skipped at commit 13a2e64. Not production for real customer data.
-UAE first then MENA. English only, Arabic roadmap. Pure portal, no WhatsApp card. AED 199 test price unproven, owner interviews missing, payment last. Host on Raqeeb server, hosted run target 29 Dec 2026, access to May 2027, freeze 1 Jan, rehearse 2 to 3 Jan, submission 4 Jan 2027 23:59 GST.
+UAE first then MENA. English only, Arabic roadmap. Pure portal, no WhatsApp card. AED 8 per hire day decided 2026-12-29, not yet tested, owner interviews missing, payment last. Host on Raqeeb server, hosted run target 29 Dec 2026, access to May 2027, freeze 1 Jan, rehearse 2 to 3 Jan, submission 4 Jan 2027 23:59 GST.
 Demo lanes, do not mix figures: expansion scenario below, and late payment timeline opening AED 145,000, AED 96,000 arriving 30 days late, first negative 2027-02-15, low minus AED 82,000 on 2027-03-05, approval pack hash, simulated send once, second refused.
 Limits: shared token per judge instance, unsigned state forgeable by write access, approval hash binds content not identity, PDPL review before real data. Qafloor is chosen product name, CashFlow is internal repo and championship working name until rename scope directed.
 
@@ -348,6 +348,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_demo_case.py
 ├── tests/test_demo_cli.py
 ├── tests/test_demo_gate.py
+├── tests/test_csv_import_route.py
+├── tests/test_config_paths.py
 ├── tests/test_dashboard_perf.py
 ├── tests/test_dashboard_render.py
 ├── tests/test_director_review.py
@@ -355,6 +357,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_expiry_sweep.py
 ├── tests/test_flow.py
 ├── tests/test_head_requests.py
+├── tests/test_health.py
 ├── tests/test_hire_emails.py
 ├── tests/test_hire_ui.py
 ├── tests/test_hire_web.py
