@@ -1,0 +1,362 @@
+import { lazy, Suspense, useEffect, useState } from "react";
+import { ArrowRight } from "lucide-react";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+
+const SplineScene = lazy(async () => {
+  const module = await import("./SplineScene");
+  return { default: module.SplineScene };
+});
+
+const NAV_LINKS = [
+  { label: "What it does", href: "#what-it-does" },
+  { label: "How it works", href: "#how-it-works" },
+  { label: "Evidence", href: "#evidence" },
+  { label: "Security", href: "#security" },
+  { label: "Contact", href: "#contact" },
+];
+
+const HERO_PILL = "AI FINANCE CONTROL";
+
+/**
+ * The 3D layer is loaded after first paint so the hero and both CTAs are
+ * never waiting on a third-party canvas. When it cannot load, the #0a0a0a
+ * base with the grid and vignette remains the background.
+ */
+function DeferredSplineLayer() {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMounted(true), 900);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  if (!mounted) return null;
+
+  return (
+    <Suspense fallback={null}>
+      <SplineScene />
+    </Suspense>
+  );
+}
+
+export default function Landing({ withSpline = false }: { withSpline?: boolean }) {
+  return (
+    <div className="relative min-h-screen bg-[#0a0a0a] font-sans text-white antialiased">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:text-black"
+      >
+        Skip to content
+      </a>
+
+      <header className="fixed inset-x-0 top-0 z-50 flex animate-fade-down items-center justify-between px-6 py-5 [animation-delay:200ms] md:px-10">
+        <a
+          href="/"
+          className="text-[18px] font-bold uppercase tracking-[0.08em] text-white"
+        >
+          QA FLOOR
+        </a>
+        <nav
+          aria-label="Primary"
+          className="hidden md:flex md:items-center md:gap-10"
+        >
+          {NAV_LINKS.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className="text-[13px] font-normal text-white/70 transition-colors duration-200 hover:text-white"
+            >
+              {link.label}
+            </a>
+          ))}
+        </nav>
+        <div className="flex items-center gap-6">
+          <span className="hidden md:inline-flex">
+          <Button variant="signIn" asChild>
+            <a href="/login">Sign in</a>
+          </Button>
+        </span>
+        </div>
+      </header>
+
+      <main id="main">
+        <section className="relative h-screen w-full overflow-hidden">
+          {/* Dark base behind everything; the 3D layer sits on top of it. */}
+          <div className="absolute inset-0 bg-[#0a0a0a]" aria-hidden="true" />
+
+          {withSpline ? <DeferredSplineLayer /> : null}
+
+          {/* Grid overlay */}
+          <div
+            aria-hidden="true"
+            className="surface-grid pointer-events-none absolute inset-0"
+          />
+          {/* Radial vignette */}
+          <div
+            aria-hidden="true"
+            className="surface-vignette pointer-events-none absolute inset-0"
+          />
+          {/* Dark overlay */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-black/30"
+          />
+
+          <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 pb-32 pt-24 text-center">
+            <Badge
+              variant="outline"
+              className="animate-fade-up [animation-delay:300ms]"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-[#00C46A]" aria-hidden="true" />
+              {HERO_PILL}
+            </Badge>
+
+            <h1 className="mt-6 max-w-[90%] text-[clamp(2.6rem,8vw,6.5rem)] leading-[1.05] font-light tracking-[-0.03em] text-white animate-fade-up [animation-delay:500ms]">
+              Cash moves only when you{" "}
+              <span className="font-normal italic">say</span> so.
+            </h1>
+
+            <p className="mx-auto mt-6 max-w-[560px] text-[15px] font-light leading-[1.6] text-white/60 md:text-[17px] animate-fade-up [animation-delay:700ms]">
+              Qafloor watches your invoices, cash position and forecast, drafts
+              the next move with the evidence behind it, and waits for one human
+              director to approve. Sample data, no funds move.
+            </p>
+
+            <div className="mt-10 flex animate-fade-up flex-col items-center gap-4 [animation-delay:900ms] sm:flex-row">
+              <Button variant="hero" asChild>
+                <a href="/demo">
+                  Open the demo
+                  <ArrowRight size={16} strokeWidth={2.5} aria-hidden="true" />
+                </a>
+              </Button>
+              <Button variant="heroSecondary" asChild>
+                <a href="/login">Director sign in</a>
+              </Button>
+            </div>
+          </div>
+
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex animate-fade-up items-end justify-between px-6 pb-8 [animation-delay:1100ms] md:px-10 md:pb-10">
+            <div className="text-white/60">
+              <div className="text-[11px] font-medium uppercase tracking-[0.18em] md:text-[12px]">
+                HUMAN-APPROVED
+              </div>
+              <div className="mt-1 text-[13px] not-uppercase tracking-[0.08em]">
+                Finance
+              </div>
+            </div>
+            <Button variant="viewDemo" asChild className="pointer-events-auto">
+              <a href="/demo">
+                View Demo
+                <ArrowRight size={16} strokeWidth={2.5} aria-hidden="true" />
+              </a>
+            </Button>
+          </div>
+        </section>
+
+        <section
+          id="what-it-does"
+          aria-labelledby="what-it-does-heading"
+          className="border-t border-white/10 bg-[#0a0a0a] px-6 py-20 md:px-10 md:py-28"
+        >
+          <div className="mx-auto max-w-6xl">
+            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/50">
+              What it does
+            </p>
+            <h2
+              id="what-it-does-heading"
+              className="mt-4 max-w-3xl text-[clamp(1.8rem,4vw,3rem)] leading-tight font-light tracking-[-0.02em] text-white"
+            >
+              One ledger in view. One move drafted. One human decides.
+            </h2>
+            <div className="mt-10 grid gap-4 md:grid-cols-3">
+              {[
+                {
+                  title: "Watch",
+                  body: "Invoices, cash position and forecast in one view, refreshed from the sample ledger.",
+                },
+                {
+                  title: "Draft",
+                  body: "The next move is written with the evidence behind it, not a suggestion with no source.",
+                },
+                {
+                  title: "Wait",
+                  body: "A director approves or rejects. Nothing sends, pays or changes without that decision.",
+                },
+              ].map((item) => (
+                <article
+                  key={item.title}
+                  className="rounded-2xl border border-white/10 bg-white/[0.03] p-6"
+                >
+                  <h3 className="text-[15px] font-semibold text-white">
+                    {item.title}
+                  </h3>
+                  <p className="mt-3 text-[14px] leading-relaxed text-white/60">
+                    {item.body}
+                  </p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section
+          id="how-it-works"
+          aria-labelledby="how-it-works-heading"
+          className="border-t border-white/10 bg-[#070707] px-6 py-20 md:px-10 md:py-28"
+        >
+          <div className="mx-auto max-w-6xl">
+            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/50">
+              How it works
+            </p>
+            <h2
+              id="how-it-works-heading"
+              className="mt-4 max-w-3xl text-[clamp(1.8rem,4vw,3rem)] leading-tight font-light tracking-[-0.02em] text-white"
+            >
+              Sample data in, a drafted move out, a decision kept.
+            </h2>
+            <ol className="mt-10 grid gap-4 md:grid-cols-3">
+              {[
+                {
+                  step: "01",
+                  title: "Load the sample",
+                  body: "The demo opens a read-only sample ledger. No real client data and no bank connection.",
+                },
+                {
+                  step: "02",
+                  title: "Read the evidence",
+                  body: "Qafloor states the figure, the assumption behind it and what would change the answer.",
+                },
+                {
+                  step: "03",
+                  title: "Approve or stop",
+                  body: "A director signs in and decides. The sample sends nothing; no funds move.",
+                },
+              ].map((item) => (
+                <li key={item.step} className="border-l-2 border-[#00C46A]/60 pl-5">
+                  <span className="text-[12px] font-medium tracking-[0.18em] text-[#00C46A]">
+                    {item.step}
+                  </span>
+                  <h3 className="mt-3 text-[15px] font-semibold text-white">
+                    {item.title}
+                  </h3>
+                  <p className="mt-2 text-[14px] leading-relaxed text-white/60">
+                    {item.body}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <section
+          id="evidence"
+          aria-labelledby="evidence-heading"
+          className="border-t border-white/10 bg-[#0a0a0a] px-6 py-20 md:px-10 md:py-28"
+        >
+          <div className="mx-auto max-w-6xl">
+            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/50">
+              Evidence
+            </p>
+            <h2
+              id="evidence-heading"
+              className="mt-4 max-w-3xl text-[clamp(1.8rem,4vw,3rem)] leading-tight font-light tracking-[-0.02em] text-white"
+            >
+              What the demo shows, and what it does not.
+            </h2>
+            <ul className="mt-8 grid gap-3 text-[14px] leading-relaxed text-white/60 md:grid-cols-2">
+              <li>Sample ledger and simulated sending only.</li>
+              <li>Every estimate is labelled with the assumption behind it.</li>
+              <li>An approval binds the content the director saw.</li>
+              <li>No funds move and no real payment is made.</li>
+            </ul>
+            <div className="mt-8 rounded-2xl border border-white/10 bg-white/[0.03] p-6">
+              <p className="text-[13px] leading-relaxed text-white/50">
+                Estimates from stated assumptions. Not financial advice. No funds
+                move. Sample data.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section
+          id="security"
+          aria-labelledby="security-heading"
+          className="border-t border-white/10 bg-[#070707] px-6 py-20 md:px-10 md:py-28"
+        >
+          <div className="mx-auto max-w-6xl">
+            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/50">
+              Security
+            </p>
+            <h2
+              id="security-heading"
+              className="mt-4 max-w-3xl text-[clamp(1.8rem,4vw,3rem)] leading-tight font-light tracking-[-0.02em] text-white"
+            >
+              The approval is the control.
+            </h2>
+            <ul className="mt-8 grid gap-3 text-[14px] leading-relaxed text-white/60 md:grid-cols-2">
+              <li>One human director approves every move.</li>
+              <li>Nothing sends, pays or changes without that decision.</li>
+              <li>Sample data only; no real client data is loaded.</li>
+              <li>No funds move in the demo.</li>
+            </ul>
+          </div>
+        </section>
+
+        <section
+          id="contact"
+          aria-labelledby="contact-heading"
+          className="border-t border-white/10 bg-[#0a0a0a] px-6 py-20 md:px-10 md:py-28"
+        >
+          <div className="mx-auto max-w-4xl text-center">
+            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/50">
+              Contact
+            </p>
+            <h2
+              id="contact-heading"
+              className="mt-4 text-[clamp(1.8rem,4vw,3rem)] leading-tight font-light tracking-[-0.02em] text-white"
+            >
+              See the decision with your own eyes.
+            </h2>
+            <p className="mx-auto mt-4 max-w-[560px] text-[15px] font-light leading-relaxed text-white/60">
+              Open the sample room, or sign in as a director to review one
+              prepared move. Both paths are read-only until a real decision is
+              made.
+            </p>
+            <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row">
+              <Button variant="hero" asChild>
+                <a href="/demo">
+                  Open the demo
+                  <ArrowRight size={16} strokeWidth={2.5} aria-hidden="true" />
+                </a>
+              </Button>
+              <Button variant="heroSecondary" asChild>
+                <a href="/login">Director sign in</a>
+              </Button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-white/10 bg-[#070707] px-6 py-10 md:px-10">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 text-[12px] text-white/40 md:flex-row md:items-center md:justify-between">
+          <p>
+            Estimates from stated assumptions. Not financial advice. No funds
+            move. Sample data.
+          </p>
+          <nav aria-label="Footer" className="flex flex-wrap gap-5">
+            <a href="/demo" className="transition-colors hover:text-white/70">
+              Demo
+            </a>
+            <a href="/login" className="transition-colors hover:text-white/70">
+              Sign in
+            </a>
+            <a href="#what-it-does" className="transition-colors hover:text-white/70">
+              What it does
+            </a>
+          </nav>
+        </div>
+      </footer>
+    </div>
+  );
+}

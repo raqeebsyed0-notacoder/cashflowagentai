@@ -77,6 +77,25 @@ DASHBOARD_CSP = (
     "img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; "
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
+# The judge front door is a separate Vite build. Its CSP has to allow the
+# Google Fonts stylesheet and the Spline runtime/scene hosts, or the page
+# would render the fallback without the type and the 3D layer. The rest of
+# the surface keeps the strict CSP above.
+LANDING_DIST = Path(os.environ.get("QAFLOOR_LANDING_DIST", REPO_ROOT / "frontend" / "dist"))
+LANDING_INDEX = LANDING_DIST / "index.html"
+LANDING_ASSETS = LANDING_DIST / "assets"
+LANDING_FAVICON = LANDING_DIST / "favicon.svg"
+LANDING_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' https://prod.spline.design https://static.spline.design; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "img-src 'self' data: https://prod.spline.design https://static.spline.design; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "connect-src 'self' https://prod.spline.design https://static.spline.design; "
+    "frame-src 'self' https://prod.spline.design https://static.spline.design; "
+    "worker-src 'self' blob:; "
+    "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+)
 STATIC_CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -86,6 +105,7 @@ STATIC_CONTENT_TYPES = {
     ".jpeg": "image/jpeg",
     ".ttf": "font/ttf",
     ".woff2": "font/woff2",
+    ".wasm": "application/wasm",
     ".mp4": "video/mp4",
 }
 DEFAULT_PORT = 8123
@@ -562,10 +582,14 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_login_get()
         elif path == "/dashboard" or path.startswith("/dashboard/"):
             self._redirect("/room")
+        elif path == "/favicon.svg" and LANDING_FAVICON.is_file():
+            self._send(200, LANDING_FAVICON.read_bytes(), "image/svg+xml")
+        elif path.startswith("/assets/"):
+            self._serve_landing_asset(path[len("/assets/") :])
         elif path.startswith("/static/"):
             self.serve_static(path[len("/static/"):])
         elif path in ("/", "/index.html"):
-            self._redirect("/room")
+            self._serve_landing_index()
         else:
             self._send(404, b"<html><body><h1>404 not found</h1></body></html>")
 
@@ -1597,6 +1621,67 @@ class Handler(BaseHTTPRequestHandler):
             csrf=csrf,
         )
         self._send(200, page, csp=DASHBOARD_CSP)
+
+    # -- judge front door (Vite build) ---------------------------------------- #
+    def _serve_landing_index(self) -> None:
+        """Serve the built Qafloor front door at /.
+
+        The page is a static Vite build. If the build is missing this is a
+        clear 503, never the old 401 session text and never a redirect into
+        the authenticated room.
+        """
+        if not LANDING_INDEX.is_file():
+            self._send(
+                503,
+                "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+                "<title>Qafloor — front door build missing</title></head><body>"
+                "<h1>Front door build missing</h1>"
+                "<p>Run <code>npm run build</code> in frontend/ and restart the app.</p>"
+                "</body></html>",
+                "text/html; charset=utf-8",
+            )
+            return
+        self._send(
+            200,
+            LANDING_INDEX.read_bytes(),
+            "text/html; charset=utf-8",
+            csp=LANDING_CSP,
+        )
+
+    def _serve_landing_asset(self, asset_path: str) -> None:
+        """Serve one built asset from frontend/dist/assets, path-safe."""
+        root = (LANDING_ASSETS / asset_path).resolve()
+        assets_root = LANDING_ASSETS.resolve()
+        if not str(root).startswith(str(assets_root) + "/") or not root.is_file():
+            self._send(404, "not found")
+            return
+        body = root.read_bytes()
+        content_type = STATIC_CONTENT_TYPES.get(root.suffix, "application/octet-stream")
+        etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+        if_none_match = self.headers.get("If-None-Match", "")
+        if etag in [part.strip() for part in if_none_match.split(",") if part.strip()]:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            self.send_header("Content-Length", "0")
+            for name, value in SECURITY_HEADERS.items():
+                if name == "Cache-Control":
+                    continue
+                self.send_header(name, value)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        for name, value in SECURITY_HEADERS.items():
+            if name == "Cache-Control":
+                continue
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     # -- static ------------------------------------------------------------ #
     def serve_static(self, filename: str) -> None:

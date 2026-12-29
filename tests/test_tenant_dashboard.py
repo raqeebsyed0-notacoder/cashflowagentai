@@ -164,7 +164,7 @@ def test_dashboard_chat_posts_json_with_csrf(env):
 
 def test_redirects_lead_to_room(env):
     port, _ = env
-    for path in ("/", "/dashboard/", "/dashboard"):
+    for path in ("/dashboard/", "/dashboard"):
         status, _, headers, _ = call(port, "GET", path)
         assert status == 302 and headers.get("location") == "/room", (path, status)
 

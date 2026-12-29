@@ -3,6 +3,9 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY src ./src
+# Prebuilt Vite front door (frontend/dist). The app serves it at /; the
+# build is reproducible with `npm run build` in frontend/.
+COPY frontend/dist ./frontend/dist
 # Non-root, and a writable data directory that the compose data volume mounts.
 RUN useradd --create-home --uid 10001 app \
  && mkdir -p /app/data \

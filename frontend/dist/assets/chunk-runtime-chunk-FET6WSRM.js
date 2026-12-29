@@ -1,0 +1,1 @@
+var e=new Map;function f(n,t){e.set(n,t)}function c(n){return e.get(n)}function o(){return e}var u=new Map;function i(n,t){u.set(n,t)}function s(n){return u.get(n)}var a=new Set;function p(n,t){let r=`${t}:${n}`;a.has(r)||a.add(r)}export{c as a,o as e,p as f,i as s,f as t,s as u};

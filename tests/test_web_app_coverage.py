@@ -80,13 +80,20 @@ class Server:
 # --------------------------------------------------------------------------- #
 # routing: redirect, static, 404
 # --------------------------------------------------------------------------- #
-def test_root_redirects_to_the_dashboard_page(tmp_path: Path) -> None:
+def test_root_serves_the_landing_page(tmp_path: Path) -> None:
     receipt = tmp_path / "approvals.json"
     with Server(receipt) as live:
-        for path in ("/", "/index.html", "/dashboard", "/dashboard/", "/dashboard/index.html"):
+        for path in ("/", "/index.html"):
+            status, headers, body = live.get(path)
+            assert status == 200, f"{path} did not serve the landing page: {status}"
+            assert "QA FLOOR" in body, f"{path} has no Qafloor hero"
+            assert "Open the demo" in body, f"{path} has no primary CTA"
+            assert "Director session cookie required" not in body
+        # The dashboard still owns the authenticated room.
+        for path in ("/dashboard", "/dashboard/", "/dashboard/index.html"):
             status, headers, _ = live.get(path)
             assert status == 302, f"{path} did not redirect: {status}"
-            assert headers.get("location") == "/room", headers.get("location")
+            assert headers.get("location") == "/room"
 
 
 def test_dashboard_assets_are_served_under_static(tmp_path: Path) -> None:
