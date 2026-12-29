@@ -1,15 +1,13 @@
 """Config paths: review decisions and the outbox default under the data root.
 
-The live host mounts the state volume at /data. The repository's data/
-directory is the fallback for local runs and the compose image. These tests
-pin the defaults and every override so a deploy cannot silently write into a
-read-only source tree, and so /data is the default where it is writable.
+The live host mounts the state volume at /data. The compose image mounts it
+at /app/data. The repository's data/ directory is the fallback for local runs
+and for an image with neither volume writable. These tests pin the defaults
+and every override so a deploy cannot silently write into a read-only source
+tree, and so the first writable volume wins.
 """
 
 from __future__ import annotations
-
-import os
-from pathlib import Path
 
 import pytest
 
@@ -48,12 +46,32 @@ def test_review_and_outbox_overrides(monkeypatch, tmp_path):
     assert paths.notify_outbox_path() == tmp_path / "custom-mail.jsonl"
 
 
-def test_data_root_falls_back_to_the_repository_data_dir(monkeypatch):
+def test_data_root_falls_back_to_the_repository_data_dir(monkeypatch, tmp_path):
     monkeypatch.delenv("QAFLOOR_DATA_DIR", raising=False)
-    if os.path.isdir("/data") and os.access("/data", os.W_OK):
-        assert paths.data_root() == Path("/data")
-    else:
-        assert paths.data_root() == paths.REPO_ROOT / "data"
+    monkeypatch.setattr(paths, "_DATA_CANDIDATES", (str(tmp_path / "missing"),))
+    assert paths.data_root() == paths.REPO_ROOT / "data"
+
+
+def test_data_root_prefers_the_first_writable_volume(monkeypatch, tmp_path):
+    monkeypatch.delenv("QAFLOOR_DATA_DIR", raising=False)
+    live = tmp_path / "data"
+    compose = tmp_path / "appdata"
+    live.mkdir()
+    compose.mkdir()
+    monkeypatch.setattr(
+        paths, "_DATA_CANDIDATES", (str(live), str(compose))
+    )
+    assert paths.data_root() == live
+
+
+def test_data_root_uses_the_compose_volume_when_live_missing(monkeypatch, tmp_path):
+    monkeypatch.delenv("QAFLOOR_DATA_DIR", raising=False)
+    compose = tmp_path / "appdata"
+    compose.mkdir()
+    monkeypatch.setattr(
+        paths, "_DATA_CANDIDATES", (str(tmp_path / "missing"), str(compose))
+    )
+    assert paths.data_root() == compose
 
 
 def test_review_paths_are_absolute(monkeypatch, tmp_path):

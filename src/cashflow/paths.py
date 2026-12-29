@@ -7,10 +7,9 @@ where a default file lives, so a deploy never silently writes into the
 read-only source tree and review decisions and the outbox default under /data
 on the live host.
 
-QAFLOOR_DATA_DIR overrides the root. Otherwise /data is used when it exists
-and is writable by the running user; the repository's data/ directory is the
-fallback for local runs and for the compose image, where /app/data is the
-volume.
+QAFLOOR_DATA_DIR overrides the root. Otherwise the first writable volume wins:
+/data on the live host, then /app/data in the compose image. The repository's
+data/ directory is the fallback for a local run with neither volume writable.
 """
 
 from __future__ import annotations
@@ -21,11 +20,21 @@ from pathlib import Path
 # src/cashflow/paths.py -> cashflow -> src -> repository root
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
+# Writable data roots in priority order: the live host mounts its state
+# volume at /data; the compose image mounts it at /app/data. The repository's
+# data/ directory is the last resort for a local run with neither volume.
+_DATA_CANDIDATES = ("/data", "/app/data")
+
 _DATA_ROOT: Path | None = None
 
 
 def data_root() -> Path:
-    """Return the writable data root, decided once per process."""
+    """Return the writable data root, decided once per process.
+
+    QAFLOOR_DATA_DIR overrides the root. Otherwise the first candidate under
+    /data or /app/data that exists and accepts a probe file wins, and the
+    repository's data/ directory is the fallback for a local run.
+    """
     global _DATA_ROOT
     if _DATA_ROOT is not None:
         return _DATA_ROOT
@@ -33,16 +42,18 @@ def data_root() -> Path:
     if override:
         _DATA_ROOT = Path(override).expanduser()
         return _DATA_ROOT
-    candidate = Path("/data")
-    if candidate.is_dir():
+    for candidate in _DATA_CANDIDATES:
+        path = Path(candidate)
+        if not path.is_dir():
+            continue
         try:
-            probe = candidate / ".qafloor-write-test"
+            probe = path / ".qafloor-write-test"
             probe.write_text("", encoding="utf-8")
             probe.unlink()
-            _DATA_ROOT = candidate
+            _DATA_ROOT = path
             return _DATA_ROOT
         except OSError:
-            pass
+            continue
     _DATA_ROOT = REPO_ROOT / "data"
     return _DATA_ROOT
 
