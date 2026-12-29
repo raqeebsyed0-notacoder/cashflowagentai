@@ -63,7 +63,7 @@ From `README.md` (recorded run `inspect-20261217T0644Z`, 17-node graph):
 - 17 of 17 dispatches mapped to real child sessions at spawn depth 1; 17 routes recorded;
   17 artefacts present; nine verification verdicts; four checks C1–C4 all passing; no
   blocked node; three workflows prepared and none executed.
-- 1,059,762 input tokens, 256,463 output tokens, 0.107467 USD estimated cost.
+- 1,059,762 input tokens, 256,463 output tokens, 0.107467 USD estimated cost (README figure; document claim, not re-verified 2026-12-29).
 - 73 figures reproduced exactly by an independent recomputation; three consecutive runs
   write byte-identical artefacts and transcripts.
 
@@ -111,7 +111,7 @@ moves. There is therefore no completed task to cost.
 
 What is measured:
 
-- Recorded 17-node fleet run: **0.107467 USD** estimated total cost, 1,059,762 input tokens
+- README figure for a 17-node fleet run, **document claim, not re-verified** (the run directory was absent on the 2026-12-29 forensic read): **0.107467 USD** estimated total cost, 1,059,762 input tokens
   and 256,463 output tokens (`README.md`, from the run's `cost.json`). This is the cost of
   one fleet run with a lead and seventeen children, including model usage. It is **not** a
   cost per task and must not be divided by seventeen to claim a per-task price.
@@ -221,11 +221,16 @@ is liveness only.
 3. The MCP approval state file is director territory and unsigned; a writer can forge it.
    The portal approval gate is authenticated and CSRF-protected, but approval here must not
    be described as tamper proof.
-4. `/health` is a static liveness ping. It does not open the tenant DB, audit trail or sweep,
-   so a down tenant store can still answer 200.
+4. `/health` is a readiness probe: it opens the tenant DB, checks the audit
+   file is present and requires the expiry sweep to be running with a fresh
+   tick, returning 503 and naming the missing component when one fails. A
+   healthy instance returns 200 "ok". The sweep logs its start and a summary
+   per tick and records the last tick error.
 5. No uptime monitor or alert channel is configured; a failure is found only when someone looks.
-6. Static assets are served immutable for one year with stable names, so a deploy may not
-   reach a returning client until the HTML references change.
+6. Dashboard assets are served under /static/qafloor-dashboard/v<build>/<asset>
+   with immutable caching and a sha256 ETag; the unversioned URL returns the
+   same bytes with no-store, so a deploy reaches returning clients. An old
+   build URL still serves the old bytes but is not pinned.
 7. SQLite is the only live store; there is no migration runner, and `db/schema_postgres.sql`
    is an unapplied design sketch. No point-in-time recovery.
 8. Requirements are not fully pinned: `pytest>=8.0` is unpinned in runtime requirements,
@@ -251,4 +256,42 @@ Checked: repository state and commit; the full suite with pinned dependencies (4
 
 Not checked: the live host in this session (no curl run here); the demo run (needs model
 calls); any wave-1 feature owned by another node; user interviews or willingness to pay;
-`pip-audit`; the backup drill on live data. No code was changed by this document.
+`pip-audit`; the backup drill on live data. No code was changed by this document; the 2026-12-29 P8 changes are recorded in section 9.
+
+---
+
+## 9. P8 readiness, asset cache-busting and data paths (2026-12-29, phobia)
+
+Changed in commit 812d5b8 on qafloor-prod-2026-12-29:
+
+- `/health` is a readiness probe, not a static ping: it opens the tenant DB,
+  checks the audit file is present, and requires the expiry sweep to be
+  running with a fresh tick. Any failure returns 503 naming the component
+  (`tenant_db missing`, `audit missing`, `sweep stopped`, `sweep stale`,
+  `sweep last_tick_error`). The sweep logs its start and a summary line per
+  tick and records the last tick error.
+- Dashboard assets are served under `/static/qafloor-dashboard/v<build>/<asset>`
+  with `Cache-Control: public, max-age=31536000, immutable` and an ETag equal
+  to the sha256 of the bytes; a repeat with that ETag is 304 with an empty
+  body, and a wrong ETag is 200 with the full body. The unversioned URL serves
+  the same bytes with `no-store`, so a deploy reaches returning clients, and a
+  stale version URL is not pinned.
+- Review decisions and the workflow outbox default to `<data root>/
+  review-decisions.json` and `<data root>/outbox`. `/data` is used when it
+  exists and is writable by the runtime user; otherwise the repository's
+  `data/` (local, and compose where the volume is `/app/data`).
+  `deploy/env.example` documents `QAFLOOR_DATA_DIR`, `CASHFLOW_REVIEW_STORE`,
+  `CASHFLOW_REVIEW_OUTBOX` and `QAFLOOR_OUTBOX_FILE`.
+- Evidence: `tests/test_health.py` (10 tests: 200 ok; 503 for each missing or
+  stopped component; no tenant data in the body; HEAD mirrors GET; the report
+  lists every failed component; `prepare_storage` creates the files),
+  `tests/test_config_paths.py` (4 tests) and the updated dashboard tests
+  (`tests/test_dashboard_perf.py`, `tests/test_dashboard_render.py`). Live
+  check on a scratch instance on port 8141: `/health` 200 "ok" with the DB and
+  audit present; with the DB renamed, 503 "tenant_db missing"; with the audit
+  renamed, 503 "audit missing"; versioned fonts.css immutable with an ETag;
+  unversioned fonts.css 200 no-store; stale v000.../fonts.css 200 no-store.
+
+Not checked: the live production host in this session (no curl against it); the
+live `/data` path (this container is not root, so the fallback to the repo
+`data/` was exercised); whether a live restart carries the new build.

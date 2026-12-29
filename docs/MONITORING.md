@@ -19,7 +19,7 @@ https://web--qafloor-beta-portal--7kbbg2g652k6.code.run.
 
 | # | Probe | Pass | Failure means |
 |---|-------|------|---------------|
-| 1 | GET /health | 200 and body exactly ok | The process is not serving or is unhealthy |
+| 1 | GET /health | 200 and body exactly ok (503 names the missing component: tenant_db, audit or sweep) | The process is not serving, or a component is missing, or the sweep is stopped, stale or erroring |
 | 2 | GET /room with no cookies | Must not be 200. Expected 401 | The auth boundary is open. Treat as urgent |
 | 3 | GET /dashboard/ | 302 with Location /room | Routing broke, or the dashboard is served without the redirect |
 | 4 | GET /static/qafloor-dashboard/fonts.css | 200 with content-type text/css | The asset path is broken or the server errors |
