@@ -262,7 +262,7 @@ calls); any wave-1 feature owned by another node; user interviews or willingness
 
 ## 9. P8 readiness, asset cache-busting and data paths (2026-12-29, phobia)
 
-Changed in commit 812d5b8 on qafloor-prod-2026-12-29:
+Changed in commits 812d5b8 and bc2ddd7 on qafloor-prod-2026-12-29:
 
 - `/health` is a readiness probe, not a static ping: it opens the tenant DB,
   checks the audit file is present, and requires the expiry sweep to be
@@ -277,10 +277,10 @@ Changed in commit 812d5b8 on qafloor-prod-2026-12-29:
   the same bytes with `no-store`, so a deploy reaches returning clients, and a
   stale version URL is not pinned.
 - Review decisions and the workflow outbox default to `<data root>/
-  review-decisions.json` and `<data root>/outbox`. `/data` is used when it
-  exists and is writable by the runtime user; otherwise the repository's
-  `data/` (local, and compose where the volume is `/app/data`).
-  `deploy/env.example` documents `QAFLOOR_DATA_DIR`, `CASHFLOW_REVIEW_STORE`,
+  review-decisions.json` and `<data root>/outbox`. The resolver tries `/data`
+  (live host), then `/app/data` (compose image), and falls back to the
+  repository `data/` when neither volume is writable. `deploy/env.example`
+  documents `QAFLOOR_DATA_DIR`, `CASHFLOW_REVIEW_STORE`,
   `CASHFLOW_REVIEW_OUTBOX` and `QAFLOOR_OUTBOX_FILE`.
 - Evidence: `tests/test_health.py` (10 tests: 200 ok; 503 for each missing or
   stopped component; no tenant data in the body; HEAD mirrors GET; the report
