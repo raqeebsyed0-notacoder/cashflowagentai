@@ -186,40 +186,42 @@ def _normalise_metric(raw: str) -> str:
     return raw.strip().lower().replace("-", "_").replace(" ", "_")
 
 
-def _parse_money(raw: str, row: int, item: str, errors: list[dict]) -> str | None:
+def _parse_money(raw: str, row: int, item: str, label: str,
+                 errors: list[dict]) -> str | None:
     text = raw.strip()
     if not text:
-        errors.append(_error(row, item, f"{item} needs an amount in the value column."))
+        errors.append(_error(row, item, f"{label} needs an amount in the value column."))
         return None
     if not _AMOUNT_RE.match(text):
         errors.append(_error(
             row, item,
-            f"{item} value {text!r} is not a plain number. Use digits with "
+            f"value {text!r} is not a plain number. Use digits with "
             "at most three decimals, for example 120000.00.",
         ))
         return None
     try:
         amount = Decimal(text)
     except InvalidOperation:
-        errors.append(_error(row, item, f"{item} value {text!r} is not a number."))
+        errors.append(_error(row, item, f"value {text!r} is not a number."))
         return None
     if amount < 0:
-        errors.append(_error(row, item, f"{item} cannot be negative."))
+        errors.append(_error(row, item, "the value cannot be negative."))
         return None
     return format(amount, "f")
 
 
-def _parse_date(raw: str, row: int, item: str, errors: list[dict]) -> str | None:
+def _parse_date(raw: str, row: int, item: str, label: str,
+                errors: list[dict]) -> str | None:
     text = raw.strip()
     if not text:
-        errors.append(_error(row, item, f"{item} needs a date in the date column (YYYY-MM-DD)."))
+        errors.append(_error(row, item, f"{label} needs a date in the date column (YYYY-MM-DD)."))
         return None
     try:
         return date.fromisoformat(text).isoformat()
     except ValueError:
         errors.append(_error(
             row, item,
-            f"{item} date {text!r} is not a real date. Use YYYY-MM-DD, "
+            f"{text!r} is not a real date. Use YYYY-MM-DD, "
             "for example 2026-02-05.",
         ))
         return None
@@ -278,7 +280,7 @@ def parse_preflight_csv(text: str, filename: str = "upload.csv") -> PreflightBas
             errors.append(_error(line, item, f"{label} needs a currency, for example AED."))
 
         if item in REQUIRED_METRICS:
-            parsed = _parse_money(value, line, item, errors)
+            parsed = _parse_money(value, line, item, label, errors)
             if parsed is not None:
                 if item in seen:
                     errors.append(_error(
@@ -290,7 +292,7 @@ def parse_preflight_csv(text: str, filename: str = "upload.csv") -> PreflightBas
                     seen[item] = line
                     facts[item] = parsed
         else:
-            parsed_date = _parse_date(raw_date, line, item, errors)
+            parsed_date = _parse_date(raw_date, line, item, label, errors)
             if parsed_date is not None:
                 if item in seen:
                     errors.append(_error(
@@ -350,6 +352,28 @@ def missing_labels(missing: Iterable[str]) -> str:
     return ", ".join(labels[:-1]) + " and " + labels[-1]
 
 
+def _problem_label(item: str) -> str:
+    """The owner-facing name for a metric id, or the id when it is not one."""
+    return str(METRICS.get(item, {}).get("label", item))
+
+
+def _one_sentence(message: str) -> str:
+    """Fold a message with several full stops into one sentence.
+
+    Sentence breaks become semicolons and the first letter after each one is
+    lowercased, so the locked box stays one sentence as the spec requires.
+    """
+    parts = [part.strip().rstrip(".") for part in message.split(". ") if part.strip()]
+    if not parts:
+        return message.rstrip(". ")
+    for index in range(1, len(parts)):
+        # Keep the product name's capital; other sentence starts lowercase.
+        if parts[index].startswith("Qa"):
+            continue
+        parts[index] = parts[index][0].lower() + parts[index][1:]
+    return "; ".join(parts)
+
+
 def lock_sentence(basis: PreflightBasis | None) -> str:
     """One sentence naming what is still missing, for the locked question box."""
     if basis is None:
@@ -377,12 +401,13 @@ def lock_sentence(basis: PreflightBasis | None) -> str:
         # the first problem so the owner knows what to fix, not just that
         # something is wrong.
         first = basis.errors[0]
-        detail = str(first.get("message", "")).rstrip(". ").replace(". ", "; ")
-        where = f"Row {first['row']}" if first.get("row") else "The file"
-        item = str(first.get("item", "file"))
-        if first.get("row"):
+        detail = _one_sentence(str(first.get("message", "")))
+        row = first.get("row")
+        where = f"Row {row}" if row else "The file"
+        label = _problem_label(str(first.get("item", "file")))
+        if row:
             return (
-                f"Qa is waiting because {where} ({item}) has a problem: "
+                f"Qa is waiting because {where} ({label}) has a problem: "
                 f"{detail}; fix it and check again, then ask."
             )
         return (
@@ -437,17 +462,26 @@ def report(basis: PreflightBasis | None, *, kept_previous: bool = False) -> dict
         missing = "Required still missing: " + missing_labels(basis.missing) + "."
     else:
         missing = "Nothing required is missing."
-    optional_absent = [m for m in OPTIONAL_METRICS if m not in basis.facts]
+    optional_absent = [
+        m for m in OPTIONAL_METRICS
+        if m not in basis.facts
+        and m not in {str(error.get("item")) for error in basis.errors}
+        and m not in {str(warning.get("item")) for warning in basis.warnings}
+    ]
     if optional_absent:
         missing += " Optional not supplied: " + missing_labels(optional_absent) + "."
 
     problems: list[str] = []
     for error in basis.errors:
-        where = f"Row {error['row']}" if error.get("row") else "The file"
-        problems.append(f"{where} ({error.get('item', 'file')}): {error['message']}")
+        row = error.get("row")
+        where = f"Row {row}" if row else "The file"
+        label = _problem_label(str(error.get("item", "file")))
+        problems.append(f"{where} ({label}): {error['message']}")
     for warning in basis.warnings:
-        where = f"Row {warning['row']}" if warning.get("row") else "The file"
-        problems.append(f"{where} ({warning.get('item', 'file')}): {warning['message']}")
+        row = warning.get("row")
+        where = f"Row {row}" if row else "The file"
+        label = _problem_label(str(warning.get("item", "file")))
+        problems.append(f"{where} ({label}): {warning['message']}")
     wrong = " ".join(problems) if problems else "Nothing looks wrong."
 
     note = "This check used no credit."

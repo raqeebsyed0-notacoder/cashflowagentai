@@ -351,7 +351,9 @@ def test_preflight_locked_box_names_the_file_problem_when_no_item_is_missing(env
     assert "Row 7" in page and "not a real date" in page
     assert _quota(env, env[1]["id"])["used"] == 0
     # The locked box names the file problem instead of listing all four.
-    assert ("Qa is waiting because Row 7 (outflow_date) has a problem" in page)
+    assert ("Qa is waiting because Row 7 (First outflow date) has a problem" in page)
+    assert "2026-02-31" in page and "is not a real date" in page
+    assert "Optional not supplied" not in page
     assert "Qa is waiting for revenue" not in page
     csrf = client.csrf()
     status, data, _ = client.json("/chat", {
@@ -361,4 +363,4 @@ def test_preflight_locked_box_names_the_file_problem_when_no_item_is_missing(env
     assert status == 200
     assert data["refused"] is True
     assert data["quota_used"] == 0
-    assert "Row 7" in data["reply"]
+    assert "Row 7 (First outflow date)" in data["reply"]
