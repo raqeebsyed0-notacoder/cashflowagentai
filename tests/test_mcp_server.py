@@ -25,11 +25,20 @@ def server_params(tmp_path):
     env["PYTHONPATH"] = str(SRC)
     env["CASHFLOW_MCP_STATE_FILE"] = str(tmp_path / "mcp_state.json")
     env["CASHFLOW_AUDIT_FILE"] = str(tmp_path / "audit.jsonl")
-    # --yes is a non-interactive shortcut: the CLI refuses it without this.
+    # The CLI always requires a typed confirmation. Tests feed it one.
     env["CASHFLOW_TEST_MODE"] = "1"
     return StdioServerParameters(
         command=sys.executable, args=["-m", "cashflow.mcp_server"], env=env
     ), env
+
+
+def approve_cli(pack_id, env, typed="yes", check=False):
+    """Run the director approval CLI with a typed confirmation."""
+    return subprocess.run(
+        [sys.executable, "-m", "cashflow.director_approve", pack_id],
+        env=env, input=typed + "\n", capture_output=True, text=True,
+        check=check,
+    )
 
 
 def payload(result):
@@ -105,6 +114,18 @@ def test_actions_within_cap(tmp_path):
     assert offer["lowest_fils"] == 12_080 * AED
 
 
+def test_pack_figures_carry_vat_breakdown(tmp_path):
+    pack, _ = _prepare_pack(tmp_path, "confirm_payment_date")
+    figures = pack["figures"]
+    assert float(figures["invoice_vat_rate"]) == 5
+    assert float(figures["invoice_gross_fils"]) == 9_600_000
+    # 96,000 AED VAT-inclusive at 5 percent: net 91,428.57, VAT 4,571.43.
+    assert float(figures["invoice_net_fils"]) == 9_142_857
+    assert float(figures["invoice_vat_fils"]) == 457_143
+    assert (float(figures["invoice_net_fils"])
+            + float(figures["invoice_vat_fils"])) == 9_600_000
+
+
 def test_send_refused_before_approval_then_once_then_refused(tmp_path):
     async def run(session, env):
         pack = payload(
@@ -115,10 +136,7 @@ def test_send_refused_before_approval_then_once_then_refused(tmp_path):
         before = payload(
             await session.call_tool("simulate_send", {"pack_id": pack["pack_id"]})
         )
-        approve = subprocess.run(
-            [sys.executable, "-m", "cashflow.director_approve", "--yes", pack["pack_id"]],
-            env=env, capture_output=True, text=True,
-        )
+        approve = approve_cli(pack["pack_id"], env)
         first = payload(
             await session.call_tool("simulate_send", {"pack_id": pack["pack_id"]})
         )
@@ -145,10 +163,7 @@ def test_tampered_pack_after_approval_refused_and_audit_chain(tmp_path):
                 "prepare_pack", {"action_id": "confirm_payment_date"}
             )
         )
-        approve = subprocess.run(
-            [sys.executable, "-m", "cashflow.director_approve", "--yes", pack["pack_id"]],
-            env=env, capture_output=True, text=True,
-        )
+        approve = approve_cli(pack["pack_id"], env)
         assert approve.returncode == 0, approve.stderr
         state_path = Path(env["CASHFLOW_MCP_STATE_FILE"])
         state = json.loads(state_path.read_text())
@@ -201,29 +216,33 @@ def test_director_approve_shows_pack_and_requires_confirmation(tmp_path):
     assert approved.returncode == 0, approved.stderr
 
 
-def test_director_approve_yes_flag_requires_test_mode(tmp_path):
+def test_director_approve_has_no_non_interactive_bypass(tmp_path):
     pack, env = _prepare_pack(tmp_path, "confirm_payment_date")
-    env.pop("CASHFLOW_TEST_MODE", None)
+    state_path = Path(env["CASHFLOW_MCP_STATE_FILE"])
+
+    # --yes is not a flag at all: a shell cannot approve without typing.
     out = subprocess.run(
         [sys.executable, "-m", "cashflow.director_approve", "--yes", pack["pack_id"]],
         env=env, capture_output=True, text=True)
     assert out.returncode != 0
-    assert "Refused" in out.stderr
-    # Nothing was approved, so the send still refuses.
-    async def run(session, env2):
-        return payload(await session.call_tool("simulate_send", {"pack_id": pack["pack_id"]}))
-    assert asyncio.run(call(tmp_path, run))["ok"] is False
+    assert "unrecognized arguments: --yes" in out.stderr
+    state = json.loads(state_path.read_text())
+    assert pack["pack_id"] not in state["approvals"]
 
+    # Empty input refuses and writes nothing.
+    empty = subprocess.run(
+        [sys.executable, "-m", "cashflow.director_approve", pack["pack_id"]],
+        env=env, input="\n", capture_output=True, text=True)
+    assert empty.returncode != 0
+    assert "Aborted" in empty.stdout
+    state = json.loads(state_path.read_text())
+    assert pack["pack_id"] not in state["approvals"]
 
-def test_director_approve_yes_flag_labelled(tmp_path):
-    pack, env = _prepare_pack(tmp_path, "confirm_payment_date")
-    env["CASHFLOW_TEST_MODE"] = "1"
-    out = subprocess.run(
-        [sys.executable, "-m", "cashflow.director_approve", "--yes", pack["pack_id"]],
-        env=env, capture_output=True, text=True)
-    assert out.returncode == 0, out.stderr
-    assert "--yes" in out.stdout
-    assert pack["draft"] in out.stdout
+    # A typed confirmation still approves and records that a human typed it.
+    ok = approve_cli(pack["pack_id"], env)
+    assert ok.returncode == 0, ok.stderr
+    state = json.loads(state_path.read_text())
+    assert state["approvals"][pack["pack_id"]]["confirmed"] is True
 
 
 def test_corrupt_state_send_refused_and_audit_logged(tmp_path):
@@ -247,8 +266,7 @@ def test_corrupt_state_send_refused_and_audit_logged(tmp_path):
 
 def test_concurrent_sends_exactly_one_succeeds(tmp_path):
     pack, env = _prepare_pack(tmp_path)
-    subprocess.run([sys.executable, "-m", "cashflow.director_approve", "--yes",
-                    pack["pack_id"]], env=env, capture_output=True, text=True, check=True)
+    approve_cli(pack["pack_id"], env, check=True)
     script = (
         "import json,sys; from cashflow.mcp_server import simulate_send;"
         "print(json.dumps(simulate_send(sys.argv[1])))"

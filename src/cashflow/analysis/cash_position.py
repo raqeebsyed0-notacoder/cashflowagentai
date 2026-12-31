@@ -13,7 +13,47 @@ from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from dataclasses import dataclass
 
-from .dataset import as_of_date, money
+from .dataset import (
+    as_of_date,
+    money,
+    quantize_money,
+    require_single_currency,
+    record_currency,
+    dataset_currencies,
+)
+
+
+def currency_totals(dataset: dict) -> dict[str, dict[str, Decimal]]:
+    """Totals grouped by currency, never combined into one number.
+
+    Each currency gets its own cash, receivables and payables totals. A
+    mixed-currency dataset therefore returns several entries instead of one
+    blended figure; the caller decides whether to present them separately or
+    convert them with a stated, shown rate.
+    """
+    default = str(dataset.get("currency") or "").upper()
+    totals: dict[str, dict[str, Decimal]] = {
+        currency: {"cash": Decimal("0"), "receivables": Decimal("0"),
+                   "payables": Decimal("0")}
+        for currency in dataset_currencies(dataset)
+    }
+
+    def add(collection: str, field: str, group: str) -> None:
+        for record in dataset.get(collection) or []:
+            currency = record_currency(record, default)
+            if not currency:
+                continue
+            bucket = totals.setdefault(
+                currency,
+                {"cash": Decimal("0"), "receivables": Decimal("0"),
+                 "payables": Decimal("0")},
+            )
+            bucket[group] += money(record.get(field, record.get("balance", 0)))
+
+    add("cash_accounts", "balance", "cash")
+    add("receivables", "amount", "receivables")
+    add("payables", "amount", "payables")
+    return totals
 
 
 def total_cash(dataset: dict) -> Decimal:
@@ -50,34 +90,41 @@ def cash_position(
     as_of: date | None = None,
     horizon_days: int = 30,
 ) -> CashPosition:
-    """Compute a CashPosition for the given dataset."""
+    """Compute a CashPosition for the given dataset.
+
+    Refuses a dataset that mixes currencies: one figure in two currencies
+    means nothing. Use currency_totals for per-currency totals, or convert
+    with a stated rate that is shown.
+    """
+    currency = require_single_currency(dataset)
 
     ref_date = as_of_date(dataset, as_of)
 
     # Cash & horizon-bound receivables/payables
-    avail = total_cash(dataset)
+    avail = quantize_money(total_cash(dataset), currency)
 
     # Records count when due_date <= ref_date + timedelta(days=horizon_days)
     # so overdue records always count
     cutoff = ref_date + timedelta(days=horizon_days)
 
-    inflows = sum(
+    inflows = quantize_money(sum(
         money(r["amount"])
         for r in dataset["receivables"]
         if date.fromisoformat(r["due_date"]) <= cutoff
-    )
-    outflows = sum(
+    ), currency)
+    outflows = quantize_money(sum(
         money(r["amount"])
         for r in dataset["payables"]
         if date.fromisoformat(r["due_date"]) <= cutoff
-    )
+    ), currency)
 
-    monthly_outflow = (
+    monthly_outflow = quantize_money(
         money(dataset["costs"]["cost_of_sales"])
-        + money(dataset["costs"]["operating_expenses"])
+        + money(dataset["costs"]["operating_expenses"]),
+        currency,
     )
 
-    net = avail + inflows - outflows
+    net = quantize_money(avail + inflows - outflows, currency)
 
     if outflows == Decimal("0"):
         coverage = Decimal("0")
@@ -93,7 +140,7 @@ def cash_position(
     return CashPosition(
         as_of=ref_date,
         horizon_days=horizon_days,
-        currency=dataset["currency"],
+        currency=currency,
         available_cash=avail,
         expected_inflows=inflows,
         due_outflows=outflows,

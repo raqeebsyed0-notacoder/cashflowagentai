@@ -29,6 +29,7 @@ import html
 import json
 import logging
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -177,6 +178,11 @@ _CSRF_TOKENS: dict[str, str] = {}
 
 DIRECTOR_COOKIE = "cashflow_director"
 _LOGIN_FAILS: dict[str, list[float]] = {}
+# A separate per-IP budget for brute force. It has a much higher limit than
+# the account budget so one account's failures cannot lock a shared proxy IP
+# or every other account behind it.
+_LOGIN_IP_FAILS: dict[str, list[float]] = {}
+_LOGIN_IP_FAIL_LIMIT = 50
 # Director sessions are records, not a bare membership set: each carries the
 # absolute expiry the cookie's Max-Age advertises, so a cookie stops working
 # even if the browser keeps it. Expired entries are pruned on every use.
@@ -225,6 +231,32 @@ def _login_record_failure(key: str) -> None:
 
 def _login_clear(key: str) -> None:
     _LOGIN_FAILS.pop(key, None)
+
+
+def _prune_ip_fails() -> None:
+    now = time.monotonic()
+    for key, hits in list(_LOGIN_IP_FAILS.items()):
+        alive = [t for t in hits if now - t < _LOGIN_WINDOW_SECONDS]
+        if alive:
+            _LOGIN_IP_FAILS[key] = alive
+        else:
+            _LOGIN_IP_FAILS.pop(key, None)
+
+
+def _login_ip_blocked(ip_key: str) -> bool:
+    _prune_ip_fails()
+    return len(_LOGIN_IP_FAILS.get(ip_key, ())) >= _LOGIN_IP_FAIL_LIMIT
+
+
+def _login_record_ip_failure(ip_key: str) -> None:
+    now = time.monotonic()
+    hits = [t for t in _LOGIN_IP_FAILS.get(ip_key, ()) if now - t < _LOGIN_WINDOW_SECONDS]
+    hits.append(now)
+    _LOGIN_IP_FAILS[ip_key] = hits
+
+
+def _login_ip_key(handler) -> str:
+    return "ip:" + handler.client_address[0]
 
 
 def _login_key_for(form: dict[str, str]) -> str:
@@ -849,11 +881,18 @@ class Handler(BaseHTTPRequestHandler):
         supplied = self.headers.get("Authorization", "")
         tenant_id = self.headers.get("X-Tenant-Id", "")
         session_key = None
+        actor = None
         store = _tenant_store()
         if store is not None and tenant_id:
             token = supplied.removeprefix("Bearer ").strip()
             try:
-                store.authorize(token, tenant_id, "viewer")
+                principal = store.authorize(token, tenant_id, "viewer")
+                actor = {
+                    "tenant_id": tenant_id,
+                    "user_id": principal.get("user_id", ""),
+                    "email": principal.get("email", ""),
+                    "role": principal.get("role", ""),
+                }
                 store.consume_quota(tenant_id, 1, session_token=token)
             except Exception:
                 store.close()
@@ -930,7 +969,9 @@ class Handler(BaseHTTPRequestHandler):
                         "reason": "No tenant model brain is connected; "
                                   "deterministic answer used.",
                     }
-            result = mcp_server.prepare_pack(str(payload.get("action_id", "")), session_key=session_key)
+            result = mcp_server.prepare_pack(
+                str(payload.get("action_id", "")), session_key=session_key,
+                tenant_id=tenant_id or None, actor=actor)
             if result.get("ok"):
                 try:
                     from cashflow.notify import notify_pack_ready
@@ -938,7 +979,9 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
         elif action == "simulate":
-            result = mcp_server._simulate_send(str(payload.get("pack_id", "")), session_key)
+            result = mcp_server._simulate_send(
+                str(payload.get("pack_id", "")), session_key,
+                actor_fields=actor or {}, tenant_id=tenant_id or None)
         else:
             self._send_json(404, {"ok": False, "reason": "Unknown agent action. No approval route exists for agents."})
             return
@@ -1182,6 +1225,36 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         # Re-render with the saved decision shown back to the manager.
+        if self._tenant_principal is not None:
+            # A tenant's decision goes into the tenant database audit, which
+            # is what /history reads for that tenant. The shared JSONL trail
+            # is the operator trail and is not shown to a tenant.
+            try:
+                from ..paths import tenant_db_path
+                from ..tenancy import TenantStore
+
+                store = TenantStore(tenant_db_path())
+                try:
+                    store.append_audit(
+                        self._tenant_principal["tenant_id"], "invoice.decision",
+                        actor=str(self._tenant_principal.get("user_id") or ""),
+                        details={
+                            "invoice_id": invoice_id,
+                            "decision": decision,
+                            "actor_email": str(self._tenant_principal.get("email") or ""),
+                            "actor_role": str(self._tenant_principal.get("role") or ""),
+                        },
+                    )
+                finally:
+                    store.close()
+            except Exception:
+                # The decision is saved, but the tenant's history must not
+                # claim a decision the database does not carry.
+                self._send(500, "<html><body><h1>500 history could not be updated</h1>"
+                               "<p>The decision was saved, but the tenant audit "
+                               "could not be written. Nothing was sent.</p>"
+                               "</body></html>")
+                return
         self.handle_approval_get(invoice_id)
 
     # -- signed-in actor and decision history ------------------------------ #
@@ -1211,6 +1284,62 @@ class Handler(BaseHTTPRequestHandler):
         parser or IO error is never echoed to the browser.
         """
         if not (self._director_authenticated("viewer") or self._signed_in_tenant()):
+            return
+        principal = self._tenant_principal
+        if principal is not None:
+            # A tenant sees only their own audit rows from the tenant
+            # database. The shared JSONL trail is not shown to a tenant.
+            store = _tenant_store()
+            if store is None:
+                self._send(500, "<html><body><h1>500 history unavailable</h1>"
+                               "<p>Tenant storage is not configured. Nothing was changed.</p>"
+                               "</body></html>")
+                return
+            try:
+                entries = store.list_audit(principal["tenant_id"])
+            finally:
+                store.close()
+            rows = []
+            for entry in entries:
+                details = entry.get("details") or {}
+                action = str(entry.get("action") or "")
+                if action == "approval.recorded":
+                    decision = ("Approved" if details.get("decision") == "approved"
+                                else "Rejected")
+                    subject = str(details.get("pack_id") or details.get("approval_id") or "")
+                    actor = (str(details.get("actor_email") or "")
+                             or str(entry.get("actor") or ""))
+                    detail = f"Director decision on pack {subject}"
+                elif action == "pack.sent":
+                    decision = "Sent (simulated)"
+                    subject = str(details.get("pack_id") or "")
+                    actor = str(entry.get("actor") or "")
+                    detail = "Simulated send recorded. Nothing was sent for real."
+                elif action == "invoice.decision":
+                    decision = ("Approved" if details.get("decision") == "approve"
+                                else "Rejected")
+                    subject = str(details.get("invoice_id") or action)
+                    actor = str(details.get("actor_email") or entry.get("actor") or "")
+                    detail = f"Director decision on invoice {subject}"
+                else:
+                    decision = "Recorded"
+                    subject = str(details.get("pack_id") or details.get("invoice_id") or action)
+                    actor = str(entry.get("actor") or "")
+                    detail = action
+                rows.append({
+                    "at": str(entry.get("created_at") or ""),
+                    "subject": subject,
+                    "decision": decision,
+                    "actor": actor,
+                    "detail": detail,
+                })
+            rows.reverse()
+            body = render_template(
+                "history.html",
+                HISTORY_ROWS=_history_rows_html(rows),
+                HISTORY_COUNT=str(len(rows)),
+            )
+            self._send(200, body)
             return
         try:
             from cashflow.audit import AuditTrail, default_audit_path
@@ -1347,8 +1476,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _chat_page(self, record: dict | None, status: int = 200,
                    brain=None, report: dict | None = None,
-                   kept_previous: bool = False) -> None:
-        csrf = record["csrf"] if record else qa_chat.new_csrf()
+                   kept_previous: bool = False,
+                   csrf_token: str | None = None) -> None:
+        csrf = csrf_token or (record["csrf"] if record else qa_chat.new_csrf())
         messages = record["messages"] if record else []
         principal = self._tenant_principal
         if principal is None:
@@ -1385,25 +1515,12 @@ class Handler(BaseHTTPRequestHandler):
                            "</body></html>")
             return
         session_key=f"tenant-{principal['tenant_id']}"
+        # A page view never creates or writes a chat record. The CSRF token is
+        # derived from the tenant session, so the thread can be read without
+        # a write and the 149 empty shells cannot be regenerated by a GET.
         record = qa_chat.load_conversation(session_key)
-        if record is None and self.command != "HEAD":
-            # First use of this tenant's chat: create the empty record and its
-            # CSRF token. The only write on a GET, and only when there is no
-            # thread yet. HEAD never writes.
-            record = {
-                "session_key": session_key,
-                "csrf": qa_chat.new_csrf(),
-                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "messages": [],
-            }
-            try:
-                qa_chat.save_conversation(session_key, record)
-            except qa_chat.ChatStateError:
-                self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
-                               "<p>The thread could not be saved. Nothing was changed.</p>"
-                               "</body></html>")
-                return
-        self._chat_page(record)
+        session_token = self._cookies().get(TENANT_COOKIE, "")
+        self._chat_page(record, csrf_token=qa_chat.csrf_for_session(session_token))
 
     def handle_chat_post(self) -> None:
         # Same size cap and rate limit style as the other agent routes.
@@ -1454,7 +1571,9 @@ class Handler(BaseHTTPRequestHandler):
         session_key=f"tenant-{principal['tenant_id']}"
         try:
             record = qa_chat.load_conversation(session_key)
-            expected = record["csrf"] if record else ""
+            expected = qa_chat.csrf_for_session(
+                self._cookies().get(TENANT_COOKIE, "")
+            )
             if not expected or not hmac.compare_digest(csrf, expected):
                 self._send(403, "<html><body><h1>403 forbidden</h1>"
                                "<p>Missing or invalid CSRF token. Reload the chat page.</p>"
@@ -1490,7 +1609,7 @@ class Handler(BaseHTTPRequestHandler):
                         "quota": self._quota_status(principal["tenant_id"]),
                     })
                 else:
-                    self._chat_page(record)
+                    self._chat_page(record, csrf_token=expected)
                 return
             reply = qa_chat.answer(
                 text,
@@ -1568,7 +1687,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload["brain_model"] = reply.brain_model
             self._send_json(200, payload)
             return
-        self._chat_page(record, brain=brain)
+        self._chat_page(record, brain=brain, csrf_token=expected)
 
     # -- tenant pre-flight upload -------------------------------------------------- #
     def handle_preflight_upload(self) -> None:
@@ -1607,11 +1726,17 @@ class Handler(BaseHTTPRequestHandler):
                            "</body></html>")
             return
         if record is None:
-            self._send(409, "<html><body><h1>409 open the chat page first</h1>"
-                           "<p>Open the chat page, then upload the file from it.</p>"
-                           "</body></html>")
-            return
-        expected = record["csrf"]
+            # This is a POST (an upload), so creating the thread here is
+            # allowed. The page itself never creates one.
+            record = {
+                "session_key": session_key,
+                "csrf": qa_chat.new_csrf(),
+                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "messages": [],
+            }
+        expected = qa_chat.csrf_for_session(
+            self._cookies().get(TENANT_COOKIE, "")
+        )
         supplied = str(fields.get("csrf_token", ""))
         if not expected or not hmac.compare_digest(supplied, expected):
             self._send(403, "<html><body><h1>403 forbidden</h1>"
@@ -2110,9 +2235,20 @@ class Handler(BaseHTTPRequestHandler):
         data_label = str(fields.get("data_label", ""))
         confirm = str(fields.get("real_confirm", "")).lower() in ("yes", "on", "true", "1")
 
-        session_key = f"tenant-{principal['tenant_id']}"
+        session_key=f"tenant-{principal['tenant_id']}"
         record = qa_chat.load_conversation(session_key)
-        expected = record["csrf"] if record else ""
+        if record is None:
+            # This is a POST (an import), so creating the thread here is
+            # allowed. The page itself never creates one.
+            record = {
+                "session_key": session_key,
+                "csrf": qa_chat.new_csrf(),
+                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "messages": [],
+            }
+        expected = qa_chat.csrf_for_session(
+            self._cookies().get(TENANT_COOKIE, "")
+        )
         if not expected or not hmac.compare_digest(csrf, expected):
             self._send_json(403, {"ok": False, "reason": "The import token is stale. Reload the page and try again."})
             return
@@ -2172,6 +2308,20 @@ class Handler(BaseHTTPRequestHandler):
         can_act = True
         if self._tenant_principal is not None:
             can_act = str(self._tenant_principal.get("role") or "") in ("director", "owner")
+        tenant_pack = None
+        tenant_approvals = None
+        if self._tenant_principal is not None:
+            store = _tenant_store()
+            if store is not None:
+                try:
+                    tenant_pack = portal_room.tenant_pack(
+                        store, self._tenant_principal["tenant_id"])
+                    if tenant_pack is not None:
+                        tenant_approvals = portal_room.tenant_approvals(
+                            store, self._tenant_principal["tenant_id"],
+                            tenant_pack["pack_id"])
+                finally:
+                    store.close()
         body = render_template(
             "room.html",
             ROOM_BODY=portal_room.room_body(
@@ -2179,6 +2329,9 @@ class Handler(BaseHTTPRequestHandler):
                 session_key=self._room_session_key(),
                 chat_link=self._tenant_principal is not None,
                 can_act=can_act,
+                tenant_pack=tenant_pack,
+                tenant_approvals=tenant_approvals,
+                tenant_session=self._tenant_principal is not None,
             ),
         )
         self._send(status, body)
@@ -2216,70 +2369,148 @@ class Handler(BaseHTTPRequestHandler):
                 notice = "Import refused. Check the file and try again; nothing was imported."
             self.handle_room_get(notice)
             return
-        if action == "approve":
-            ok, notice = portal_room.approve_pack(
-                pack_id, session_key=self._room_session_key(),
-                actor=self._tenant_principal)
-        elif action == "reject":
-            ok, notice = portal_room.reject_pack(
-                pack_id, session_key=self._room_session_key(),
-                actor=self._tenant_principal)
-        elif action == "send":
-            ok, notice = portal_room.send_pack(
-                pack_id, session_key=self._room_session_key(),
-                actor=self._tenant_principal)
-        elif action == "reset":
-            portal_room.reset_sample(session_key=self._room_session_key())
-            ok, notice = True, "Sample state reset."
+        if self._tenant_principal is not None:
+            if action == "approve":
+                ok, notice = self._tenant_room_action("approve", pack_id)
+            elif action == "reject":
+                ok, notice = self._tenant_room_action("reject", pack_id)
+            elif action == "send":
+                ok, notice = self._tenant_room_action("send", pack_id)
+            elif action == "reset":
+                ok, notice = False, "Tenant packs are not reset from the room."
+            else:
+                self._send(404, "<html><body><h1>404 not found</h1></body></html>")
+                return
         else:
-            self._send(404, "<html><body><h1>404 not found</h1></body></html>")
-            return
+            if action == "approve":
+                ok, notice = portal_room.approve_pack(
+                    pack_id, session_key=self._room_session_key(),
+                    actor=self._tenant_principal)
+            elif action == "reject":
+                ok, notice = portal_room.reject_pack(
+                    pack_id, session_key=self._room_session_key(),
+                    actor=self._tenant_principal)
+            elif action == "send":
+                ok, notice = portal_room.send_pack(
+                    pack_id, session_key=self._room_session_key(),
+                    actor=self._tenant_principal)
+            elif action == "reset":
+                portal_room.reset_sample(session_key=self._room_session_key())
+                ok, notice = True, "Sample state reset."
+            else:
+                self._send(404, "<html><body><h1>404 not found</h1></body></html>")
+                return
         self.handle_portal_room_get(notice, status=200 if ok else 409)
+
+    def _tenant_room_action(self, action: str, pack_id: str) -> tuple[bool, str]:
+        """Approve, reject or send a tenant pack through the tenant database.
+
+        The tenant is the signed-in session, never the form. The role comes
+        from the invite in the store. A viewer is refused before anything
+        is written.
+        """
+        principal = self._tenant_principal
+        if principal is None:
+            return False, "Sign in as a tenant to act on a pack."
+        store = _tenant_store()
+        if store is None:
+            return False, "Tenant storage is not configured. Nothing changed."
+        token = self._cookies().get(TENANT_COOKIE, "")
+        try:
+            if action == "approve":
+                return portal_room.tenant_decide(
+                    store, principal["tenant_id"], pack_id, token, principal,
+                    "approved")
+            if action == "reject":
+                return portal_room.tenant_decide(
+                    store, principal["tenant_id"], pack_id, token, principal,
+                    "rejected")
+            if action == "send":
+                return portal_room.tenant_send(
+                    store, principal["tenant_id"], pack_id, token, principal)
+            return False, "Unknown room action."
+        finally:
+            store.close()
 
     # -- tenant Aurora dashboard ------------------------------------------ #
     def _serve_tenant_dashboard(self, principal: dict) -> None:
-        """Serve the approved Aurora dashboard to a signed-in tenant.
+        """Serve the tenant dashboard.
 
-        Every figure is rendered per request from the forecast code; the Qa
-        panel posts to /chat with this tenant's conversation CSRF token.
-        HEAD never writes a conversation record.
+        A demo tenant sees the approved sample dashboard, labelled sample
+        data. A real tenant sees a workspace page with only their own tenant
+        record and counts; the sample forecast is never rendered for them.
+        A GET never writes a chat record. The Qa token is derived from the
+        tenant session, so the page works on a first visit with no record.
         """
-        session_key = f"tenant-{principal['tenant_id']}"
-        record = qa_chat.load_conversation(session_key)
-        if record is None and self.command != "HEAD":
-            record = {
-                "session_key": session_key,
-                "csrf": qa_chat.new_csrf(),
-                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "messages": [],
-            }
-            try:
-                qa_chat.save_conversation(session_key, record)
-            except qa_chat.ChatStateError:
-                record = None
-        csrf = record["csrf"] if record else ""
-        tenant_name = ""
+        tenant_id = principal["tenant_id"]
+        session_key = "tenant-" + tenant_id
+        csrf = qa_chat.csrf_for_session(self._cookies().get(TENANT_COOKIE, ""))
         store = _tenant_store()
-        if store is not None:
-            try:
-                tenant_name = str(store.get_tenant(principal["tenant_id"]).get("name") or "")
-            except Exception:
-                tenant_name = ""
-            finally:
-                store.close()
-        if not tenant_name:
-            tenant_name = str(principal.get("email") or "")
-        initials = "".join(part[0].upper() for part in tenant_name.replace("@", " ").split()[:2]) or "Q"
+        if store is None:
+            self._send(503, "<html><body><h1>503 tenant storage not configured</h1>"
+                           "<p>The tenant database is not configured.</p>"
+                           "</body></html>")
+            return
+        try:
+            tenant = store.get_tenant(tenant_id)
+            if not bool(tenant.get("demo")):
+                packs = store.list_packs(tenant_id)
+                approvals = store.list_approvals(tenant_id)
+                record = qa_chat.load_conversation(session_key)
+                messages = len(record.get("messages", [])) if record else 0
+                quota = store.quota_status(tenant_id)
+                tenant_name = str(tenant.get("name") or "Qafloor tenant")
+                page = render_template(
+                    "dashboard_hub.html",
+                    TENANT_NAME=html.escape(tenant_name, quote=True),
+                    TENANT_ID=html.escape(tenant_id, quote=True),
+                    STATUS=html.escape(str(tenant.get("status") or "active"), quote=True),
+                    QUOTA_USED=html.escape(str(quota.get("used", "")), quote=True),
+                    QUOTA_LIMIT=html.escape(str(quota.get("daily_qa_quota", "")), quote=True),
+                    PACK_COUNT=str(len(packs)),
+                    APPROVAL_COUNT=str(len(approvals)),
+                    MESSAGE_COUNT=str(messages),
+                    CREATED_AT=html.escape(str(tenant.get("created_at") or ""), quote=True),
+                    EXPIRES_AT=html.escape(str(tenant.get("expires_at") or ""), quote=True),
+                    LOGOUT_CSRF=self.session._csrf_token,
+                    CSRF=csrf,
+                    REAL_DISABLED="" if str(principal.get("role") or "") in (
+                        "director", "owner") else " disabled",
+                    CONFIRM_ROW=(
+                        '<div id="import-confirm-row"'
+                        + ("" if str(principal.get("role") or "") in ("director", "owner")
+                           else " hidden") + '><label>'
+                        '<input type="checkbox" name="real_confirm" value="yes"> '
+                        "I confirm this is real data</label></div>"
+                    ),
+                    GENERATED_AT=datetime.now(timezone.utc).strftime("%d %B %Y, %H:%M UTC"),
+                    HOST=socket.gethostname(),
+                )
+                self._send(200, page)
+                return
+            tenant_name = str(tenant.get("name") or "Qafloor tenant")
+        except Exception:
+            # Generic text: the exception may carry paths or database detail.
+            self._send(500, "<html><body><h1>500 dashboard unavailable</h1>"
+                           "<p>The tenant record could not be read. Nothing was changed.</p>"
+                           "</body></html>")
+            return
+        finally:
+            store.close()
+        initials = "".join(
+            part[0].upper() for part in tenant_name.replace("@", " ").split()[:2]
+        ) or "Q"
         can_act = str(principal.get("role") or "viewer") in ("director", "owner")
         review = getattr(self.session, "review", None)
         scenario_id = str(getattr(review, "scenario_id", "") or "")
         page = dashboard_ui.render_dashboard_page(
             tenant_name=tenant_name,
             avatar_initials=initials,
-            can_chat=bool(csrf),
+            can_chat=True,
             can_act=can_act,
             review_scenario_id=scenario_id,
             csrf=csrf,
+            data_source="Demo case (invented sample ledger)",
         )
         self._send(200, page, csp=DASHBOARD_CSP)
 
@@ -2775,13 +3006,15 @@ class Handler(BaseHTTPRequestHandler):
     def handle_director_login(self, form: dict[str, str]) -> None:
         token = form.get("director_token", "")
         key = _login_key_for(form)
-        if _login_blocked(key):
+        ip_key = _login_ip_key(self)
+        if _login_blocked(key) or _login_ip_blocked(ip_key):
             self._send(429, '<html><body><h1>429 too many attempts</h1>'
                            '<p>Try again later.</p></body></html>')
             return
         # Verify the submitted token against the configured credential.
         if not verify_director_credential(token):
             _login_record_failure(key)
+            _login_record_ip_failure(ip_key)
             self._send_401("Invalid director token.")
             return
         _login_clear(key)
@@ -2810,7 +3043,8 @@ class Handler(BaseHTTPRequestHandler):
         email = form.get("email", "")
         password = form.get("password", "")
         key = _login_key_for(form)
-        if _login_blocked(key):
+        ip_key = _login_ip_key(self)
+        if _login_blocked(key) or _login_ip_blocked(ip_key):
             self._send(429, '<html><body><h1>429 too many attempts</h1>'
                            '<p>Try again later.</p></body></html>')
             return
@@ -2824,6 +3058,7 @@ class Handler(BaseHTTPRequestHandler):
             store.close()
         if result is None:
             _login_record_failure(key)
+            _login_record_ip_failure(ip_key)
             self._send_401("Invalid email or password.")
             return
         _login_clear(key)

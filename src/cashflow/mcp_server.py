@@ -31,14 +31,17 @@ import functools
 import hashlib
 import json
 import os
+import socket
 import uuid
+from decimal import Decimal
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
 from . import demo_case
+from .analysis.vat import DEFAULT_VAT_RATE, vat_breakdown_inclusive
 from .audit import AuditTrail, default_audit_path
 from .timeline import early_collection
 
@@ -162,8 +165,12 @@ def state_lock(session_key: str | None = None):
 
 
 def audit_log(tool: str, outcome: str, **extra) -> None:
+    tenant_id = str(extra.pop("tenant_id", "") or "")
+    author = str(extra.pop("author", "") or "")
+    host = str(extra.pop("host", "") or "")
     AuditTrail(default_audit_path()).append(
-        kind="mcp_tool_call", by="cashflow-mcp", detail=outcome, tool=tool, **extra
+        kind="mcp_tool_call", by="cashflow-mcp", detail=outcome, tool=tool,
+        tenant_id=tenant_id, author=author, host=host, **extra
     )
 
 
@@ -373,8 +380,15 @@ def list_actions() -> dict:
 
 @mcp.tool()
 @_guarded("prepare_pack")
-def prepare_pack(action_id: str, session_key: str | None = None) -> dict:
-    """Prepare an approval pack for one action. This does not approve or send."""
+def prepare_pack(action_id: str, session_key: str | None = None,
+                 tenant_id: str | None = None,
+                 actor: dict | None = None) -> dict:
+    """Prepare an approval pack for one action. This does not approve or send.
+
+    For a tenant the pack is also written to the tenant database, which is
+    the source of truth for tenant packs. The pack carries its creation time,
+    author and host; those fields do not change its content hash.
+    """
     actions = {a["action_id"]: a for a in _actions()}
     if action_id not in actions:
         return _refusal(
@@ -392,6 +406,22 @@ def prepare_pack(action_id: str, session_key: str | None = None) -> dict:
         "late_lowest_fils": late["lowest_fils"],
         "late_lowest": late["lowest"],
     }
+    # VAT is shown as a breakdown of the invoice total, which is treated as
+    # VAT-inclusive so the cash figure stays the invoice total. The rate is a
+    # parameter with a default; the founder has not ruled the law.
+    invoice_vat = vat_breakdown_inclusive(
+        Decimal(demo_case.LARGE_INVOICE.total_fils) / 100,
+        DEFAULT_VAT_RATE, "AED",
+    )
+    invoice_net_fils = int((invoice_vat.net * 100).to_integral_value())
+    invoice_vat_fils = int((invoice_vat.vat * 100).to_integral_value())
+    invoice_gross_fils = int((invoice_vat.gross * 100).to_integral_value())
+    figures.update({
+        "invoice_vat_rate": float(invoice_vat.rate),
+        "invoice_net_fils": invoice_net_fils,
+        "invoice_vat_fils": invoice_vat_fils,
+        "invoice_gross_fils": invoice_gross_fils,
+    })
     if action_id == "offer_early_payment_2pct":
         draft = (
             f"Dear customer, if you can pay invoice {INVOICE_ID} of "
@@ -418,6 +448,11 @@ def prepare_pack(action_id: str, session_key: str | None = None) -> dict:
             "Invented sample data only.",
             f"Director discount cap is {CAP_TEXT}.",
             "Nothing is sent for real. Sending is simulated after approval.",
+            f"Invoice {INVOICE_ID} is shown VAT-inclusive at the default "
+            f"5 percent UAE rate: net {aed(invoice_net_fils)}, VAT "
+            f"{aed(invoice_vat_fils)}, gross {aed(invoice_gross_fils)}. The "
+            "founder has not ruled the law; this is a display breakdown, "
+            "not a tax determination.",
         ] + (
             [
                 "Confirming a date gives early warning only and prevents "
@@ -432,14 +467,61 @@ def prepare_pack(action_id: str, session_key: str | None = None) -> dict:
         "label": SAMPLE_LABEL,
     }
     pack["content_hash"] = _content_hash(pack)
+    pack["created_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if isinstance(actor, dict):
+        author = actor.get("email") or actor.get("name") or "Qa agent"
+    elif isinstance(actor, str) and actor:
+        author = actor
+    else:
+        author = "Qa agent"
+    pack["author"] = author
+    pack["author_email"] = author
+    pack["host"] = socket.gethostname()
     session_key = session_key or env_session_key()
     with state_lock(session_key):
         state = load_state(session_key)
         state["packs"][pack["pack_id"]] = pack
         save_state(state, session_key)
+    if tenant_id:
+        # The tenant database is the source of truth for a tenant pack. A
+        # failure is a refusal, never a silent fallback to the JSON state.
+        if isinstance(actor, dict):
+            actor_id = actor.get("user_id") or actor.get("email") or ""
+        elif isinstance(actor, str):
+            actor_id = actor
+        else:
+            actor_id = ""
+        try:
+            from .paths import tenant_db_path
+            from .tenancy import TenantStore
+
+            store = TenantStore(tenant_db_path())
+            try:
+                store.create_pack(
+                    tenant_id,
+                    title=str(pack["figures"]["action"].get("title") or action_id),
+                    data=pack,
+                    created_by=actor_id or None,
+                )
+            finally:
+                store.close()
+        except Exception as exc:
+            audit_log(
+                "prepare_pack", "refused", action_id=action_id,
+                pack_id=pack["pack_id"],
+                reason=f"tenant database write failed: {type(exc).__name__}: {exc}",
+                tenant_id=tenant_id, author=pack["author"], host=pack["host"],
+            )
+            return {
+                "ok": False, "refused": True,
+                "reason": f"The pack could not be written to the tenant database "
+                          f"({type(exc).__name__}). Nothing was approved or sent.",
+                "label": SAMPLE_LABEL,
+            }
     audit_log(
         "prepare_pack", "ok", action_id=action_id,
         pack_id=pack["pack_id"], content_hash=pack["content_hash"],
+        tenant_id=tenant_id or "", author=pack["author"], host=pack["host"],
     )
     return {"ok": True, **pack}
 
@@ -452,7 +534,58 @@ def simulate_send(pack_id: str) -> dict:
 
 
 def _simulate_send(pack_id: str, session_key: str | None = None,
-                   actor_fields: dict | None = None) -> dict:
+                   actor_fields: dict | None = None,
+                   tenant_id: str | None = None) -> dict:
+    if tenant_id:
+        # A tenant's approved pack lives in the tenant database, not the MCP
+        # JSON state. The approval, its content hash and the send receipt all
+        # land there and in the tenant audit log.
+        from .paths import tenant_db_path
+        from .tenancy import TenantStore
+
+        store = TenantStore(tenant_db_path())
+        try:
+            pack = store.get_pack(tenant_id, pack_id)
+            if pack is None:
+                return _refusal(
+                    "simulate_send", "Unknown pack_id. Nothing sent.",
+                    pack_id=pack_id, tenant_id=tenant_id)
+            approvals = [a for a in store.list_approvals(tenant_id)
+                         if str(a.get("pack_id") or "") == str(pack_id)
+                         and a.get("decision") == "approved"]
+            if not approvals:
+                return _refusal(
+                    "simulate_send",
+                    "No director approval for this pack. The agent cannot approve.",
+                    pack_id=pack_id, tenant_id=tenant_id)
+            if str(approvals[-1].get("content_hash") or "") != str(pack.get("content_hash") or ""):
+                return _refusal(
+                    "simulate_send",
+                    "Pack changed after approval. Nothing sent.",
+                    pack_id=pack_id, tenant_id=tenant_id)
+            if pack.get("_send"):
+                return _refusal(
+                    "simulate_send", "Pack already sent. Simulated sending works once.",
+                    pack_id=pack_id, tenant_id=tenant_id)
+            who = ((actor_fields or {}).get("actor_email")
+                   or (actor_fields or {}).get("actor") or "director")
+            receipt = (f"Simulated send receipt for {pack_id}. {SAMPLE_LABEL}. "
+                       "Nothing was sent for real.")
+            store.update_pack(tenant_id, pack_id, pack, actor=who, receipt=receipt)
+        finally:
+            store.close()
+        audit_log(
+            "simulate_send", "ok", pack_id=pack_id,
+            content_hash=pack.get("content_hash"), simulated=True,
+            tenant_id=tenant_id, author=who, host=socket.gethostname(),
+        )
+        return {
+            "ok": True,
+            "pack_id": pack_id,
+            "content_hash": pack.get("content_hash"),
+            "receipt": receipt,
+            "label": SAMPLE_LABEL,
+        }
     with state_lock(session_key):
         state = load_state(session_key)
         pack = state["packs"].get(pack_id)
