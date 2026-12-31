@@ -6,7 +6,7 @@ Scope: the six findings from the 29 Dec research in docs/research/finance-produc
 
 ## Verification status
 
-- Task verify command: 52 passed, 477 deselected.
+- Task verify command: 52 passed, 478 deselected.
 - Key files (finance correctness, login throttle, MCP server, analysis): 44 passed.
 - Full suite: 528 passed, 2 skipped, 0 failed, including the nested audit run.
 - No test was skipped, mocked or narrowed to make a number pass.
