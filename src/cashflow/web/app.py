@@ -77,12 +77,15 @@ from cashflow.health import health_response, liveness_response, prepare_storage 
 from cashflow.paths import tenant_db_path  # noqa: E402
 from cashflow.import_csv import DATA_LABELS, preview_csv  # noqa: E402
 from cashflow.web import admin_invites  # noqa: E402
+from cashflow.web import agent as agent_ui  # noqa: E402
 from cashflow.web import asset_version  # noqa: E402
 from cashflow.web import chat as chat_ui  # noqa: E402
 from cashflow.web import hire as hire_ui  # noqa: E402
 from cashflow.web import settings as settings_ui  # noqa: E402
 from cashflow.web import dashboard as dashboard_ui  # noqa: E402
 from cashflow.web import qf_demo  # noqa: E402
+
+logger = logging.getLogger("qafloor.web")
 
 ALLOWED_DECISIONS = ("approve", "reject")
 REVIEW_PREFIX = "/review"
@@ -108,6 +111,17 @@ AURORA_DEMO_CSP = (
     "img-src 'self' data: https://images.unsplash.com; "
     "media-src 'self'; connect-src 'self'; form-action 'self'; "
     "frame-ancestors 'none'; base-uri 'none'"
+)
+# The Agent page is server-rendered from the aurora design with one local
+# stylesheet and no script. Its only cross-origin request is the Google Fonts
+# stylesheet and the font files, so the CSP stays strict and no inline style
+# or script is allowed.
+AGENT_CSP = (
+    "default-src 'self'; "
+    "style-src 'self' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "img-src 'self' data:; media-src 'self'; connect-src 'self'; "
+    "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
 # The judge front door is a separate Vite build. Its CSP has to allow the
 # Google Fonts stylesheet and the Spline runtime/scene hosts, or the page
@@ -726,6 +740,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, payload)
         elif path == "/room":
             self.handle_room_get()
+        elif path == "/room/agent":
+            self.handle_agent_get()
         elif path == "/portal":
             self.handle_portal_room_get()
         elif path == "/chat":
@@ -734,6 +750,11 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_hire_get()
         elif path == "/export":
             self.handle_export_get()
+        elif path == "/agent/test":
+            # A GET must not run a provider call. The Test button posts.
+            self._send(405, "<html><body><h1>405 method not allowed</h1>"
+                           "<p>Use the Test connection button on the Agent page.</p>"
+                           "</body></html>", headers={"Allow": "POST"})
         elif path == "/settings":
             self.handle_settings_get()
         elif path == "/history":
@@ -809,6 +830,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802 (matches http.server)
         path = urlparse(self.path).path
+        if path == "/agent/test":
+            self.handle_agent_test()
+            return
         if path.startswith("/agent/"):
             self.handle_agent_post(path[len("/agent/"):])
         elif path == "/import":
@@ -2546,6 +2570,89 @@ class Handler(BaseHTTPRequestHandler):
             data_source="Demo case (invented sample ledger)",
         )
         self._send(200, page, csp=DASHBOARD_CSP)
+
+    # -- tenant Agent page ------------------------------------------------- #
+    def handle_agent_get(self) -> None:
+        """GET /room/agent: the signed-in tenant's Agent page.
+
+        A tenant session is required; anonymous visitors get 401 and no page
+        content. The page changes no tenant data: it writes no chat record and
+        no brain row, and it sends nothing. The brain store is read for the
+        tenant's own row only.
+        """
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send(401, "<html><body><h1>401 unauthorized</h1>"
+                           "<p>Sign in with your tenant invite to open the Agent page.</p>"
+                           "<p><a href='/invite'>Get an invite link</a></p>"
+                           "</body></html>")
+            return
+        tenant_id = principal["tenant_id"]
+        params = parse_qs(urlparse(self.path).query)
+        notice = (params.get("notice") or [""])[0][:400]
+        error = bool(params.get("error"))
+        try:
+            brain = tenant_brain.summary(tenant_id)
+            brain_error = False
+        except Exception:
+            logger.exception("agent page: brain status read failed for tenant %s", tenant_id)
+            brain, brain_error = None, True
+        try:
+            page = agent_ui.render_agent_page(
+                brain=brain,
+                brain_error=brain_error,
+                # One session token for the page and its Test button, so a
+                # GET writes nothing, not even a CSRF row.
+                csrf=self.session._csrf_token,
+                logout_csrf=self.session._csrf_token,
+                notice=notice,
+                error=error,
+            )
+        except Exception:
+            logger.exception("agent page: render failed for tenant %s", tenant_id)
+            self._send(503, "<html><body><h1>503 agent page unavailable</h1>"
+                           "<p>The Agent page could not be rendered. Nothing was changed.</p>"
+                           "</body></html>")
+            return
+        self._send(200, page, csp=AGENT_CSP)
+
+    def handle_agent_test(self) -> None:
+        """POST /agent/test: one validated model call for the tenant's brain.
+
+        The Agent page button is the only caller. CSRF is checked with the
+        session token the page and the sign-out form carry. The result
+        redirects back to the Agent page with a short notice. The key is never
+        read here.
+        """
+        if _rate_limited(f"agent-test:{self.client_address[0]}", 10, 60):
+            self._send_json(429, {"ok": False, "reason": "Rate limited."})
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send_json(401, {"ok": False, "reason": "Sign in to test your model brain."})
+            return
+        tenant_id = principal["tenant_id"]
+        form = self._read_form()
+        expected = self.session._csrf_token
+        supplied = form.get("csrf_token", "")
+        if not expected or not hmac.compare_digest(supplied, expected):
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Missing or invalid CSRF token. Reload the Agent page.</p>"
+                           "</body></html>")
+            return
+        try:
+            result = tenant_brain.check(tenant_id)
+        except Exception:
+            logger.exception("agent test: brain check failed for tenant %s", tenant_id)
+            self._redirect("/room/agent?notice=" + quote(
+                "The brain check could not run. Nothing was changed."), status=303)
+            return
+        if result.connected:
+            self._redirect("/room/agent?notice=" + quote(
+                "Connection check passed. Qa is connected."), status=303)
+        detail = " ".join((result.last_error or "unknown reason").split()).rstrip(".")[:300]
+        self._redirect("/room/agent?error=1&notice=" + quote(
+            "The connection check failed: " + detail + "."), status=303)
 
     # -- judge front door (Vite build) ---------------------------------------- #
     def _serve_landing_index(self) -> None:

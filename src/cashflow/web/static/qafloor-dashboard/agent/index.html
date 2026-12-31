@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="csrf-token" content="{{CSRF}}">
+<title>{{PAGE_TITLE}}</title>
+<meta name="description" content="Qafloor's Qa assistant in one place: soul, instructions, skills, model brain and Telegram status.">
+<link rel="icon" href="/static/qafloor-dashboard/aurora-demo/qafloor-logo-light.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/qafloor-dashboard/agent/agent.css">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"></div>
+<div class="page">
+
+  <aside class="sidebar" aria-label="Primary">
+    <a class="brand" href="/room" aria-label="Qafloor, back to the room">
+      <img src="/static/qafloor-dashboard/aurora-demo/qafloor-logo-light.svg" class="brand-logo" alt="Qafloor" width="150" height="47">
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="/room/agent" aria-current="page"><svg class="ic" aria-hidden="true"><use href="#i-agent"/></svg><span>Agent</span></a>
+      <a href="/chat"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg><span>Chat with Qa</span></a>
+      <a href="/portal"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Approval room</span></a>
+      <a href="/history"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg><span>Decision history</span></a>
+    </nav>
+    <div class="sidebar-foot">{{AUTH}}</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar" id="top">
+      <div class="brandline">
+        <img src="/static/qafloor-dashboard/aurora-demo/qafloor-logo-light.svg" class="brand-logo" alt="Qafloor" width="150" height="47">
+        <div>
+          <p class="eyebrow">Qafloor tenant room</p>
+          <h1>Agent</h1>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span class="sample-pill"><span class="dot" aria-hidden="true"></span>Qa assistant</span>
+        <form class="signout-mobile" method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{CSRF}}">
+          <button class="btn ghost" type="submit">Sign out</button>
+        </form>
+      </div>
+    </header>
+
+    {{NOTICE}}
+
+    <section class="hero" aria-labelledby="agent-title">
+      <p class="kicker">One place for the assistant</p>
+      <h2 id="agent-title">Who Qa is, and what it may do.</h2>
+      <p class="lede">Qa is the cash and finance assistant behind this room. This page carries its identity, its instructions, the skills it uses, the model brain it answers through and its Telegram status. Nothing here can approve, reject or send.</p>
+      <div class="status-rail">{{STATUS_RAIL}}</div>
+    </section>
+
+    <section id="soul" class="section" aria-labelledby="soul-title">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Soul</p>
+          <h3 id="soul-title">Identity and rules</h3>
+        </div>
+        <span class="readonly-badge">Fixed</span>
+      </div>
+      {{SOUL}}
+    </section>
+
+    <section id="instructions" class="section" aria-labelledby="instructions-title">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Instructions</p>
+          <h3 id="instructions-title">The agent AGENTS.md text</h3>
+        </div>
+        <span class="readonly-badge">Read only</span>
+      </div>
+      <article class="panel instructions-panel">
+        <pre class="instructions-pre">{{INSTRUCTIONS}}</pre>
+      </article>
+    </section>
+
+    <section id="skills" class="section" aria-labelledby="skills-title">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Skills</p>
+          <h3 id="skills-title">The playbooks Qa carries</h3>
+        </div>
+        <span class="readonly-badge">{{SKILL_COUNT}} skills</span>
+      </div>
+      <div class="skill-grid">{{SKILLS}}</div>
+      <p class="helper">Qa uses these as its operating playbooks. The Qafloor tools and the approval boundary in the code are the real limit. A skill never grants an action the tools do not expose.</p>
+    </section>
+
+    <section id="brain" class="section" aria-labelledby="brain-title">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Model brain</p>
+          <h3 id="brain-title">The brain Qa answers through</h3>
+        </div>
+        <span class="readonly-badge">Test</span>
+      </div>
+      {{BRAIN}}
+    </section>
+
+    <section id="telegram" class="section" aria-labelledby="telegram-title">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Telegram</p>
+          <h3 id="telegram-title">Connect status</h3>
+        </div>
+        <span class="readonly-badge">Not connected</span>
+      </div>
+      {{TELEGRAM}}
+    </section>
+
+    <footer class="footer">
+      <span>Qa cannot approve. No money has moved. Estimates from stated assumptions. Not financial advice.</span>
+      <span>Agent page served by the Qafloor tenant room.</span>
+    </footer>
+  </main>
+</div>
+
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-agent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1.4"/><circle cx="15" cy="13" r="1.4"/><path d="M9 17h6"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 12l3 3 5-6"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3.5 6h.01"/><path d="M3.5 12h.01"/><path d="M3.5 18h.01"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
+  </defs>
+</svg>
+</body>
+</html>

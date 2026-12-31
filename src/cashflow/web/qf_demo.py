@@ -340,6 +340,17 @@ def _ledger_table(base: dict[str, Any]) -> str:
       </div>"""
 
 
+def _agent_nav(signed_in: bool) -> str:
+    """The Agent tab on the demo sidebar. The public /demo has no session and
+    no link to a signed-in page, so it stays clean."""
+    if not signed_in:
+        return ""
+    return (
+        '<a href="/room/agent"><svg class="ic" aria-hidden="true">'
+        '<use href="#i-agent"/></svg><span>Agent</span></a>'
+    )
+
+
 def _auth(signed_in: bool, csrf: str) -> str:
     if signed_in:
         return (
@@ -359,6 +370,7 @@ def _context(*, signed_in: bool, csrf: str) -> dict[str, str]:
     return {
         "PAGE_TITLE": "Qafloor demo — cash forecast and director approvals",
         "AUTH": _auth(signed_in, csrf),
+        "AGENT_NAV": _agent_nav(signed_in),
         "METRICS": _metrics(base),
         "SCENARIOS": _scenarios(base, late),
         "CHART_SVG": _chart_svg(base_timeline, late_timeline),

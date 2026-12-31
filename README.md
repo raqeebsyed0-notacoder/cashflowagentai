@@ -171,6 +171,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── Global_AI_Championship_Roadmap.png
 ├── README.md
 ├── PRODUCTION.md
+├── pytest.ini
 ├── api/index.py
 ├── db/schema_postgres.sql
 ├── deploy/README.md
@@ -307,6 +308,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/README.md
 ├── src/cashflow/web/app.py
 ├── src/cashflow/web/admin_invites.py
+├── src/cashflow/web/agent.py
 ├── src/cashflow/web/chat.py
 ├── src/cashflow/web/dashboard.py
 ├── src/cashflow/web/qf_demo.py
@@ -318,6 +320,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/static/euphoria-logo.svg
 ├── src/cashflow/web/static/qafloor-selected-logo-05.png
 ├── src/cashflow/web/static/qafloor-selected-logo-05.png.b64
+├── src/cashflow/web/static/qafloor-dashboard/agent/agent.css
+├── src/cashflow/web/static/qafloor-dashboard/agent/index.html
 ├── src/cashflow/web/static/qafloor-dashboard/app.js
 ├── src/cashflow/web/static/qafloor-dashboard/fonts.css
 ├── src/cashflow/web/static/qafloor-dashboard/index.html
@@ -364,6 +368,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/pins/test_def_l8.py
 ├── tests/pins/test_def_l9.py
 ├── tests/preflight_helpers.py
+├── tests/test_agent_page.py
 ├── tests/test_agent_status_auth.py
 ├── tests/test_approval_guard.py
 ├── tests/test_analysis.py
