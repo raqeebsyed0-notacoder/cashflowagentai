@@ -207,6 +207,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── docs/PRODUCTION_AUDIT.md
 ├── docs/DECISION-RIGHTS.md
 ├── docs/DEPLOY-LOG-2026-12-31.md
+├── docs/championship-decisions-2026-12-31.md
 ├── docs/MONITORING.md
 ├── docs/DATA-TRUTH-2026-12-31.md
 ├── docs/FINANCE-FIXES-2026-12-31.md
