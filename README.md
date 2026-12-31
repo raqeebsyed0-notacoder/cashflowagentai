@@ -309,6 +309,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/admin_invites.py
 ├── src/cashflow/web/chat.py
 ├── src/cashflow/web/dashboard.py
+├── src/cashflow/web/qf_demo.py
 ├── src/cashflow/web/checks_ui.py
 ├── src/cashflow/web/hire.py
 ├── src/cashflow/web/settings.py
