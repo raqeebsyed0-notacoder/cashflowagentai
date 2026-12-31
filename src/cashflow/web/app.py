@@ -84,7 +84,7 @@ from cashflow.web import chat as chat_ui  # noqa: E402
 from cashflow.web import hire as hire_ui  # noqa: E402
 from cashflow.web import settings as settings_ui  # noqa: E402
 from cashflow.web import dashboard as dashboard_ui  # noqa: E402
-from cashflow.web import qf_demo  # noqa: E402
+from cashflow.web import login as login_ui, qf_demo  # noqa: E402
 
 logger = logging.getLogger("qafloor.web")
 
@@ -3202,51 +3202,20 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, body)
 
     def handle_login_get(self, error: str = "") -> None:
-        error_html = ""
-        if error:
-            error_html = f'<p class="notice" role="alert">{html_escape(error)}</p>'
-        body = (
-            '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>qafloor — sign in</title>'
-            '<link rel="stylesheet" href="/static/room.css"></head><body>'
-            '<header class="top"><img class="logo-mark" '
-            'src="/static/qafloor-dashboard/aurora-demo/qafloor-logo-black.svg" '
-            'alt="Qafloor" width="150" height="47">'
-            '<span class="mono sample-tag">SAMPLE DATA</span></header>'
-            '<main><section class="login-wrap">'
-            '<p class="eyebrow">Sign in</p>'
-            "<h1>Qafloor sign in</h1>"
-            f"{error_html}"
-            '<p>Director: enter the director token. Tenant: use the email and '
-            "password you set when you accepted your invite.</p>"
-            '<form method="post" action="/login">'
-            '<input type="hidden" name="csrf_token" value="'
-            f'{self.session._csrf_token}">'
-            '<label for="director_token">Director token</label>'
-            '<input id="director_token" type="password" name="director_token" '
-            'autocomplete="current-password" required>'
-            '<button class="btn btn--primary" type="submit">Sign in as director</button>'
-            "</form>"
-            '<hr class="login-rule">'
-            '<form method="post" action="/login">'
-            f'<input type="hidden" name="csrf_token" value="{self.session._csrf_token}">'
-            '<label for="email">Email</label>'
-            '<input id="email" name="email" type="email" autocomplete="username" '
-            'required>'
-            '<label for="password">Password</label>'
-            '<input id="password" name="password" type="password" '
-            'autocomplete="current-password" required>'
-            '<button class="btn btn--primary" type="submit">Sign in</button>'
-            "</form>"
-            '<p><a href="/demo">Open sample demo, no login</a>. '
-            "Read only. The demo cannot approve or send.</p>"
-            "</section></main>"
-            '<footer class="foot"><span>Sample data, simulated sending. '
-            "No money has moved.</span></footer>"
-            "</body></html>"
+        """GET /login: the aurora glass sign-in page.
+
+        The page is read only here. The POST handles credential checks, the
+        session cookie and the redirect to /room; a failed submit re-renders
+        this page with a fixed sentence above the forms.
+        """
+        self._send(
+            200,
+            login_ui.render_login_page(
+                csrf=self.session._csrf_token,
+                error=error,
+            ),
+            csp=AURORA_DEMO_CSP,
         )
-        self._send(200, body.encode("utf-8"))
 
     # -- login POST ----------------------------------------------------- #
 
