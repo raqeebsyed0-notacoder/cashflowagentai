@@ -322,6 +322,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/static/qafloor-dashboard/index.html
 ├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/index.html
 ├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/assets/storm-background.jpg
+├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/qafloor-logo-black.svg
+├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/qafloor-logo-light.svg
 ├── src/cashflow/web/static/qafloor-dashboard/assets/qafloor-bg.mp4
 ├── src/cashflow/web/static/qafloor-dashboard/assets/qafloor-bg-poster.jpg
 ├── src/cashflow/web/static/qafloor-dashboard/fonts/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuFuYMZg.ttf
@@ -399,6 +401,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_qa_screen_shell.py
 ├── tests/test_qa_worker.py
 ├── tests/test_qafloor_logo_asset.py
+├── tests/test_qafloor_logo_mark.py
 ├── tests/test_readme_paths.py
 ├── tests/test_samples.py
 ├── tests/test_session_and_history.py
@@ -549,6 +552,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/dist/assets/chunk-runtime-volumes-XMYFH2VZ.js
 ├── frontend/dist/assets/chunk-runtime-webgpu-GFK24KQC.js
 ├── frontend/dist/assets/index.css
+├── frontend/dist/assets/qafloor-logo-light-S4PV7Y65.svg
 ├── frontend/dist/assets/physics.wasm
 ├── frontend/dist/apple-touch-icon.png
 ├── frontend/dist/apple-touch-icon.svg
@@ -563,6 +567,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/public/favicon.svg
 ├── frontend/scripts/prerender.mjs
 ├── frontend/src/App.tsx
+├── frontend/src/assets/qafloor-logo-black.svg
+├── frontend/src/assets/qafloor-logo-light.svg
 ├── frontend/src/components/Landing.tsx
 ├── frontend/src/components/SplineScene.tsx
 ├── frontend/src/components/ui/badge.tsx
@@ -571,6 +577,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/src/index.css
 ├── frontend/src/lib/utils.ts
 ├── frontend/src/main.tsx
+├── frontend/src/vite-env.d.ts
 ├── frontend/tailwind.config.js
 ├── frontend/tsconfig.json
 ├── frontend/vite.config.ts
