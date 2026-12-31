@@ -1,17 +1,19 @@
-"""The completed liquid-glass sample dashboard and its two entry points.
+"""The read-only Qafloor sample dashboard and its two entry points.
 
-/demo is the public read-only sample. The signed-in demo tenant's /room serves
-the same build. A real tenant still gets the workspace page, and /room without
-a session is still 401.
+/demo is the public sample. The signed-in demo tenant's /room serves the same
+dashboard with a working Sign out. A real tenant still gets the workspace
+page, and /room without a session is still 401.
 """
 from __future__ import annotations
 
 import http.client
+import re
 import threading
 from urllib.parse import urlencode
 
 import pytest
 
+from cashflow import mcp_server, qa_chat
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
 
@@ -41,6 +43,11 @@ def env(tmp_path, monkeypatch):
     db = tmp_path / "tenants.db"
     monkeypatch.setenv("QAFLOOR_TENANT_DB", str(db))
     monkeypatch.setenv("QAFLOOR_OUTBOX_FILE", str(tmp_path / "outbox.jsonl"))
+    # Prepare the sample pack so the approvals panel carries real fields.
+    prepared = mcp_server.prepare_pack(
+        "confirm_payment_date", session_key=mcp_server.env_session_key()
+    )
+    assert prepared.get("ok"), prepared
     web_app.Handler.session = web_app.AppraisalSession(tmp_path / "approvals.json")
     web_app.Handler._tenant_principal = None
     server = web_app.Server(web_app.Handler, "127.0.0.1", 0)
@@ -69,39 +76,78 @@ def _accept(port, email, token):
     return cookies
 
 
-def test_demo_serves_the_completed_sample_dashboard(env):
+def _assert_sample_content(body):
+    for forbidden in ("Weather Forecast", "Calfin", "Strom", "Jakarta", 'href="#"', "{{"):
+        assert forbidden not in body, forbidden
+    for figure in (
+        "AED 145,000.00",
+        "AED 234,000.00",
+        "AED 345,000.00",
+        "AED 14,000.00",
+        "AED -82,000.00",
+        "Prepared, waiting for director",
+        "What the action does",
+        "Simulated send draft",
+        "SAMPLE READ ONLY. No login.",
+    ):
+        assert figure in body, figure
+    for anchor in ("#overview", "#forecast", "#approvals", "#ledger"):
+        assert f'href="{anchor}"' in body, anchor
+
+
+def test_demo_serves_the_qafloor_sample_dashboard(env):
     port, _ = env
     status, body, headers, cookies = _call(port, "GET", "/demo")
     assert status == 200, body[:400]
-    assert "Weather Forecast" in body
-    assert "Calfin Danang" in body
-    assert "Know when cash hits the floor" not in body
+    _assert_sample_content(body)
+    # Public sample: no auth form, no CSRF, no cookies.
     assert "<form" not in body
     assert "csrf_token" not in body
+    assert 'href="/login"' in body
     assert cookies == ""
     assert headers.get("x-frame-options") == "DENY"
 
 
-def test_demo_background_asset_serves(env):
-    port, _ = env
-    status, body, headers, _ = _call(
-        port, "GET", "/static/qafloor-dashboard/aurora-demo/assets/storm-background.jpg")
-    assert status == 200
-    assert headers.get("content-type") == "image/jpeg"
-    # The body is binary, so the test compares the served length, not a
-    # decoded string.
-    assert headers.get("content-length") == "206194"
-
-
-def test_demo_tenant_room_serves_the_same_dashboard(env):
+def test_demo_tenant_room_serves_the_same_dashboard_with_sign_out(env):
     port, t = env
     cookie = _accept(port, t["email"], t["token"])
     status, body, _, _ = _call(port, "GET", "/room", cookie=cookie)
     assert status == 200, body[:400]
-    assert "Weather Forecast" in body
-    assert "Calfin Danang" in body
-    assert "Know when cash hits the floor" not in body
-    assert "Tenant workspace" not in body
+    _assert_sample_content(body)
+    # Signed in: Sign out posts to /logout with the page's CSRF token.
+    assert 'action="/logout"' in body
+    assert 'name="csrf_token"' in body
+    assert "Sign out" in body
+    assert 'href="/login"' not in body
+    token = re.search(r'name="csrf_token" value="([^"]+)"', body)
+    assert token, body[:500]
+    status, _, headers, _ = _call(
+        port, "POST", "/logout", {"csrf_token": token.group(1)}, cookie=cookie
+    )
+    assert status == 303, status
+    assert headers.get("location") == "/login"
+
+
+def test_demo_get_does_not_write_a_chat_record(env):
+    port, _ = env
+    key = mcp_server.env_session_key()
+    chat_path = qa_chat.resolve_chat_path(key)
+    qa_chat.save_conversation(
+        key,
+        {
+            "session_key": key or "",
+            "csrf": "existing",
+            "created_at": "2026-12-31T00:00:00+00:00",
+            "messages": [
+                {"at": "2026-12-31T00:00:00+00:00", "role": "tenant", "text": "keep"}
+            ],
+        },
+    )
+    before = chat_path.read_text(encoding="utf-8")
+    _call(port, "GET", "/demo")
+    _call(port, "GET", "/demo")
+    after = chat_path.read_text(encoding="utf-8")
+    assert before == after
 
 
 def test_room_requires_sign_in_and_dashboard_redirects(env):

@@ -90,11 +90,8 @@ def _events() -> list[CashEvent]:
     ]
 
 
-def build_demo_timeline(scenario: str = "base") -> DemoResult:
-    """Run one demo scenario through the dated timeline engine.
-
-    Scenarios: base, large_invoice_30_days_late, early_payment_2_percent.
-    """
+def _scenario(scenario: str) -> tuple[list[CashEvent], list[Invoice]]:
+    """Return the dated events and invoices for one demo scenario."""
     events = _events()
     invoices: list[Invoice] = []
     if scenario == "base":
@@ -119,7 +116,15 @@ def build_demo_timeline(scenario: str = "base") -> DemoResult:
         events.append(offer.event)
     else:
         raise ValueError(f"Unknown demo scenario: {scenario!r}")
+    return events, invoices
 
+
+def build_demo_timeline(scenario: str = "base") -> DemoResult:
+    """Run one demo scenario through the dated timeline engine.
+
+    Scenarios: base, large_invoice_30_days_late, early_payment_2_percent.
+    """
+    events, invoices = _scenario(scenario)
     timeline = build_timeline(
         OPENING_FILS, events, invoices=invoices, horizon_days=HORIZON_DAYS
     )
@@ -134,3 +139,59 @@ def build_demo_timeline(scenario: str = "base") -> DemoResult:
             else None
         ),
     )
+
+
+def demo_ledger(scenario: str = "base") -> list[dict[str, object]]:
+    """Dated ledger rows for one demo scenario, oldest first.
+
+    The invoice is a receipt on its due day, exactly as the timeline engine
+    books it. Amounts are integer fils.
+    """
+    events, invoices = _scenario(scenario)
+    rows: list[dict[str, object]] = [
+        {
+            "date": (START_DATE + timedelta(days=event.day)).isoformat(),
+            "label": event.label,
+            "amount_fils": event.amount_fils,
+            "source_id": event.source_id,
+        }
+        for event in events
+    ]
+    rows.extend(
+        {
+            "date": (START_DATE + timedelta(days=invoice.due_day)).isoformat(),
+            "label": f"Invoice {invoice.invoice_id} due",
+            "amount_fils": invoice.total_fils,
+            "source_id": invoice.invoice_id,
+        }
+        for invoice in invoices
+    )
+    rows.sort(key=lambda row: (str(row["date"]), -int(row["amount_fils"])))
+    return rows
+
+
+def demo_flow_totals(scenario: str = "base") -> dict[str, object]:
+    """Opening, gross inflows and outflows, closing and low point for a scenario."""
+    ledger = demo_ledger(scenario)
+    inflows = sum(
+        int(row["amount_fils"]) for row in ledger if int(row["amount_fils"]) > 0
+    )
+    outflows = -sum(
+        int(row["amount_fils"]) for row in ledger if int(row["amount_fils"]) < 0
+    )
+    result = build_demo_timeline(scenario)
+    return {
+        "scenario": scenario,
+        "events": ledger,
+        "opening_fils": OPENING_FILS,
+        "inflows_fils": inflows,
+        "outflows_fils": outflows,
+        "closing_fils": result.timeline.days[-1].closing_fils,
+        "lowest_fils": result.lowest_fils,
+        "lowest_date": result.lowest_date.isoformat(),
+        "first_negative_date": (
+            result.first_negative_date.isoformat()
+            if result.first_negative_date is not None
+            else None
+        ),
+    }

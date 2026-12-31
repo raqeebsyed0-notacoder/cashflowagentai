@@ -82,6 +82,7 @@ from cashflow.web import chat as chat_ui  # noqa: E402
 from cashflow.web import hire as hire_ui  # noqa: E402
 from cashflow.web import settings as settings_ui  # noqa: E402
 from cashflow.web import dashboard as dashboard_ui  # noqa: E402
+from cashflow.web import qf_demo  # noqa: E402
 
 ALLOWED_DECISIONS = ("approve", "reject")
 REVIEW_PREFIX = "/review"
@@ -95,16 +96,11 @@ DASHBOARD_CSP = (
     "img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; "
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
-# The completed liquid-glass sample dashboard built at
-# work/aurora-weather/index.html (2026-12-29). It is one self-contained page
-# plus a background image. The page is served at /demo and as the signed-in
-# demo tenant's /room. Its only relative asset URL is rewritten to the static
-# mount so both entry points load the same file without editing the build.
-AURORA_DEMO_DIR = DASHBOARD_DIR / "aurora-demo"
-AURORA_DEMO_PAGE = AURORA_DEMO_DIR / "index.html"
-AURORA_DEMO_ASSET_URL = "/static/qafloor-dashboard/aurora-demo/assets/storm-background.jpg"
-# The page loads two third-party assets as built: the Google Fonts stylesheet
-# and faces, and one avatar image. The rest is same-origin and inline.
+# The read-only sample dashboard is rendered from cashflow.demo_case and
+# the sample director pack. It is served at /demo and as the signed-in demo
+# tenant's /room. The page's only relative asset URL is rewritten to the
+# static mount so both entry points load the same file without editing the
+# build. See cashflow.web.qf_demo for the data and rendering.
 AURORA_DEMO_CSP = (
     "default-src 'self'; "
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -2354,25 +2350,22 @@ class Handler(BaseHTTPRequestHandler):
         )
         self._send(status, body)
 
-    def _serve_aurora_demo(self) -> None:
-        """Serve the completed liquid-glass sample dashboard.
+    def _serve_aurora_demo(self, *, signed_in: bool = False, csrf: str = "") -> None:
+        """Serve the read-only liquid-glass sample dashboard.
 
-        The built page is one self-contained file with a sibling background.
-        It is served at /demo and as the signed-in demo tenant's /room. The
-        page's only relative asset URL is rewritten to the static mount so
-        both entry points load the same file without editing the build.
+        The page is rendered from real demo data (cashflow.demo_case and the
+        sample director pack) and at /demo and as the signed-in demo tenant's
+        /room. A GET stays read-only: no auth for /demo, no chat record, no
+        action controls.
         """
         try:
-            page = AURORA_DEMO_PAGE.read_text(encoding="utf-8")
-        except OSError:
+            page = qf_demo.render_demo_page(signed_in=signed_in, csrf=csrf)
+        except Exception:
+            # Generic text: the template or data error is logged, never shown.
             self._send(503, "<html><body><h1>503 sample dashboard unavailable</h1>"
-                           "<p>The sample dashboard file could not be read.</p>"
+                           "<p>The sample dashboard could not be rendered.</p>"
                            "</body></html>")
             return
-        page = page.replace(
-            'url("./assets/storm-background.jpg")',
-            f'url("{AURORA_DEMO_ASSET_URL}")',
-        )
         self._send(200, page, "text/html; charset=utf-8", csp=AURORA_DEMO_CSP)
 
     def handle_demo_get(self) -> None:
@@ -2489,7 +2482,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             tenant = store.get_tenant(tenant_id)
             if bool(tenant.get("demo")):
-                self._serve_aurora_demo()
+                self._serve_aurora_demo(
+                    signed_in=True, csrf=self.session._csrf_token
+                )
                 return
             if not bool(tenant.get("demo")):
                 packs = store.list_packs(tenant_id)

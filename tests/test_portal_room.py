@@ -277,11 +277,15 @@ def test_demo_public_read_only_no_actions(room):
     pack = prepare()
     status, body, set_cookie = call(room, "GET", "/demo")
     assert status == 200, body
-    assert "Weather Forecast" in body
-    assert "Calfin Danang" in body
-    assert "Know when cash hits the floor" not in body
-    # The sample page is a static design: no forms, no session, no action
-    # endpoints, and the pack state is untouched.
+    # The sample page carries the real Qafloor figures, not the weather shell.
+    for forbidden in ("Weather Forecast", "Calfin", "Strom", "Jakarta", 'href="#"'):
+        assert forbidden not in body, forbidden
+    assert "Qafloor demo" in body
+    assert "Know when cash hits the floor" in body
+    assert "AED 145,000.00" in body
+    assert "AED -82,000.00" in body
+    assert "Prepared, waiting for director" in body
+    # No forms, no session, no action endpoints, and the pack state is untouched.
     assert "<form" not in body
     assert "csrf_token" not in body
     for action in ("/room/approve", "/room/reject", "/room/send", "/room/reset"):
@@ -297,9 +301,9 @@ def test_demo_public_read_only_no_actions(room):
 def test_demo_without_pack_still_shows_sample(room):
     status, body, _ = call(room, "GET", "/demo")
     assert status == 200, body
-    assert "Weather Forecast" in body
-    assert "Calfin Danang" in body
-    assert "Know when cash hits the floor" not in body
+    assert "Qafloor demo" in body
+    assert "SAMPLE READ ONLY. No login." in body
+    assert "No pack prepared yet" in body
     assert "<form" not in body
 
 
@@ -319,7 +323,9 @@ def test_demo_never_shows_tenant_pack(room):
     status, body, _ = call(room, "GET", "/demo",
                            cookie="tenant_session=whatever; tenant_id=secret")
     assert status == 200, body
-    assert "Weather Forecast" in body
+    assert "Qafloor demo" in body
+    assert "SAMPLE READ ONLY. No login." in body
+    assert "No pack prepared yet" in body
     assert pack["pack_id"] not in body
     # A tenant cookie cannot change the public sample body.
     anon_status, anon_body, _ = call(room, "GET", "/demo")
