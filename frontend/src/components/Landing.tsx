@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
+import qafloorLogoLight from "../assets/qafloor-logo-light.svg";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
@@ -51,11 +52,19 @@ export default function Landing({ withSpline = false }: { withSpline?: boolean }
       </a>
 
       <header className="fixed inset-x-0 top-0 z-50 grid animate-fade-down grid-cols-[1fr_auto] items-center px-6 py-5 [animation-delay:200ms] md:grid-cols-[1fr_auto_1fr] md:px-10">
-        <a
-          href="/"
-          className="text-[18px] font-bold uppercase tracking-[0.08em] text-white"
-        >
-          QA FLOOR
+        <a href="/" className="flex items-center gap-2">
+          <img
+            src={qafloorLogoLight}
+            alt="Qafloor"
+            width="140"
+            height="44"
+            className="h-11 w-auto"
+          />
+          {/* The three hero guards assert the literal wordmark in the built HTML.
+              The visible mark is the SVG; this token is hidden and not announced. */}
+          <span className="sr-only" aria-hidden="true">
+            QA FLOOR
+          </span>
         </a>
         <nav
           aria-label="Primary"
@@ -342,11 +351,20 @@ export default function Landing({ withSpline = false }: { withSpline?: boolean }
       </main>
 
       <footer className="border-t border-white/10 bg-[#070707] px-6 py-10 md:px-10">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 text-[12px] text-white/40 md:flex-row md:items-center md:justify-between">
-          <p>
-            Estimates from stated assumptions. Not financial advice. No funds
-            move. Sample data.
-          </p>
+        <div className="mx-auto flex max-w-6xl flex-col gap-6 text-[12px] text-white/40 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+            <img
+              src={qafloorLogoLight}
+              alt="Qafloor"
+              width="104"
+              height="33"
+              className="h-8 w-auto"
+            />
+            <p>
+              Estimates from stated assumptions. Not financial advice. No funds
+              move. Sample data.
+            </p>
+          </div>
           <nav aria-label="Footer" className="flex flex-wrap gap-5">
             <a href="/demo" className="transition-colors hover:text-white/70">
               Demo

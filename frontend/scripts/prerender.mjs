@@ -19,6 +19,12 @@ async function main() {
     format: "cjs",
     platform: "node",
     jsx: "automatic",
+    // The logo is an asset URL, not inline markup: esbuild emits the SVG
+    // into dist/assets and the SSR HTML references /assets/<file>.svg, which
+    // the app serves from frontend/dist/assets.
+    loader: { ".svg": "file" },
+    assetNames: "assets/[name]-[hash]",
+    publicPath: "/",
   });
 
   const require = createRequire(path.resolve("scripts/prerender.mjs"));

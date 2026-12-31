@@ -41,6 +41,7 @@ body{margin:0}
 .logo-crop img{width:193px;height:72px;display:block}
 .logo-crop--dark{background:#000}
 .logo-crop--dark img{margin-left:-97px}
+.logo-mark{height:51px;width:auto;display:block;flex:none}
 .sample-tag{font-size:12px;font-weight:600;letter-spacing:.12em}
 main{max-width:1200px;margin:auto;padding:32px;width:100%}
 .eyebrow{font-family:var(--font-mono);font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;margin:0 0 8px}
