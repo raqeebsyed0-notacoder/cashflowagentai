@@ -204,6 +204,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── docs/security-floor.md
 ├── docs/CI.md
 ├── docs/PRODUCTION_AUDIT.md
+├── docs/DECISION-RIGHTS.md
+├── docs/DEPLOY-LOG-2026-12-31.md
 ├── docs/MONITORING.md
 ├── docs/ROLLBACK.md
 ├── .github/workflows/ci.yml
@@ -360,6 +362,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_dashboard_perf.py
 ├── tests/test_dashboard_render.py
 ├── tests/test_director_review.py
+├── tests/test_decision_rights.py
 ├── tests/test_expansion_scenario.py
 ├── tests/test_expiry_sweep.py
 ├── tests/test_flow.py
@@ -379,6 +382,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_qa_chat_brain.py
 ├── tests/test_qa_fleet_checks.py
 ├── tests/test_qa_model_lane.py
+├── tests/test_qa_screen_shell.py
 ├── tests/test_qa_worker.py
 ├── tests/test_qafloor_logo_asset.py
 ├── tests/test_readme_paths.py

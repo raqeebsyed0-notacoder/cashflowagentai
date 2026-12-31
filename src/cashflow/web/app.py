@@ -948,6 +948,29 @@ class Handler(BaseHTTPRequestHandler):
             pass
         self._send_json(200 if result.get("ok") else 409, result)
 
+    def _send_401(self, message: str, link: str = "/login",
+                  link_label: str = "Sign in") -> None:
+        """Send a 401 page with one shared shell.
+
+        The live screens QA found the gate pages carried no viewport meta and
+        no title, so a phone rendered them at 980 px and the tab title was
+        meaningless. Every refusal now uses this shell: viewport, a real
+        title, a plain sentence and a way back to sign in. Status stays 401.
+        """
+        self._send(
+            401,
+            '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            '<title>Qafloor — sign in required</title>'
+            '<link rel="stylesheet" href="/static/room.css">'
+            "</head><body><main class=\"login-wrap\">"
+            "<p class=\"eyebrow\">Qafloor</p>"
+            "<h1>401 — sign in required</h1>"
+            f"<p>{message}</p>"
+            f"<p><a href=\"{link}\">{link_label}</a></p>"
+            "</main></body></html>",
+        )
+
     # -- auth and CSRF gates ------------------------------------------------- #
     def _cookies(self) -> dict[str, str]:
         return parse_cookie_header(self.headers.get("Cookie", ""))
@@ -965,27 +988,17 @@ class Handler(BaseHTTPRequestHandler):
                     self._tenant_principal = principal
                     return True
                 except Exception:
-                    self._send(401, "<h1>401 unauthorized</h1><p>Tenant session invalid, expired, or role too low.</p>")
+                    self._send_401("Tenant session invalid, expired, or role too low.")
                     return False
                 finally:
                     store.close()
         expected_hash = director_credential_hash()
         supplied = cookies.get(DIRECTOR_COOKIE, "")
         if not expected_hash or not supplied:
-            self._send(
-                401,
-                '<html><body><h1>401 unauthorized</h1>'
-                '<p>Director session cookie required. POST /login first.</p>'
-                '</body></html>',
-            )
+            self._send_401("Director session cookie required. Sign in first.")
             return False
         if not director_session_valid(supplied):
-            self._send(
-                401,
-                '<html><body><h1>401 unauthorized</h1>'
-                '<p>Invalid director session token.</p>'
-                '</body></html>',
-            )
+            self._send_401("Invalid director session token.")
             return False
         return True
 
@@ -2444,13 +2457,7 @@ class Handler(BaseHTTPRequestHandler):
     def _require_operator_director(self) -> bool:
         if self._operator_director():
             return True
-        self._send(
-            401,
-            "<html><body><h1>401 unauthorized</h1>"
-            "<p>Director sign-in required.</p>"
-            '<p><a href="/login">Sign in as director</a></p>'
-            "</body></html>",
-        )
+        self._send_401("Director sign-in required.", "/login", "Sign in as director")
         return False
 
     def _send_tenant_session(self, result: dict, location: str = "/room") -> None:
@@ -2681,7 +2688,10 @@ class Handler(BaseHTTPRequestHandler):
         )
         self._send(200, body)
 
-    def handle_login_get(self) -> None:
+    def handle_login_get(self, error: str = "") -> None:
+        error_html = ""
+        if error:
+            error_html = f'<p class="notice" role="alert">{html_escape(error)}</p>'
         body = (
             '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -2694,6 +2704,7 @@ class Handler(BaseHTTPRequestHandler):
             '<main><section class="login-wrap">'
             '<p class="eyebrow">Sign in</p>'
             "<h1>Qafloor sign in</h1>"
+            f"{error_html}"
             '<p>Director: enter the director token. Tenant: use the email and '
             "password you set when you accepted your invite.</p>"
             '<form method="post" action="/login">'
@@ -2745,10 +2756,21 @@ class Handler(BaseHTTPRequestHandler):
         form = self._read_form()
         if not self._require_csrf(form):
             return
-        if form.get("email") or form.get("password"):
-            self.handle_tenant_login(form)
-        else:
+        email = form.get("email", "").strip()
+        password = form.get("password", "")
+        token = form.get("director_token", "")
+        if not email and not password and not token:
+            # An empty submit used to fall through to the director check and
+            # come back as "Invalid director token". Say what is missing.
+            self.handle_login_get("Enter your email and password.")
+            return
+        if bool(email) != bool(password) and not token:
+            self.handle_login_get("Enter your email and password.")
+            return
+        if token and not email and not password:
             self.handle_director_login(form)
+            return
+        self.handle_tenant_login(form)
 
     def handle_director_login(self, form: dict[str, str]) -> None:
         token = form.get("director_token", "")
@@ -2760,12 +2782,7 @@ class Handler(BaseHTTPRequestHandler):
         # Verify the submitted token against the configured credential.
         if not verify_director_credential(token):
             _login_record_failure(key)
-            self._send(
-                401,
-                '<html><body><h1>401 unauthorized</h1>'
-                '<p>Invalid director token.</p>'
-                '</body></html>',
-            )
+            self._send_401("Invalid director token.")
             return
         _login_clear(key)
         # Set the session cookie: HTTP-only, SameSite=Strict, with the same
@@ -2807,13 +2824,7 @@ class Handler(BaseHTTPRequestHandler):
             store.close()
         if result is None:
             _login_record_failure(key)
-            self._send(
-                401,
-                "<html><body><h1>401 unauthorized</h1>"
-                "<p>Invalid email or password.</p>"
-                '<p><a href="/login">Try again</a></p>'
-                "</body></html>",
-            )
+            self._send_401("Invalid email or password.")
             return
         _login_clear(key)
         self._send_tenant_session(result, "/room")
