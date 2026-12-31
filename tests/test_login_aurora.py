@@ -84,7 +84,7 @@ def test_login_page_is_the_aurora_glass_template(live):
     assert 'alt="Qafloor" width="150" height="47"' in body
     # No old room stylesheet and no em dash title.
     assert "/static/room.css" not in body
-    assert "—" not in body
+    assert "\u2014" not in body
     assert "<title>Qafloor sign in</title>" in body
     # The CSP still allows the aurora fonts and nothing else.
     assert "frame-ancestors 'none'" in headers.get("content-security-policy", "")
