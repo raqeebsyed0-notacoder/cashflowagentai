@@ -18,7 +18,7 @@ const buttonVariants = cva(
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
         hero:
-          "rounded-full bg-[#00C46A] px-8 py-3.5 text-[14px] font-semibold text-white shadow-[0_0_40px_rgba(0,196,106,0.45)] transition-all duration-300 hover:bg-[#00D973] hover:shadow-[0_0_60px_rgba(0,196,106,0.65)] hover:scale-[1.03] active:scale-[0.98]",
+          "rounded-full bg-[hsl(var(--primary))] px-8 py-3.5 text-[14px] font-semibold text-[hsl(var(--primary-foreground))] btn-green-glow transition-all duration-300 hover:bg-[hsl(119_99%_56%)] hover:scale-[1.03] active:scale-[0.98]",
         heroSecondary:
           "rounded-full border border-white/20 bg-white/5 px-8 py-3.5 text-[14px] font-medium text-white/90 backdrop-blur-md transition-all duration-300 hover:bg-white/10 hover:border-white/35 hover:scale-[1.03] active:scale-[0.98]",
         signIn:
@@ -27,7 +27,9 @@ const buttonVariants = cva(
           "rounded-full bg-white/10 px-5 py-2.5 text-[13px] font-medium text-white backdrop-blur-md border border-white/20 hover:bg-white/20 transition-all duration-200",
       },
       size: {
-        default: "h-9 px-4 py-2",
+        // No default padding or height: every variant used here carries its
+        // own pill sizing, and a shared default was overriding the hero
+        // py-3.5 with py-2 and squeezing the buttons to 37px.
         sm: "h-8 rounded-md px-3 text-xs",
         lg: "h-10 px-6",
         icon: "h-9 w-9",
@@ -35,7 +37,6 @@ const buttonVariants = cva(
     },
     defaultVariants: {
       variant: "default",
-      size: "default",
     },
   },
 );

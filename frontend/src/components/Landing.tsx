@@ -50,7 +50,7 @@ export default function Landing({ withSpline = false }: { withSpline?: boolean }
         Skip to content
       </a>
 
-      <header className="fixed inset-x-0 top-0 z-50 flex animate-fade-down items-center justify-between px-6 py-5 [animation-delay:200ms] md:px-10">
+      <header className="fixed inset-x-0 top-0 z-50 grid animate-fade-down grid-cols-[1fr_auto] items-center px-6 py-5 [animation-delay:200ms] md:grid-cols-[1fr_auto_1fr] md:px-10">
         <a
           href="/"
           className="text-[18px] font-bold uppercase tracking-[0.08em] text-white"
@@ -59,32 +59,27 @@ export default function Landing({ withSpline = false }: { withSpline?: boolean }
         </a>
         <nav
           aria-label="Primary"
-          className="hidden md:flex md:items-center md:gap-10"
+          className="hidden md:flex md:items-center md:justify-self-center md:gap-8"
         >
           {NAV_LINKS.map((link) => (
             <a
               key={link.href}
               href={link.href}
-              className="text-[13px] font-normal text-white/70 transition-colors duration-200 hover:text-white"
+              className="text-[11px] font-medium uppercase tracking-[0.18em] text-white/60 transition-colors duration-200 hover:text-white"
             >
               {link.label}
             </a>
           ))}
         </nav>
-        <div className="flex items-center gap-6">
-          <span className="hidden md:inline-flex">
+        <div className="flex items-center justify-end gap-6 md:justify-self-end">
           <Button variant="signIn" asChild>
             <a href="/login">Sign in</a>
           </Button>
-        </span>
         </div>
       </header>
 
       <main id="main">
-        <section className="relative h-screen w-full overflow-hidden">
-          {/* Dark base behind everything; the 3D layer sits on top of it. */}
-          <div className="absolute inset-0 bg-[#0a0a0a]" aria-hidden="true" />
-
+        <section className="relative flex min-h-[100svh] w-full flex-col overflow-hidden bg-[hsl(var(--hero-bg))]">
           {withSpline ? <DeferredSplineLayer /> : null}
 
           {/* Grid overlay */}
@@ -103,36 +98,44 @@ export default function Landing({ withSpline = false }: { withSpline?: boolean }
             className="pointer-events-none absolute inset-0 bg-black/30"
           />
 
-          <div className="relative z-10 flex h-full flex-col items-center justify-center px-6 pb-32 pt-24 text-center">
-            <Badge
-              variant="outline"
-              className="animate-fade-up [animation-delay:300ms]"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-[#00C46A]" aria-hidden="true" />
-              {HERO_PILL}
-            </Badge>
+          <div className="relative z-10 flex flex-1 flex-col items-start justify-end px-6 pb-36 pt-32 md:px-10 md:pb-44 md:pt-40">
+            <div className="w-full max-w-[52rem]">
+              <Badge
+                variant="outline"
+                className="animate-fade-up [animation-delay:300ms]"
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--primary))]"
+                  aria-hidden="true"
+                />
+                {HERO_PILL}
+              </Badge>
 
-            <h1 className="mt-6 max-w-[90%] text-[clamp(2.6rem,8vw,6.5rem)] leading-[1.05] font-light tracking-[-0.03em] text-white animate-fade-up [animation-delay:500ms]">
-              Cash moves only when you{" "}
-              <span className="font-normal italic">say</span> so.
-            </h1>
+              <h1 className="mt-6 text-left text-[clamp(3rem,8vw,6rem)] leading-[1.05] font-light tracking-[-0.03em] text-white animate-fade-up [animation-delay:500ms]">
+                Cash moves only when you{" "}
+                <span className="font-normal italic text-[hsl(var(--primary))]">
+                  say
+                </span>{" "}
+                so.
+              </h1>
 
-            <p className="mx-auto mt-6 max-w-[560px] text-[15px] font-light leading-[1.6] text-white/60 md:text-[17px] animate-fade-up [animation-delay:700ms]">
-              Qafloor watches your invoices, cash position and forecast, drafts
-              the next move with the evidence behind it, and waits for one human
-              director to approve. Sample data, no funds move.
-            </p>
+              <p className="mt-6 max-w-[560px] text-left text-[15px] font-light leading-[1.6] text-white/60 md:text-[17px] animate-fade-up [animation-delay:700ms]">
+                Qafloor watches your invoices, cash position and forecast, drafts
+                the next move with the evidence behind it, and waits for one human
+                director to approve. Sample data, no funds move.
+              </p>
 
-            <div className="mt-10 flex animate-fade-up flex-col items-center gap-4 [animation-delay:900ms] sm:flex-row">
-              <Button variant="hero" asChild>
-                <a href="/demo">
-                  Open the demo
-                  <ArrowRight size={16} strokeWidth={2.5} aria-hidden="true" />
-                </a>
-              </Button>
-              <Button variant="heroSecondary" asChild>
-                <a href="/login">Director sign in</a>
-              </Button>
+              <div className="mt-10 flex animate-fade-up flex-col items-start gap-4 [animation-delay:900ms] sm:flex-row">
+                <Button variant="hero" asChild>
+                  <a href="/demo">
+                    Open the demo
+                    <ArrowRight size={16} strokeWidth={2.5} aria-hidden="true" />
+                  </a>
+                </Button>
+                <Button variant="heroSecondary" asChild>
+                  <a href="/login">Director sign in</a>
+                </Button>
+              </div>
             </div>
           </div>
 
@@ -233,8 +236,8 @@ export default function Landing({ withSpline = false }: { withSpline?: boolean }
                   body: "A director signs in and decides. The sample sends nothing; no funds move.",
                 },
               ].map((item) => (
-                <li key={item.step} className="border-l-2 border-[#00C46A]/60 pl-5">
-                  <span className="text-[12px] font-medium tracking-[0.18em] text-[#00C46A]">
+                <li key={item.step} className="border-l-2 border-[hsl(var(--primary))]/60 pl-5">
+                  <span className="text-[12px] font-medium tracking-[0.18em] text-[hsl(var(--primary))]">
                     {item.step}
                   </span>
                   <h3 className="mt-3 text-[15px] font-semibold text-white">

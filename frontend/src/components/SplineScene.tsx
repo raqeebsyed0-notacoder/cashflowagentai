@@ -8,7 +8,7 @@ import Spline from "@splinetool/react-spline";
  * copy or the CTAs on the 3D layer.
  */
 const SCENE_URL =
-  "https://prod.spline.design/TAjF5cL6QvD7TgZs/scene.splinecode";
+  "https://prod.spline.design/Slk6b8kz3LRlKiyk/scene.splinecode";
 const LOAD_TIMEOUT_MS = 15000;
 
 type SceneState = "loading" | "ready" | "failed";
