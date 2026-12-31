@@ -187,6 +187,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/expiry_sweep.py
 ├── src/cashflow/import_csv.py
 ├── src/cashflow/notify.py
+├── src/cashflow/preflight.py
 ├── src/cashflow/qa_chat.py
 ├── src/cashflow/qa_fleet.py
 ├── src/cashflow/qa_model.py
