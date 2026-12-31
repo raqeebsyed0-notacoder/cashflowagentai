@@ -268,6 +268,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── scripts/check_hermes_surface.py
 ├── scripts/check_skills.py
 ├── scripts/demo.sh
+├── tools/doc-freshness/doc-map.ci.json
+├── tools/doc-freshness/doc_freshness.py
 ├── skills/cfo/cfo-cash-flow-analyst/SKILL.md
 ├── skills/cfo/cfo-financial-analyst/SKILL.md
 ├── skills/cfo/cfo-financial-strategy/SKILL.md
@@ -315,6 +317,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/qf_demo.py
 ├── src/cashflow/web/checks_ui.py
 ├── src/cashflow/web/hire.py
+├── src/cashflow/web/login.py
 ├── src/cashflow/web/settings.py
 ├── src/cashflow/web/review.py
 ├── src/cashflow/web/room.py
@@ -330,6 +333,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/assets/storm-background.jpg
 ├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/qafloor-logo-black.svg
 ├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/qafloor-logo-light.svg
+├── src/cashflow/web/static/qafloor-dashboard/login/index.html
 ├── src/cashflow/web/static/qafloor-dashboard/assets/qafloor-bg.mp4
 ├── src/cashflow/web/static/qafloor-dashboard/assets/qafloor-bg-poster.jpg
 ├── src/cashflow/web/static/qafloor-dashboard/fonts/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuFuYMZg.ttf
@@ -843,4 +847,5 @@ C3: This tree follows append-only entries; rebase or overwrite is never performe
 ├── docs/research/qafloor-drill-output.txt
 ├── requirements.lock
 ├── tests/test_landing_page.py
+├── tests/test_login_aurora.py
 ```
