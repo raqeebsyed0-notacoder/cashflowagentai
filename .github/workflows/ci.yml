@@ -27,3 +27,41 @@ jobs:
 
       - name: Run the test suite
         run: PYTHONPATH=src python -m pytest tests -q
+
+  container-smoke:
+    # Builds the image the platform runs and starts it, then probes the public
+    # paths. The portal exits at startup when the bind address is not opted
+    # into, and the platform then answers every route with 503 "no healthy
+    # upstream", so an image that cannot start must fail here before it reaches
+    # the live host.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Build the portal image
+        run: docker build -t qafloor:ci .
+
+      - name: Start the image and probe the public paths
+        run: |
+          set -euo pipefail
+          docker run -d --name qafloor-ci -p 8123:8123 qafloor:ci
+          for _ in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8123/health; then
+              break
+            fi
+            if ! docker inspect -f '{{.State.Running}}' qafloor-ci | grep -q true; then
+              echo "container exited during startup"
+              docker logs qafloor-ci
+              exit 1
+            fi
+            sleep 2
+          done
+          for path in / /health /ready /login /terms; do
+            test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8123$path")" = 200
+          done
+          curl -fsS http://127.0.0.1:8123/ | grep -qi qafloor
+          # The auth boundary must stay closed.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8123/admin/invites)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8123/history)" = 401
+          docker logs qafloor-ci
