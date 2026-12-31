@@ -15,7 +15,9 @@
           "net_cash_flow": "140000.00",
           "operating_expenses": "85000.00",
           "period_end": "2026-11-14",
-          "revenue": "300000.00"
+          "revenue": "300000.00",
+          "vat_on_revenue": "15000.00",
+          "vat_inclusive_revenue": "315000.00"
         },
         {
           "closing_cash": "679150.00",
@@ -25,7 +27,9 @@
           "net_cash_flow": "139150.00",
           "operating_expenses": "85850.00",
           "period_end": "2026-12-14",
-          "revenue": "300000.00"
+          "revenue": "300000.00",
+          "vat_on_revenue": "15000.00",
+          "vat_inclusive_revenue": "315000.00"
         },
         {
           "closing_cash": "817450.00",
@@ -35,12 +39,15 @@
           "net_cash_flow": "138300.00",
           "operating_expenses": "86700.00",
           "period_end": "2027-01-13",
-          "revenue": "300000.00"
+          "revenue": "300000.00",
+          "vat_on_revenue": "15000.00",
+          "vat_inclusive_revenue": "315000.00"
         }
       ],
       "months": 3,
       "opening_cash": "400000.00",
-      "scenario": "conservative"
+      "scenario": "conservative",
+      "warnings": []
     },
     "dataset_label": "SAMPLE - Euphoria Trading Co. (invented sample business, not a real company)",
     "expected": {
@@ -55,7 +62,9 @@
           "net_cash_flow": "170000.00",
           "operating_expenses": "85000.00",
           "period_end": "2026-11-14",
-          "revenue": "300000.00"
+          "revenue": "300000.00",
+          "vat_on_revenue": "15000.00",
+          "vat_inclusive_revenue": "315000.00"
         },
         {
           "closing_cash": "740350.00",
@@ -65,7 +74,9 @@
           "net_cash_flow": "170350.00",
           "operating_expenses": "85850.00",
           "period_end": "2026-12-14",
-          "revenue": "303000.00"
+          "revenue": "303000.00",
+          "vat_on_revenue": "15150.00",
+          "vat_inclusive_revenue": "318150.00"
         },
         {
           "closing_cash": "911050.00",
@@ -75,12 +86,15 @@
           "net_cash_flow": "170700.00",
           "operating_expenses": "86700.00",
           "period_end": "2027-01-13",
-          "revenue": "306000.00"
+          "revenue": "306000.00",
+          "vat_on_revenue": "15300.00",
+          "vat_inclusive_revenue": "321300.00"
         }
       ],
       "months": 3,
       "opening_cash": "400000.00",
-      "scenario": "expected"
+      "scenario": "expected",
+      "warnings": []
     },
     "optimistic": {
       "closing_cash": "953200.00",
@@ -94,7 +108,9 @@
           "net_cash_flow": "182000.00",
           "operating_expenses": "85000.00",
           "period_end": "2026-11-14",
-          "revenue": "300000.00"
+          "revenue": "300000.00",
+          "vat_on_revenue": "15000.00",
+          "vat_inclusive_revenue": "315000.00"
         },
         {
           "closing_cash": "766400.00",
@@ -104,7 +120,9 @@
           "net_cash_flow": "184400.00",
           "operating_expenses": "85000.00",
           "period_end": "2026-12-14",
-          "revenue": "306000.00"
+          "revenue": "306000.00",
+          "vat_on_revenue": "15300.00",
+          "vat_inclusive_revenue": "321300.00"
         },
         {
           "closing_cash": "953200.00",
@@ -114,12 +132,15 @@
           "net_cash_flow": "186800.00",
           "operating_expenses": "85000.00",
           "period_end": "2027-01-13",
-          "revenue": "312000.00"
+          "revenue": "312000.00",
+          "vat_on_revenue": "15600.00",
+          "vat_inclusive_revenue": "327600.00"
         }
       ],
       "months": 3,
       "opening_cash": "400000.00",
-      "scenario": "optimistic"
+      "scenario": "optimistic",
+      "warnings": []
     }
   },
   "closing_cash": {
