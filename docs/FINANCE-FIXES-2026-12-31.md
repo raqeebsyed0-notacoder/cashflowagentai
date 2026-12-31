@@ -8,7 +8,7 @@ Scope: the six findings from the 29 Dec research in docs/research/finance-produc
 
 - Task verify command: 52 passed, 477 deselected.
 - Key files (finance correctness, login throttle, MCP server, analysis): 44 passed.
-- Full suite: running at the time of writing; the final line is updated when it completes.
+- Full suite: 528 passed, 2 skipped, 0 failed, including the nested audit run.
 - No test was skipped, mocked or narrowed to make a number pass.
 
 ## 1. Mixed currencies are never summed
@@ -76,6 +76,7 @@ Tests: test_reconciliation_warns_when_opening_plus_movements_do_not_match (diffe
 - src/cashflow/mcp_server.py
 - src/cashflow/web/app.py
 - tests/test_finance_correctness.py (new), tests/test_login_throttle.py (new), tests/test_mcp_server.py
+- fleet/outbox/forecasting.json (the forecasting claim now carries the VAT fields and empty warnings so the verification gate recomputes it cleanly)
 
 ## Not changed
 
