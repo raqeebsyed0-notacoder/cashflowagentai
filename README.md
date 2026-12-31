@@ -320,6 +320,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/static/qafloor-dashboard/app.js
 ├── src/cashflow/web/static/qafloor-dashboard/fonts.css
 ├── src/cashflow/web/static/qafloor-dashboard/index.html
+├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/index.html
+├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/assets/storm-background.jpg
 ├── src/cashflow/web/static/qafloor-dashboard/assets/qafloor-bg.mp4
 ├── src/cashflow/web/static/qafloor-dashboard/assets/qafloor-bg-poster.jpg
 ├── src/cashflow/web/static/qafloor-dashboard/fonts/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuFuYMZg.ttf
@@ -362,6 +364,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_agent_status_auth.py
 ├── tests/test_approval_guard.py
 ├── tests/test_analysis.py
+├── tests/test_aurora_demo.py
 ├── tests/test_audit.py
 ├── tests/test_demo_case.py
 ├── tests/test_demo_cli.py

@@ -95,6 +95,24 @@ DASHBOARD_CSP = (
     "img-src 'self' data:; media-src 'self'; font-src 'self'; connect-src 'self'; "
     "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 )
+# The completed liquid-glass sample dashboard built at
+# work/aurora-weather/index.html (2026-12-29). It is one self-contained page
+# plus a background image. The page is served at /demo and as the signed-in
+# demo tenant's /room. Its only relative asset URL is rewritten to the static
+# mount so both entry points load the same file without editing the build.
+AURORA_DEMO_DIR = DASHBOARD_DIR / "aurora-demo"
+AURORA_DEMO_PAGE = AURORA_DEMO_DIR / "index.html"
+AURORA_DEMO_ASSET_URL = "/static/qafloor-dashboard/aurora-demo/assets/storm-background.jpg"
+# The page loads two third-party assets as built: the Google Fonts stylesheet
+# and faces, and one avatar image. The rest is same-origin and inline.
+AURORA_DEMO_CSP = (
+    "default-src 'self'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "img-src 'self' data: https://images.unsplash.com; "
+    "media-src 'self'; connect-src 'self'; form-action 'self'; "
+    "frame-ancestors 'none'; base-uri 'none'"
+)
 # The judge front door is a separate Vite build. Its CSP has to allow the
 # Google Fonts stylesheet and the Spline runtime/scene hosts, or the page
 # would render the fallback without the type and the 3D layer. The rest of
@@ -2336,16 +2354,32 @@ class Handler(BaseHTTPRequestHandler):
         )
         self._send(status, body)
 
-    def handle_demo_get(self) -> None:
-        """Public sample room for mobile viewing. Read only by construction:
-        no auth, no CSRF token, no forms, and the default sample session
-        only, never a tenant session from cookies."""
-        body = render_template(
-            "room.html",
-            ROOM_BODY=portal_room.room_body("", read_only=True,
-                session_key=__import__("cashflow.mcp_server", fromlist=["env_session_key"]).env_session_key()),
+    def _serve_aurora_demo(self) -> None:
+        """Serve the completed liquid-glass sample dashboard.
+
+        The built page is one self-contained file with a sibling background.
+        It is served at /demo and as the signed-in demo tenant's /room. The
+        page's only relative asset URL is rewritten to the static mount so
+        both entry points load the same file without editing the build.
+        """
+        try:
+            page = AURORA_DEMO_PAGE.read_text(encoding="utf-8")
+        except OSError:
+            self._send(503, "<html><body><h1>503 sample dashboard unavailable</h1>"
+                           "<p>The sample dashboard file could not be read.</p>"
+                           "</body></html>")
+            return
+        page = page.replace(
+            'url("./assets/storm-background.jpg")',
+            f'url("{AURORA_DEMO_ASSET_URL}")',
         )
-        self._send(200, body)
+        self._send(200, page, "text/html; charset=utf-8", csp=AURORA_DEMO_CSP)
+
+    def handle_demo_get(self) -> None:
+        """Public sample dashboard for reading. Read only by construction:
+        no auth, no CSRF token, no forms, and no tenant session from cookies.
+        """
+        self._serve_aurora_demo()
 
     def handle_room_post(self, action: str) -> None:
         if not self._director_authenticated():
@@ -2436,8 +2470,9 @@ class Handler(BaseHTTPRequestHandler):
     def _serve_tenant_dashboard(self, principal: dict) -> None:
         """Serve the tenant dashboard.
 
-        A demo tenant sees the approved sample dashboard, labelled sample
-        data. A real tenant sees a workspace page with only their own tenant
+        A demo tenant sees the completed liquid-glass sample dashboard, the
+        same build the public /demo serves; the page carries no tenant data.
+        A real tenant sees a workspace page with only their own tenant
         record and counts; the sample forecast is never rendered for them.
         A GET never writes a chat record. The Qa token is derived from the
         tenant session, so the page works on a first visit with no record.
@@ -2453,6 +2488,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             tenant = store.get_tenant(tenant_id)
+            if bool(tenant.get("demo")):
+                self._serve_aurora_demo()
+                return
             if not bool(tenant.get("demo")):
                 packs = store.list_packs(tenant_id)
                 approvals = store.list_approvals(tenant_id)

@@ -311,7 +311,9 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
               tenant_session: bool = False) -> str:
     """Render the approval room body.
 
-    read_only is the public /demo (no login, no controls). can_act is false
+    read_only marks a read-only rendering (no login, no controls). The public
+    /demo now serves the static liquid-glass sample instead; the flag is kept
+    for direct callers and any other read-only view. can_act is false
     for a tenant viewer on /portal: they may read the pack and the forecast,
     but the approve, hold and send controls belong to a director or owner.
     The POST routes still enforce the role server-side; this only keeps the
