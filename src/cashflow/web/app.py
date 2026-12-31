@@ -2968,7 +2968,7 @@ class Handler(BaseHTTPRequestHandler):
             '<link rel="stylesheet" href="/static/room.css"></head><body>'
             '<header class="top"><img class="logo-mark" '
             'src="/static/qafloor-dashboard/aurora-demo/qafloor-logo-black.svg" '
-            'alt="Qafloor" width="160" height="51">'
+            'alt="Qafloor" width="150" height="47">'
             '<span class="mono sample-tag">SAMPLE DATA</span></header>'
             '<main><section class="login-wrap">'
             '<p class="eyebrow">Sign in</p>'
