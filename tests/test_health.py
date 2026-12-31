@@ -1,10 +1,12 @@
-"""P8: /health is a readiness probe for the tenant DB, audit file and sweep.
+"""P8: /health is platform liveness and /ready is the readiness probe.
 
-/health used to answer 200 "ok" without opening anything. These tests start a
-real server on a loopback port and check the three components: a healthy
-storage returns 200 "ok"; a missing tenant DB, a missing audit file or a
-stopped, stale or erroring sweep returns 503 that names the component. The
-reply carries no tenant data.
+/health must stay 200 while the process answers: the platform treats a 503
+there as "no healthy upstream" and takes the whole site offline. These tests
+start a real server on a loopback port and check both endpoints. /health
+returns 200 "ok" when the tenant DB, audit file and sweep are healthy, and
+200 "degraded: <component> <reason>" when one is missing, stopped, stale or
+erroring. /ready returns 200 "ok" or 503 naming the component. The reply
+carries no tenant data.
 
 Isolation: each test gets a throwaway tenant DB and audit file under tmp_path
 and a real sweep thread with a short interval, stopped in teardown. The

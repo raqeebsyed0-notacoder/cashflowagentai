@@ -1,19 +1,22 @@
-"""Readiness checks behind GET /health.
+"""Health answers: liveness on /health, readiness on /ready.
 
-The old /health was a liveness ping that always answered 200 without opening
-the tenant store. A portal with a missing tenant database, a missing or
-corrupt audit file or a dead expiry sweep was still "healthy", and a monitor
-reported it so. This module makes /health a readiness probe: it checks the
-three things the portal cannot work without and returns 503 when any of them
-is missing, stale or broken.
+The hosting platform treats a 503 on /health as "no healthy upstream" and
+takes the whole site offline, so /health stays 200 while the process answers.
+It carries the component report in the body: "ok" when the tenant DB, audit
+file and expiry sweep are healthy, and "degraded: <component> <reason>" when
+one is not.
+
+/ready is the readiness probe for monitors and deploys. It returns 200 "ok"
+only when all three components pass, and 503 "unhealthy: <component>
+<reason>" naming every failed component otherwise.
 
 The reply carries component names and short reason codes only. No tenant data,
-no file contents and no paths, so the endpoint stays public and data-free.
+no file contents and no paths, so both endpoints stay public and data-free.
 
 The expiry sweep publishes its last tick and last error through
 cashflow.expiry_sweep, which the background thread updates after every pass.
-/health fails when the sweep is not running, has not tick yet, is stale or
-its last tick errored, so a sweep that silently stops also fails readiness.
+/ready fails when the sweep is not running, has not tick yet, is stale or its
+last tick errored, so a sweep that silently stops also fails readiness.
 """
 
 from __future__ import annotations
