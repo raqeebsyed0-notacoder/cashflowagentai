@@ -372,6 +372,22 @@ def lock_sentence(basis: PreflightBasis | None) -> str:
         return (
             f"Qa is waiting for {names}; fix {verb} and check again, then ask."
         )
+    if basis.errors:
+        # Nothing is missing from the set, but the file is not usable. Name
+        # the first problem so the owner knows what to fix, not just that
+        # something is wrong.
+        first = basis.errors[0]
+        detail = str(first.get("message", "")).rstrip(". ").replace(". ", "; ")
+        where = f"Row {first['row']}" if first.get("row") else "The file"
+        item = str(first.get("item", "file"))
+        if first.get("row"):
+            return (
+                f"Qa is waiting because {where} ({item}) has a problem: "
+                f"{detail}; fix it and check again, then ask."
+            )
+        return (
+            f"Qa is waiting because {detail}; fix it and check again, then ask."
+        )
     return (
         "Qa is waiting because the last file had a problem; fix it and check "
         "again, then ask."

@@ -341,3 +341,24 @@ def test_template_download_requires_a_tenant_session(env):
     status, page, _ = client.get("/preflight/template.csv")
     assert status == 401
     assert "Sign in" in page
+
+def test_preflight_locked_box_names_the_file_problem_when_no_item_is_missing(env):
+    # Every required item is present; the outflow date is not a real date.
+    bad_outflow = VALID.replace("2026-02-10", "2026-02-31")
+    client = _client(env)
+    status, page, _ = client.upload(bad_outflow, "bad-outflow.csv")
+    assert status == 200
+    assert "Row 7" in page and "not a real date" in page
+    assert _quota(env, env[1]["id"])["used"] == 0
+    # The locked box names the file problem instead of listing all four.
+    assert ("Qa is waiting because Row 7 (outflow_date) has a problem" in page)
+    assert "Qa is waiting for revenue" not in page
+    csrf = client.csrf()
+    status, data, _ = client.json("/chat", {
+        "message": "what is the lowest balance?",
+        "csrf_token": csrf,
+    })
+    assert status == 200
+    assert data["refused"] is True
+    assert data["quota_used"] == 0
+    assert "Row 7" in data["reply"]
