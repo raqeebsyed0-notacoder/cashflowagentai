@@ -363,6 +363,8 @@ button.tool{ border: 0; }
   animation: riseIn .60s var(--e-out) 1.18s both;
 }
 .fc-cap{ white-space: nowrap; }
+.src{ white-space: nowrap; font-size: calc(14*var(--u)); color: rgba(255,255,255,.62); }
+.asof{ margin: calc(8*var(--u)) 0 0; font-size: calc(14*var(--u)); color: rgba(255,255,255,.62); }
 .legend{ display: flex; gap: calc(16*var(--u)); }
 .lg{ display: inline-flex; align-items: center; gap: calc(6*var(--u)); white-space: nowrap; }
 .sw{ display: inline-block; width: calc(22*var(--u)); height: 0; border-top: calc(2.6*var(--u)) solid rgba(255,255,255,.95); }
@@ -1432,17 +1434,19 @@ a.rlabel:hover{ background: rgba(255,255,255,.26); }
       <span class="ln"><span>@HERO_TITLE_LINE2@</span></span>
     </h1>
     <p class="blurb">@HERO_BLURB@</p>
-    <p class="tag">Sample data · simulated sending · no money has moved</p>
+    <p class="tag">@DATA_TAG@</p>
   </section>
 
   <section class="forecast" id="forecast">
     <div class="fc-meta">
-      <span class="fc-cap">Cash balance · AED thousands</span>
+      <span class="fc-cap">@FC_CAP@</span>
+      <span class="src">@DATA_SOURCE@</span>
       <span class="legend">
         <span class="lg"><i class="sw solid"></i>Late case</span>
         <span class="lg"><i class="sw dash"></i>Base case</span>
       </span>
     </div>
+    <p class="asof">@AS_OF@</p>
     <div class="temps">
       <div class="t" style="--d:1.26s"><svg class="ic ic-30"><use href="#i-up"/></svg><span class="tval">@STRIP_0_VALUE@</span><span class="tdate">@STRIP_0_DATE@</span></div>
       <div class="t" style="--d:1.33s"><svg class="ic ic-30"><use href="#i-up"/></svg><span class="tval">@STRIP_1_VALUE@</span><span class="tdate">@STRIP_1_DATE@</span></div>
