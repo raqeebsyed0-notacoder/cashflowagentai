@@ -307,19 +307,21 @@ def test_chat_unit_answer_carries_checks_without_http(monkeypatch):
         assert item.figure == expected_figure(item.area)
 
 
-def test_room_shows_the_fleet_reference_checks(env):
-    """The room carries the same six checks as the chat reply."""
+def test_chat_reply_carries_the_fleet_checks_and_not_the_sample_panel(env):
+    """The six checks travel in the reply; a tenant page shows no sample panel."""
     _, tenant, _ = env
     client = Client(env[0])
     client.accept(tenant["email"], tenant["token"])
     data = ask(client, client.csrf(), "what is the lowest balance?")
-    figures = {item["area"]: item["figure"] for item in data["checks"]["checks"]}
+    checks = data["checks"]
+    assert [item["area"] for item in checks["checks"]] == list(verification.AREAS)
+    for item in checks["checks"]:
+        assert item["figure"], f"{item['area']} has no figure"
 
+    # The separate sample panel is not rendered on a tenant page.
     status, page, _ = client.get("/portal")
     assert status == 200
-    assert "Fleet reference checks (separate sample)" in page
-    for area, figure in figures.items():
-        assert figure in page, f"{area} figure {figure} not on the room"
+    assert "Fleet reference checks (separate sample)" not in page
 
 
 def test_all_lanes_failing_stops_every_lane_and_shows_no_figure(env, monkeypatch):

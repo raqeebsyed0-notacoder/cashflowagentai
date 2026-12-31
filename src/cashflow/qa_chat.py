@@ -36,6 +36,8 @@ refuse to overwrite it and say so.
 from __future__ import annotations
 
 import fcntl
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -154,8 +156,15 @@ def load_conversation(session_key: str) -> dict | None:
     data = _read_json(resolve_chat_path(session_key))
     if data is None:
         return None
+    tenant_id = tenant_id_from_session(session_key)
+    if tenant_id:
+        data["tenant_id"] = tenant_id
     data.setdefault("csrf", "")
     data.setdefault("created_at", _now())
+    # Every record and every message carries the tenant it belongs to.
+    for message in data.get("messages", []):
+        if tenant_id and not message.get("tenant_id"):
+            message["tenant_id"] = tenant_id
     return data
 
 
@@ -205,17 +214,48 @@ def new_csrf() -> str:
     return secrets.token_urlsafe(32)
 
 
+_CSRF_KEY = os.environ.get("CASHFLOW_CHAT_CSRF_KEY", "").strip().encode()
+if not _CSRF_KEY:
+    _CSRF_KEY = secrets.token_bytes(32)
+
+
+def tenant_id_from_session(session_key: str | None) -> str:
+    """The tenant id carried by a tenant session key, or an empty string."""
+    if not session_key or not session_key.startswith("tenant-"):
+        return ""
+    return session_key[len("tenant-"):]
+
+
+def csrf_for_session(session_token: str) -> str:
+    """A CSRF token bound to this tenant session, without storing a record.
+
+    The chat page never creates a record, so the token cannot live in one.
+    It is an HMAC of the session token with a process key, which changes only
+    when the server restarts; the user reloads the page then. A record may
+    still hold an older csrf from before this change; it is not accepted.
+    """
+    return hmac.new(
+        _CSRF_KEY, ("chat:" + session_token).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:43]
+
+
 def append_messages(session_key: str, user_text: str, reply: ChatReply) -> dict:
     """Store the user message and the Qa reply, and return the record."""
     record = load_conversation(session_key)
     if record is None:
         record = {"session_key": session_key, "csrf": new_csrf(), "created_at": _now(), "messages": []}
+    tenant_id = tenant_id_from_session(session_key)
+    if tenant_id:
+        record["tenant_id"] = tenant_id
     messages = record["messages"]
-    messages.append({"at": _now(), "role": "tenant", "text": user_text})
+    messages.append({"at": _now(), "role": "tenant", "text": user_text,
+                     "tenant_id": tenant_id})
     messages.append({
         "at": _now(),
         "role": "qa",
         "text": reply.text,
+        "tenant_id": tenant_id,
         "mode": reply.mode,
         "tools": reply.tools,
         "refused": reply.refused,
@@ -245,7 +285,9 @@ def _tool(name: str, *args, **kwargs) -> dict:
     if name == "actions":
         return mcp_server.list_actions()
     if name == "prepare":
-        return mcp_server.prepare_pack(str(args[0]), session_key=kwargs.get("session_key"))
+        return mcp_server.prepare_pack(
+            str(args[0]), session_key=kwargs.get("session_key"),
+            tenant_id=kwargs.get("tenant_id"), actor=kwargs.get("actor"))
     raise PermissionError(f"chat tool not allowed: {name}")
 
 
@@ -586,7 +628,8 @@ def answer(message: str, *, session_key: str, brain=None,
         if any(word in lowered for word in ("confirm", "payment date", "date")):
             wanted = "confirm_payment_date"
         pack = _require_ok(
-            _tool("prepare", wanted, session_key=session_key), "prepare_pack"
+            _tool("prepare", wanted, session_key=session_key, tenant_id=tenant_id),
+            "prepare_pack"
         )
         return _with_checks(
             _prepare_text(pack),

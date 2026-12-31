@@ -293,7 +293,7 @@ def test_chat_is_tenant_scoped_and_ignores_a_payload_tenant_id(env, tmp_path):
         "message": "alpha secret zebra question",
         "csrf_token": alpha_csrf,
     })
-    assert status == 200 and data["ok"]
+    assert status == 200 and data["ok"], data
     status, data, _ = beta.json("/chat", {
         "message": "beta secret yankee question",
         "csrf_token": beta_csrf,
@@ -370,7 +370,7 @@ def test_chat_survives_a_restart(env):
 
 
 def test_chat_prepare_creates_a_pack_in_the_tenant_state(env):
-    port, tenants, _ = env
+    port, tenants, tmp_path = env
     client = Client(port)
     client.accept(tenants["alpha"]["email"], tenants["alpha"]["token"])
     csrf = client.csrf()
@@ -387,21 +387,39 @@ def test_chat_prepare_creates_a_pack_in_the_tenant_state(env):
     assert "Qa cannot approve" in data["reply"]
     assert data["figures"]["action_cost"] in data["reply"]
 
-    state = mcp_server.load_state(f"tenant-{tenants['alpha']['tenant_id']}")
-    pack = state["packs"][data["pack_id"]]
-    assert pack["content_hash"] == data["content_hash"]
-    assert pack["action_id"] == "offer_early_payment_2pct"
-    assert state["approvals"] == {}
-    assert state["sends"] == {}
+    # The pack lives in the tenant database, which is the source of truth.
+    # The shared MCP state is not the tenant pack store.
+    import sqlite3
 
-    # The pack is visible to that tenant's portal room and still unapproved;
-    # /room itself is the Aurora dashboard with the Qa panel.
+    con = sqlite3.connect(tmp_path / "tenants.db")
+    con.row_factory = sqlite3.Row
+    try:
+        stored = con.execute("SELECT data FROM packs WHERE id = ?",
+                            (data["pack_id"],)).fetchone()
+        approvals = con.execute("SELECT COUNT(*) AS n FROM approvals WHERE pack_id = ?",
+                            (data["pack_id"],)).fetchone()["n"]
+        sends = con.execute("SELECT COUNT(*) AS n FROM audit_log WHERE tenant_id = ?"
+                            " AND action = 'pack.sent'", (tenants["alpha"]["tenant_id"],)).fetchone()["n"]
+    finally:
+        con.close()
+    assert stored is not None, "chat prepare must write the pack to the tenant database"
+    body = json.loads(stored["data"])
+    assert body["content_hash"] == data["content_hash"]
+    assert body["action_id"] == "offer_early_payment_2pct"
+    assert approvals == 0
+    assert sends == 0
+
+    # The pack is visible to that tenant's portal room and still unapproved.
     status, page, _ = client.get("/portal")
     assert status == 200
     assert data["pack_id"] in page
     assert "Chat with Qa" in page
+    # /room is the tenant workspace, not the shared dashboard with sample figures.
     status, dash, _ = client.get("/room")
-    assert status == 200 and "Qafloor" in dash and data["pack_id"] not in dash
+    assert status == 200
+    assert "Tenant workspace" in dash
+    assert data["pack_id"] not in dash
+    assert "Sample data, simulated sending" not in dash
 
     status, data2, _ = client.json("/chat", {
         "message": "prepare a pack to confirm the payment date",
@@ -443,7 +461,10 @@ def test_room_links_to_chat_for_tenants_only(env):
     assert status == 200
     assert "Chat with Qa" in page
     status, dash, _ = alpha.get("/room")
-    assert status == 200 and "Ask Qafloor" in dash
+    assert status == 200
+    assert "Chat with Qa" in dash
+    # The shared dashboard with sample figures is not served to a tenant.
+    assert "Ask Qafloor" not in dash
 
     # The public demo has no tenant session and must not offer chat.
     demo = Client(port)
@@ -527,3 +548,14 @@ def test_chat_rate_limit(env):
     assert 200 in statuses
     assert 429 in statuses, statuses
     assert statuses.count(429) >= 4
+
+def test_get_room_and_chat_do_not_create_a_chat_record(env):
+    """A page view must not write the tenant thread (the old 149 shells)."""
+    port, tenants, tmp_path = env
+    for stale in tmp_path.glob("chat.tenant-*.json"):
+        stale.unlink()
+    client = Client(port)
+    client.accept(tenants["alpha"]["email"], tenants["alpha"]["token"])
+    assert client.get("/room")[0] == 200
+    assert client.get("/chat")[0] == 200
+    assert list(tmp_path.glob("chat.tenant-*.json")) == []

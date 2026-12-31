@@ -41,6 +41,7 @@ import json
 import math
 import re
 import secrets
+import socket
 import sqlite3
 import threading
 import time
@@ -82,6 +83,7 @@ CREATE TABLE IF NOT EXISTS tenants (
     tenant_id TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+    demo INTEGER NOT NULL DEFAULT 0 CHECK (demo IN (0,1)),
     kill_switch INTEGER NOT NULL DEFAULT 0 CHECK (kill_switch IN (0,1)),
     daily_qa_quota INTEGER NOT NULL CHECK (daily_qa_quota >= 0),
     expires_at REAL NOT NULL,
@@ -143,6 +145,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     actor_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     decision TEXT NOT NULL CHECK (decision IN ('approved','rejected')),
     note TEXT NOT NULL DEFAULT '',
+    content_hash TEXT,
     created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -151,7 +154,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
     actor TEXT NOT NULL DEFAULT 'system',
     action TEXT NOT NULL,
     details TEXT NOT NULL DEFAULT '{}',
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    host TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_invites_tenant ON invites(tenant_id);
@@ -330,6 +334,10 @@ class TenantStore:
             # Password migration: existing tenant DBs get the column on open.
             # Old rows stay NULL and sign in only through a fresh invite.
             self._ensure_column("users", "password_hash", "TEXT")
+            # Data-truth fields added 2026-12-31: demo gate and audit host.
+            self._ensure_column("tenants", "demo", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column("audit_log", "host", "TEXT")
+            self._ensure_column("approvals", "content_hash", "TEXT")
             self._conn.commit()
 
     def close(self) -> None:
@@ -363,10 +371,11 @@ class TenantStore:
 
     def _audit(self, tenant_id, action, actor="system", details=None) -> None:
         self._conn.execute(
-            "INSERT INTO audit_log (id, tenant_id, actor, action, details, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO audit_log (id, tenant_id, actor, action, details,"
+            " created_at, host) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (uuid.uuid4().hex, tenant_id, str(actor), action,
-             json.dumps(details or {}, sort_keys=True), self._now()),
+             json.dumps(details or {}, sort_keys=True), self._now(),
+             socket.gethostname()),
         )
 
     def _global_kill(self) -> bool:
@@ -396,6 +405,7 @@ class TenantStore:
             "tenant_id": row["tenant_id"],
             "name": row["name"],
             "status": row["status"],
+            "demo": bool(row["demo"]),
             "kill_switch": bool(row["kill_switch"]),
             "daily_qa_quota": row["daily_qa_quota"],
             "expires_at": _iso(row["expires_at"]),
@@ -406,12 +416,13 @@ class TenantStore:
     # -- tenants -----------------------------------------------------------
 
     def create_tenant(self, name, *, daily_qa_quota=20, expires_at=None,
-                      ttl_days=None) -> dict:
+                      ttl_days=None, demo: bool = False) -> dict:
         name = str(name).strip()
         if not name:
             raise ValueError("tenant name must not be empty")
         if not isinstance(daily_qa_quota, int) or daily_qa_quota < 0:
             raise ValueError("daily_qa_quota must be a non-negative int")
+        demo_flag = 1 if demo else 0
         now = self._now()
         expiry = _to_epoch(
             expires_at, now=now,
@@ -421,12 +432,13 @@ class TenantStore:
         tenant_id = uuid.uuid4().hex
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT INTO tenants (id, tenant_id, name, daily_qa_quota,"
-                " expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (tenant_id, tenant_id, name, daily_qa_quota, expiry, now),
+                "INSERT INTO tenants (id, tenant_id, name, demo, daily_qa_quota,"
+                " expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (tenant_id, tenant_id, name, demo_flag, daily_qa_quota, expiry, now),
             )
             self._audit(tenant_id, "tenant.created",
-                        details={"name": name, "daily_qa_quota": daily_qa_quota})
+                        details={"name": name, "daily_qa_quota": daily_qa_quota,
+                                 "demo": demo_flag})
         return self.get_tenant(tenant_id)
 
     def get_tenant(self, tenant_id) -> dict:
@@ -1388,11 +1400,11 @@ class TenantStore:
             "created_at": _iso(row["created_at"]),
         }
 
-    def create_pack(self, tenant_id, title, data=None, *, session_token=None) -> dict:
-        created_by = None
-        if session_token is not None:
+    def create_pack(self, tenant_id, title, data=None, *, session_token=None,
+                    created_by: str | None = None) -> dict:
+        if created_by is None and session_token is not None:
             created_by = self.authorize(session_token, tenant_id, "viewer")["user_id"]
-        pack_id = uuid.uuid4().hex
+        pack_id = str((data or {}).get("pack_id") or uuid.uuid4().hex)
         with self._lock, self._conn:
             self._tenant_row(tenant_id)
             self._conn.execute(
@@ -1422,7 +1434,7 @@ class TenantStore:
     # -- approvals -------------------------------------------------------------
 
     def record_approval(self, tenant_id, session_token, *, decision="approved",
-                        pack_id=None, note="") -> dict:
+                        pack_id=None, note="", content_hash="") -> dict:
         """Record a director decision. Viewers are denied."""
         if decision not in ("approved", "rejected"):
             raise ValueError("decision must be 'approved' or 'rejected'")
@@ -1434,28 +1446,62 @@ class TenantStore:
                 raise NotFound("pack not found in tenant")
             self._conn.execute(
                 "INSERT INTO approvals (id, tenant_id, pack_id, actor_user_id,"
-                " decision, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                " decision, note, content_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (approval_id, tenant_id, pack_id, principal["user_id"],
-                 decision, str(note), now))
+                 decision, str(note), content_hash or None, now))
             self._audit(tenant_id, "approval.recorded", actor=principal["user_id"],
                         details={"approval_id": approval_id, "decision": decision,
-                                 "pack_id": pack_id})
+                                 "pack_id": pack_id,
+                                 "actor_email": principal.get("email", ""),
+                                 "actor_role": principal.get("role", "")})
         return {
             "id": approval_id,
             "tenant_id": tenant_id,
             "pack_id": pack_id,
             "actor_user_id": principal["user_id"],
+            "actor_email": principal.get("email", ""),
             "decision": decision,
             "note": str(note),
+            "content_hash": content_hash or None,
             "created_at": _iso(now),
         }
 
     def list_approvals(self, tenant_id) -> list[dict]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM approvals WHERE tenant_id = ? ORDER BY created_at",
+                "SELECT a.*, u.email AS actor_email FROM approvals a"
+                " LEFT JOIN users u ON u.id = a.actor_user_id"
+                " WHERE a.tenant_id = ? ORDER BY a.created_at",
                 (tenant_id,)).fetchall()
         return [{**dict(r), "created_at": _iso(r["created_at"])} for r in rows]
+
+    def update_pack(self, tenant_id, pack_id, data, *, actor="system",
+                    receipt: str | None = None, actor_email: str | None = None) -> dict:
+        """Record a simulated send on a tenant pack and audit it.
+
+        The pack content (and its approval content hash) is not changed; the
+        send receipt is appended to the pack data and the audit log carries
+        the actor, their email and the host.
+        """
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT * FROM packs WHERE id = ? AND tenant_id = ?",
+                (pack_id, tenant_id)).fetchone()
+            if row is None:
+                raise NotFound("pack not found in tenant")
+            updated = dict(data or {})
+            if receipt:
+                updated["_send"] = {"receipt": receipt,
+                                    "sent_at": _iso(self._now()),
+                                    "host": socket.gethostname()}
+            self._conn.execute(
+                "UPDATE packs SET data = ? WHERE id = ? AND tenant_id = ?",
+                (json.dumps(updated, sort_keys=True), pack_id, tenant_id))
+            details = {"pack_id": pack_id, "receipt": receipt or ""}
+            if actor_email:
+                details["actor_email"] = actor_email
+            self._audit(tenant_id, "pack.sent", actor=actor, details=details)
+        return self.get_pack(tenant_id, pack_id)
 
     # -- audit -----------------------------------------------------------------
 

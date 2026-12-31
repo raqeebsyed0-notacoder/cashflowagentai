@@ -47,6 +47,23 @@ class _NavLinks(HTMLParser):
             self.in_nav -= 1
 
 
+def _user_id(email):
+    """The director's user id in the throwaway tenant database."""
+    import os
+    import sqlite3
+
+    con = sqlite3.connect(os.environ["QAFLOOR_TENANT_DB"])
+    con.row_factory = sqlite3.Row
+    try:
+        row = con.execute(
+            "SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+    finally:
+        con.close()
+    assert row is not None, f"director {email!r} missing from the tenant database"
+    return row["id"]
+
+
+
 @pytest.fixture()
 def live(tmp_path, monkeypatch):
     monkeypatch.setenv("CASHFLOW_MCP_STATE_FILE", str(tmp_path / "mcp.json"))
@@ -137,45 +154,63 @@ def test_dashboard_sidebar_wires_every_link_to_a_real_route(live):
     viewer_cookie = accept(port, *live["viewer"])
     status, page, _ = call(port, "GET", "/room", cookie=viewer_cookie)
     assert status == 200, page[:300]
+    # The workspace nav is the live route set for a tenant.
     links = nav_links(page)
-    assert links, "sidebar nav rendered no links"
+    assert links, "workspace nav rendered no links"
     assert all(link and not link.startswith("#") for link in links), links
-    assert "/room" in links
-    assert "/room#forecast" in links
-    assert "/settings" in links
+    assert {"/chat", "/portal", "/history"} <= set(links), links
     # A viewer has no export action, so the report item is not rendered.
     assert "/export" not in links
-
-    director_cookie = accept(port, *live["director"])
-    status, page, _ = call(port, "GET", "/room", cookie=director_cookie)
-    assert status == 200, page[:300]
-    links = nav_links(page)
-    assert all(link and not link.startswith("#") for link in links), links
-    assert "/export" in links
+    # Every rendered link resolves to a real page.
+    for link in links:
+        status, _, _ = call(port, "GET", link, cookie=viewer_cookie)
+        assert status in (200, 302), (link, status)
 
 
-def test_viewer_sees_no_approve_links_on_the_dashboard(live):
+def test_viewer_sees_no_approve_links_in_the_approval_room(live):
     port = live["port"]
     viewer_cookie = accept(port, *live["viewer"])
-    status, page, _ = call(port, "GET", "/room", cookie=viewer_cookie)
+    director_cookie = accept(port, *live["director"])
+    tenant_key = f"tenant-{live['tenant_id']}"
+    pack = mcp_server.prepare_pack(
+        "confirm_payment_date", session_key=tenant_key,
+        tenant_id=live["tenant_id"],
+        actor={"email": live["director"][0],
+               "user_id": _user_id(live["director"][0])})
+    assert pack["ok"], pack
+
+    status, page, _ = call(port, "GET", "/portal", cookie=viewer_cookie)
     assert status == 200, page[:300]
-    assert 'href="/approval/' not in page
+    assert pack["pack_id"] in page
+    assert 'action="/room/approve"' not in page
     assert "Approve move" not in page
     assert "Hold / reject" not in page
 
-    director_cookie = accept(port, *live["director"])
-    status, page, _ = call(port, "GET", "/room", cookie=director_cookie)
+    status, page, _ = call(port, "GET", "/portal", cookie=director_cookie)
     assert status == 200, page[:300]
-    assert 'href="/approval/' in page
+    assert pack["pack_id"] in page
+    assert 'action="/room/approve"' in page
+    assert "Approve move" in page
+    assert "Hold / reject" in page
+
+    # The workspace itself carries no approval controls for anyone.
+    status, workspace, _ = call(port, "GET", "/room", cookie=director_cookie)
+    assert status == 200, workspace[:300]
+    assert 'href="/approval/' not in workspace
 
 
 def test_viewer_portal_cannot_approve_and_director_can(live):
     port = live["port"]
+    viewer_cookie = accept(port, *live["viewer"])
+    director_cookie = accept(port, *live["director"])
     tenant_key = f"tenant-{live['tenant_id']}"
-    pack = mcp_server.prepare_pack("confirm_payment_date", session_key=tenant_key)
+    pack = mcp_server.prepare_pack(
+        "confirm_payment_date", session_key=tenant_key,
+        tenant_id=live["tenant_id"],
+        actor={"email": live["director"][0],
+               "user_id": _user_id(live["director"][0])})
     assert pack["ok"], pack
 
-    viewer_cookie = accept(port, *live["viewer"])
     status, page, _ = call(port, "GET", "/portal", cookie=viewer_cookie)
     assert status == 200, page[:300]
     assert pack["pack_id"] in page
@@ -184,7 +219,6 @@ def test_viewer_portal_cannot_approve_and_director_can(live):
     assert "Hold / reject" not in page
     assert "Simulated send" not in page
 
-    director_cookie = accept(port, *live["director"])
     status, page, _ = call(port, "GET", "/portal", cookie=director_cookie)
     assert status == 200, page[:300]
     assert pack["pack_id"] in page

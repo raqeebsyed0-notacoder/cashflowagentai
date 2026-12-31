@@ -138,10 +138,47 @@ def post_room(port, cookie, action, pack_id, token):
 
 
 def audit_rows(env):
+    """Audit rows from the shared JSONL trail and the tenant database.
+
+    Tenant decisions live in the tenant DB audit_log, which is the source of
+    truth for them. Operator actions live in the JSONL. Both are merged here
+    so the test sees every decision with its actor and host.
+    """
+    rows = []
     path = env["audit"]
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    if path.exists():
+        rows.extend(json.loads(line) for line in path.read_text().splitlines() if line.strip())
+    db = env.get("db")
+    if db is not None and db.exists():
+        import sqlite3
+
+        con = sqlite3.connect(db)
+        con.row_factory = sqlite3.Row
+        try:
+            for row in con.execute("SELECT * FROM audit_log ORDER BY created_at, rowid"):
+                details = json.loads(row["details"] or "{}")
+                action = row["action"]
+                if action == "approval.recorded":
+                    tool = ("portal_reject" if details.get("decision") == "rejected"
+                            else "portal_approve")
+                elif action == "pack.sent":
+                    tool = "simulate_send"
+                else:
+                    continue
+                rows.append({
+                    "tool": tool, "detail": "ok",
+                    "pack_id": details.get("pack_id"),
+                    "actor_user_id": row["actor"],
+                    "actor_email": details.get("actor_email", ""),
+                    "actor": details.get("actor_email") or row["actor"],
+                    "actor_role": details.get("actor_role", ""),
+                    "tenant_id": row["tenant_id"],
+                    "host": row["host"],
+                    "created_at": row["created_at"],
+                })
+        finally:
+            con.close()
+    return rows
 
 
 def last_tool(env, tool, pack_id):
@@ -168,12 +205,21 @@ def test_tenant_approve_audit_carries_actor(env):
     assert row["tenant_id"] == alpha["tenant_id"]
     assert row["actor_role"] == "director"
 
-    state_path = env["state"].with_name(
-        f"{env['state'].stem}.tenant-{alpha['tenant_id']}{env['state'].suffix}"
-    )
-    state = json.loads(state_path.read_text())
-    assert state["approvals"][pack]["approved_by"] == alpha["email"]
-    assert state["approvals"][pack]["approved_by_user_id"] == row["actor_user_id"]
+    # The approval itself lives in the tenant database, which is the source
+    # of truth. The shared MCP state file is not written for tenant packs.
+    import sqlite3
+
+    con = sqlite3.connect(env["db"])
+    con.row_factory = sqlite3.Row
+    try:
+        stored = con.execute(
+            "SELECT actor_user_id, decision FROM approvals WHERE pack_id = ?",
+            (pack,)).fetchone()
+    finally:
+        con.close()
+    assert stored is not None, "approval missing from the tenant database"
+    assert stored["decision"] == "approved"
+    assert stored["actor_user_id"] == row["actor_user_id"]
 
 
 def test_tenant_reject_audit_carries_actor(env):

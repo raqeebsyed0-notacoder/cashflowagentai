@@ -46,6 +46,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import socket
 import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterator, List, Optional
@@ -211,13 +212,18 @@ class AuditTrail:
         from_status: str = "",
         to_status: str = "",
         by: str = "",
+        author: str = "",
+        host: str = "",
         detail: str = "",
         **extra: Any,
     ) -> Dict[str, Any]:
         """Append one record and return it.  There is no edit/delete path.
 
         ``extra`` carries Phase-4 fields (agent, task id, verdict, evidence)
-        through unchanged; nothing here interprets them.
+        through unchanged; nothing here interprets them.  Every record carries
+        an author (defaults to the acting ``by``) and a host (the machine
+        that wrote the record) so a tenant audit trail can name who wrote it
+        and where, even when the older rows predate those fields.
         """
         with self._lock:
             self._ensure_open()
@@ -233,6 +239,8 @@ class AuditTrail:
                 "detail": detail,
             }
             record.update(extra)
+            record["author"] = author or by
+            record["host"] = host or socket.gethostname()
             record["prev"] = self._prev_hash
             record["hash"] = _digest(self._prev_hash, record)
 

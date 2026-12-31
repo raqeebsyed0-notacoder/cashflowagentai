@@ -102,9 +102,14 @@ def accept(port, email, token):
 
 
 def _csrf(html: str) -> str:
-    m = re.search(r'<meta name="csrf-token" content="([A-Za-z0-9_-]{20,})"', html)
-    assert m, "dashboard page has no CSRF meta"
-    return m.group(1)
+    # The chat page carries the token in a hidden form field; the dashboard
+    # carries it in a meta tag. Both are the same session token.
+    for pattern in (r'name=["\']csrf_token["\'] value=["\']([A-Za-z0-9_-]{20,})["\']',
+                    r'<meta name="csrf-token" content="([A-Za-z0-9_-]{20,})"'):
+        m = re.search(pattern, html)
+        if m:
+            return m.group(1)
+    raise AssertionError("page has no CSRF token")
 
 
 def test_room_requires_sign_in(env):
@@ -114,25 +119,25 @@ def test_room_requires_sign_in(env):
     assert "401" in body
 
 
-def test_signed_in_room_serves_dashboard_with_live_figures(env):
+def test_signed_in_room_serves_workspace_without_sample_figures(env):
     port, t = env
     cookie = accept(port, t["email"], t["token"])
     status, page, headers, _ = call(port, "GET", "/room", headers={"Cookie": cookie})
     assert status == 200, page[:400]
     assert "Qafloor" in page
-    csp = headers.get("content-security-policy", "")
-    assert "script-src 'self'" in csp and "connect-src 'self'" in csp
-    # Figures come from the forecast code, not typed into the page.
-    late = demo_case.build_demo_timeline("large_invoice_30_days_late")
-    base = demo_case.build_demo_timeline("base")
-    assert dashboard_ui._k(late.lowest_fils) in page
-    assert f"AED {base.lowest_fils // 100:,}" in page
-    assert f"AED {demo_case.LARGE_INVOICE.total_fils // 100:,}" in page
-    # The tenant's own name, never a hard-coded person.
+    # The tenant name comes from the store, not the email and not a demo name.
     assert "Aurora Trading" in page
+    assert "viewer@example.com" not in page
     assert "Layla Hassan" not in page
-    # No scripted answer and no dead controls.
-    assert "In the base case, no." not in page
+    # A real tenant never sees the sample ledger or its figures.
+    for figure in ("14,000", "-82,000", "96,000"):
+        assert figure not in page
+    assert "Tenant workspace" in page
+    # The workspace keeps the security headers; it is not the dashboard app.
+    csp = headers.get("content-security-policy", "")
+    assert "default-src 'self'" in csp
+    assert headers.get("x-content-type-options") == "nosniff"
+    # No dead controls.
     parser = _Buttons()
     parser.feed(page)
     for b in parser.buttons:
@@ -143,8 +148,9 @@ def test_dashboard_chat_posts_json_with_csrf(env):
     port, t = env
     cookie = accept(port, t["email"], t["token"])
     onboard_cookie(port, cookie)
-    status, page, _, _ = call(port, "GET", "/room", headers={"Cookie": cookie})
-    assert status == 200
+    # The chat page carries the CSRF token; the workspace links to it.
+    status, page, _, _ = call(port, "GET", "/chat", headers={"Cookie": cookie})
+    assert status == 200, page[:400]
     csrf = _csrf(page)
     # Without CSRF: refused.
     status, _, _, _ = call(port, "POST", "/chat",

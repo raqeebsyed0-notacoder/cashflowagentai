@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="@CSRF@">
+<title>qafloor — your workspace</title>
+<script src="/static/theme-init.js"></script>
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/static/room.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="top">
+  <span class="logo-crop logo-crop--light" role="img" aria-label="qafloor"><img src="/static/qafloor-selected-logo-05.png" alt=""></span>
+  <div class="top-right">
+    <span class="mono">TENANT WORKSPACE</span>
+    <div class="theme-slot" data-theme-slot aria-label="Theme"></div>
+  </div>
+</header>
+<main id="main">
+  <section class="card">
+    <p class="eyebrow">Tenant workspace</p>
+    <h1>@TENANT_NAME@</h1>
+    <p class="lede">This is your tenant record. No sample forecast is shown for a real tenant.</p>
+    <dl class="facts">
+      <div><dt>Tenant</dt><dd class="mono">@TENANT_ID@</dd></div>
+      <div><dt>Status</dt><dd>@STATUS@</dd></div>
+      <div><dt>Qa quota today</dt><dd>@QUOTA_USED@ of @QUOTA_LIMIT@</dd></div>
+      <div><dt>Packs prepared</dt><dd>@PACK_COUNT@</dd></div>
+      <div><dt>Director decisions</dt><dd>@APPROVAL_COUNT@</dd></div>
+      <div><dt>Chat messages</dt><dd>@MESSAGE_COUNT@</dd></div>
+      <div><dt>Tenant record created</dt><dd>@CREATED_AT@</dd></div>
+      <div><dt>Tenant record expires</dt><dd>@EXPIRES_AT@</dd></div>
+    </dl>
+    <nav class="nav" aria-label="Workspace">
+      <a class="btn btn--primary" href="/chat">Chat with Qa</a>
+      <a class="btn" href="/portal">Approval room</a>
+      <a class="btn" href="/history">Decision history</a>
+    </nav>
+    <form method="post" action="/logout" class="inline-form">
+        <input type="hidden" name="csrf_token" value="@LOGOUT_CSRF@">
+        <button class="btn btn--plain" type="submit">Sign out</button>
+      </form>
+    <p class="helper">Page generated @GENERATED_AT@ on @HOST@. It reads your tenant record at that moment.</p>
+  </section>
+  <section class="card card--quiet">
+    <h2>Import your ledger</h2>
+    <p class="helper">Preview only. Nothing is imported until the preview is
+      confirmed. Choose the data type: sample or real. Real imports need a
+      director or owner.</p>
+    <div id="import-panel">
+    <form id="import-form" method="post" action="/import" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="@CSRF@">
+      <label>Data
+        <select name="data_label">
+          <option value="sample">Sample</option>
+          <option value="real"@REAL_DISABLED@>Real</option>
+        </select>
+      </label>
+      <input type="file" name="file" accept=".csv">
+      @CONFIRM_ROW@
+      <button id="import-open" class="btn" type="submit">Preview import</button>
+    </form>
+    </div>
+  </section>
+  <section class="card card--quiet">
+    <h2>What is not on this page</h2>
+    <p>Your ledger and forecast are not loaded yet. This page deliberately shows
+      no sample figures and no projected cash path. When your ledger is imported
+      and the forecast is wired, the workspace will show your numbers with their
+      source and an as-of time.</p>
+  </section>
+</main>
+<footer class="foot"><span class="logo-crop logo-crop--dark" role="img" aria-label="qafloor"><img src="/static/qafloor-selected-logo-05.png" alt=""></span><span>Qafloor. Your tenant data. No sample figures. No money has moved.</span></footer>
+<script src="/static/theme.js"></script>
+</body>
+</html>

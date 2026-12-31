@@ -11,9 +11,11 @@ Sample data only, simulated sending only, no money moves.
 from __future__ import annotations
 
 import html
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import demo_case, mcp_server, qa_chat
+from ..tenancy import NotFound, PermissionDenied
 from ..mcp_server import _content_hash, _forecast, audit_log, load_state, save_state, state_lock
 from .checks_ui import checks_panel_html
 
@@ -45,6 +47,129 @@ def pack_status(state: dict, pack: dict) -> str:
     if pack_id in state.get("approvals", {}):
         return "Approved"
     return "Prepared, waiting for director"
+
+
+def tenant_pack(store, tenant_id: str) -> dict | None:
+    """The newest pack a tenant prepared, read from the tenant database.
+
+    The tenant DB is the source of truth for tenant packs; the MCP state
+    file is not read for a tenant.
+    """
+    packs = store.list_packs(tenant_id)
+    if not packs:
+        return None
+    row = packs[-1]
+    pack = dict(row["data"] or {})
+    pack["id"] = row["id"]
+    pack["pack_id"] = pack.get("pack_id") or row["id"]
+    pack["db_created_by"] = row["created_by"]
+    pack["db_created_at"] = row["created_at"]
+    pack["db_created_at_iso"] = str(row["created_at"] or "")
+    return pack
+
+
+def tenant_approvals(store, tenant_id: str, pack_id: str) -> list[dict]:
+    return [a for a in store.list_approvals(tenant_id)
+            if str(a.get("pack_id") or "") == str(pack_id)]
+
+
+def tenant_status(pack: dict, approvals: list[dict]) -> str:
+    if pack.get("_send"):
+        return "Sent (simulated)"
+    if any(a.get("decision") == "rejected" for a in approvals):
+        return "Rejected"
+    if any(a.get("decision") == "approved" for a in approvals):
+        return "Approved"
+    return "Prepared, waiting for director"
+
+
+def tenant_approvals_html(approvals: list[dict]) -> str:
+    """The named decisions on a tenant pack, with time and actor."""
+    if not approvals:
+        return ""
+    rows = "".join(
+        "<li>"
+        f"<span class='mono'>{_esc(a.get('created_at') or '')}</span> "
+        f"<strong>{_esc('Approved' if a.get('decision') == 'approved' else 'Rejected')}</strong> "
+        f"by {_esc(a.get('actor_email') or a.get('actor') or a.get('actor_user_id') or '')}"
+        + (f" — {_esc(a.get('note'))}" if a.get("note") else "")
+        + "</li>"
+        for a in approvals
+    )
+    return f"<p class='helper'>Director decisions</p><ul>{rows}</ul>"
+
+
+def _tenant_pack_data(pack: dict) -> dict:
+    """Return the pack body stored in the tenant database, with its id and title.
+
+    The store keeps the pack JSON under data; the room and the decision
+    handlers need the JSON fields (figures, content_hash, _send) directly.
+    Both the stored row and an already unpacked row are accepted.
+    """
+    data = pack.get("data")
+    if isinstance(data, dict):
+        out = dict(data)
+        out.setdefault("id", pack.get("id"))
+        out.setdefault("title", pack.get("title"))
+        return out
+    return pack
+
+
+def tenant_decide(store, tenant_id: str, pack_id: str, session_token: str,
+                  actor: dict | None, decision: str) -> tuple[bool, str]:
+    """Record a director decision on a tenant pack in the tenant database.
+
+    The role is checked by the store from the invite, never from the form.
+    A viewer is refused. The pack content hash is stored with the decision so
+    a later send can prove the approved pack is the one being sent.
+    """
+    pack = store.get_pack(tenant_id, pack_id)
+    if pack is None:
+        return False, "Unknown pack. Nothing approved."
+    try:
+        approval = store.record_approval(
+            tenant_id, session_token, decision=decision, pack_id=pack_id,
+            content_hash=str(_tenant_pack_data(pack).get("content_hash") or ""),
+        )
+    except PermissionDenied:
+        return False, "Director decision required."
+    except NotFound:
+        return False, "Unknown pack. Nothing approved."
+    except Exception:
+        return False, "Decision could not be recorded. Nothing changed."
+    label = "Approved" if decision == "approved" else "Rejected"
+    return True, (f"{label} {pack_id} by "
+                 f"{approval.get('actor_email') or 'director'} at "
+                 f"{approval.get('created_at')}.")
+
+
+def tenant_send(store, tenant_id: str, pack_id: str, session_token: str,
+                actor: dict | None) -> tuple[bool, str]:
+    """Record a simulated send of an approved tenant pack, in the database."""
+    pack = store.get_pack(tenant_id, pack_id)
+    if pack is None:
+        return False, "Unknown pack. Nothing sent."
+    body = _tenant_pack_data(pack)
+    approvals = [a for a in store.list_approvals(tenant_id)
+                 if str(a.get("pack_id") or "") == str(pack_id)
+                 and a.get("decision") == "approved"]
+    if not approvals:
+        return False, "No director approval for this pack. Nothing sent."
+    if str(approvals[-1].get("content_hash") or "") != str(body.get("content_hash") or ""):
+        return False, "Pack changed after approval. Nothing sent."
+    if body.get("_send"):
+        return False, "Pack already sent (simulated)."
+    actor_id = ((actor or {}).get("user_id")
+                    or (actor or {}).get("email") or "director")
+    actor_email = (actor or {}).get("email") or ""
+    receipt = (f"Simulated send receipt for {pack_id}. Sample data, "
+               "simulated sending. Nothing was sent for real.")
+    try:
+        store.update_pack(tenant_id, pack_id, body, actor=actor_id,
+                          actor_email=actor_email, receipt=receipt)
+    except Exception:
+        return False, "Send could not be recorded. Nothing was sent."
+    return True, receipt
 
 
 def _actor_fields(actor: dict | None) -> dict:
@@ -180,7 +305,10 @@ def _last_checks(session_key: str | None) -> dict | None:
 
 def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
               read_only: bool = False, chat_link: bool = False,
-              can_act: bool = True) -> str:
+              can_act: bool = True,
+              tenant_pack: dict | None = None,
+              tenant_approvals: list | None = None,
+              tenant_session: bool = False) -> str:
     """Render the approval room body.
 
     read_only is the public /demo (no login, no controls). can_act is false
@@ -188,18 +316,60 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
     but the approve, hold and send controls belong to a director or owner.
     The POST routes still enforce the role server-side; this only keeps the
     controls off a viewer's screen.
+
+    tenant_pack is the newest pack for a signed-in tenant, read from the
+    tenant database. When it is present the room shows that pack and its
+    tenant approvals, never the shared sample state.
     """
-    try:
-        state = load_state(session_key)
-    except Exception as exc:  # corrupt state shown plainly, never faked
-        state = None
-        notice = notice or f"State could not be read: {type(exc).__name__}: {exc}"
-    pack = latest_pack(state) if state else None
-    # Controls belong to a director or owner. A viewer reads the pack and the
-    # forecast; the POST routes enforce the role server-side too.
+    if tenant_session and tenant_pack is None:
+        # A tenant with no pack in the tenant database must not see the
+        # shared sample pack. The room says so plainly and offers the paths
+        # that exist.
+        return (
+            "<p class='eyebrow'>Tenant decision</p>"
+            "<h1>No pack prepared for your tenant</h1>"
+            "<p class='lede'>There is no pack in your tenant database yet. "
+            "The sample pack is not shown for a tenant. When your ledger and "
+            "forecast are loaded, a pack will appear here for your decision. "
+            "No money has moved.</p>"
+            "<p class='room-nav'><a href='/chat'>Chat with Qa</a>"
+            " · <a href='/history'>Decision history</a>"
+            " · <form method='post' action='/logout' class='inline-form'>"
+            f"<input type='hidden' name='csrf_token' value='{_esc(csrf_token)}'>"
+            "<button class='linklike' type='submit'>Sign out</button></form>"
+            "</p>"
+        )
     actions_visible = not read_only and can_act
-    base = _forecast("base")
-    late = _forecast("late_30")
+    if tenant_pack is not None:
+        state = None
+        pack = _tenant_pack_data(tenant_pack)
+        approvals = tenant_approvals or []
+        status = tenant_status(pack, approvals)
+        send_record = pack.get("_send")
+        figures = pack["figures"]
+        base = {
+            "opening": "", "start_date": "",
+            "lowest": figures["base_lowest"],
+            "lowest_date": figures["base_lowest_date"],
+            "first_negative_date": "",
+        }
+        late = {
+            "lowest": figures["late_lowest"],
+            "first_negative_date": figures["late_first_negative_date"],
+        }
+    else:
+        try:
+            state = load_state(session_key)
+        except Exception as exc:  # corrupt state shown plainly, never faked
+            state = None
+            notice = notice or f"State could not be read: {type(exc).__name__}: {exc}"
+        pack = latest_pack(state) if state else None
+        status = pack_status(state, pack) if pack else ""
+        send_record = (state or {}).get("sends", {}).get(pack["pack_id"]) if pack else None
+        # Controls belong to a director or owner. A viewer reads the pack and the
+        # forecast; the POST routes enforce the role server-side too.
+        base = _forecast("base")
+        late = _forecast("late_30")
     public_lede = (
         "<p class='lede'>Public sample room. Figures and any prepared "
         "sample pack are shown for reading only. Director approval stays "
@@ -210,6 +380,46 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
         "approve anything. No money has moved, and approval moves none. "
         "Sending is simulated.</p>"
     )
+    if tenant_pack is not None:
+        top_figures = (
+            "<section class='top-figures'>"
+            "<div><p class='label'>Lowest balance, base case</p>"
+            f"<div class='big mono'>{_esc(base['lowest'])}</div>"
+            f"<div class='big-sub mono'>{_esc(base['lowest_date'])}</div></div>"
+            "<div><p class='label'>Late payment, below floor</p>"
+            f"<div class='big mono'>{_esc(late['lowest'])}</div>"
+            f"<p>First negative {_esc(late['first_negative_date'])}.</p></div>"
+            "</section>"
+            "<p class='helper'>These are the figures in the tenant's latest pack. "
+            "The illustrative chart is not drawn for a tenant pack.</p>"
+        )
+        chart = ""
+    else:
+        top_figures = (
+            "<section class='top-figures'>"
+            "<div><p class='label'>Lowest balance, base case</p>"
+            f"<div class='big mono'>{_esc(base['lowest'])}</div>"
+            f"<div class='big-sub mono'>{_esc(base['lowest_date'])}</div></div>"
+            "<div><p class='label'>Late payment, below floor</p>"
+            f"<div class='big mono'>{_esc(late['lowest'])}</div>"
+            f"<p>First negative {_esc(late['first_negative_date'])} if the "
+            "AED 96,000 invoice pays 30 days late.</p></div></section>"
+        )
+        chart = (
+            "<svg class='chart' viewBox='0 0 900 340' role='img' "
+            "aria-label='Cash path, base solid, late payment dashed, floor at AED 0'>"
+            "<defs><pattern id='hatch' width='8' height='8' patternUnits='userSpaceOnUse'>"
+            "<path d='M0 8L8 0' stroke='#000'/></pattern></defs>"
+            "<rect x='0' y='220' width='900' height='84' fill='url(#hatch)'/>"
+            "<path d='M0 220H900' stroke='#000' stroke-width='3'/>"
+            "<path d='M0 40 L540 140 L780 204 L900 204' fill='none' stroke='#000' stroke-width='8'/>"
+            "<path d='M540 140 L780 304 L900 304' fill='none' stroke='#000' stroke-width='4' stroke-dasharray='10 8'/>"
+            "<text x='0' y='24'>OPENING AED 145,000 · SOLID BASE AED 14,000</text><text x='500' y='96'>DASHED LATE AED -82,000</text>"
+            "<text x='0' y='212'>FLOOR AED 0</text>"
+            f"<text x='0' y='330'>{_esc(base['start_date'])}</text>"
+            f"<text x='455' y='330'>{_esc(late['first_negative_date'])}</text>"
+            f"<text x='745' y='330'>{_esc(base['lowest_date'])}</text></svg>"
+        )
     parts = [
         f"<p class='eyebrow'>{_esc(SAMPLE_LABEL)}</p>",
         ("<p class='notice'>SAMPLE READ ONLY. No login. Nothing here can "
@@ -223,27 +433,8 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
             "<input type='hidden' name='csrf_token' value='" + _esc(csrf_token) + "'>"
             "<button class='linklike' type='submit'>Sign out</button></form>")
          + "</p>"),
-        "<section class='top-figures'>"
-        "<div><p class='label'>Lowest balance, base case</p>"
-        f"<div class='big mono'>{_esc(base['lowest'])}</div>"
-        f"<div class='big-sub mono'>{_esc(base['lowest_date'])}</div></div>"
-        "<div><p class='label'>Late payment, below floor</p>"
-        f"<div class='big mono'>{_esc(late['lowest'])}</div>"
-        f"<p>First negative {_esc(late['first_negative_date'])} if the "
-        "AED 96,000 invoice pays 30 days late.</p></div></section>",
-        "<svg class='chart' viewBox='0 0 900 340' role='img' "
-        "aria-label='Cash path, base solid, late payment dashed, floor at AED 0'>"
-        "<defs><pattern id='hatch' width='8' height='8' patternUnits='userSpaceOnUse'>"
-        "<path d='M0 8L8 0' stroke='#000'/></pattern></defs>"
-        "<rect x='0' y='220' width='900' height='84' fill='url(#hatch)'/>"
-        "<path d='M0 220H900' stroke='#000' stroke-width='3'/>"
-        "<path d='M0 40 L540 140 L780 204 L900 204' fill='none' stroke='#000' stroke-width='8'/>"
-        "<path d='M540 140 L780 304 L900 304' fill='none' stroke='#000' stroke-width='4' stroke-dasharray='10 8'/>"
-        "<text x='0' y='24'>OPENING AED 145,000 · SOLID BASE AED 14,000</text><text x='500' y='96'>DASHED LATE AED -82,000</text>"
-        "<text x='0' y='212'>FLOOR AED 0</text>"
-        f"<text x='0' y='330'>{_esc(base['start_date'])}</text>"
-        f"<text x='455' y='330'>{_esc(late['first_negative_date'])}</text>"
-        f"<text x='745' y='330'>{_esc(base['lowest_date'])}</text></svg>",
+        top_figures,
+        chart,
     ]
     activity = (state or {}).get("agent_activity", []) if state else []
     if activity:
@@ -306,16 +497,32 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
              "shown until then.</p></section>")
         )
     else:
-        status = pack_status(state, pack)
+        if tenant_pack is not None:
+            status = tenant_status(pack, approvals)
+            send_record = pack.get("_send")
+        else:
+            status = pack_status(state, pack)
+            send_record = (state or {}).get("sends", {}).get(pack["pack_id"])
         assumptions = "".join(
             f"<li>{_esc(a)}</li>" for a in pack["assumptions"]
         )
-        send_record = state.get("sends", {}).get(pack["pack_id"])
+        metadata = ""
+        if tenant_pack is not None:
+            prepared_by = (pack.get("author") or pack.get("author_email")
+                           or pack.get("db_created_by") or "Qa agent")
+            prepared_at = (pack.get("created_at")
+                           or pack.get("db_created_at_iso") or "")
+            metadata = (
+                f"<p class='mono'>Prepared by {_esc(prepared_by)} "
+                f"at {_esc(prepared_at)} on {_esc(pack.get('host') or '')}</p>"
+                + tenant_approvals_html(approvals)
+            )
         parts.append(
             "<section class='decision'><p class='eyebrow'>Director decision</p>"
             f"<h2>{_esc(pack['figures']['action']['title'])}</h2>"
             f"<p class='mono'>Pack {_esc(pack['pack_id'])}</p>"
             f"<p>Status: <span class='status-chip'>{_esc(status)}</span></p>"
+            + metadata
             + ("<p>Read only. Only a director or owner can approve or hold. "
                "Cost as shown. No money moves.</p>" if not actions_visible else
                "<p>Step 1 approve or hold. Step 2 simulated send, only after "
@@ -352,16 +559,24 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
             + checks_panel_html(checks)
             + "</section>"
         )
-    parts.append(
-        "<section class='card card--quiet'><h2>Forecast rerun, base case</h2>"
-        f"<p>Opening {_esc(base['opening'])} on {_esc(base['start_date'])}. "
-        f"Lowest {_esc(base['lowest'])} on {_esc(base['lowest_date'])}. "
-        "Approval and simulated sending leave this forecast unchanged. "
-        "No money has moved.</p>"
-        + ("" if not actions_visible else
-           _form("/room/reset", csrf_token, "", "Reset sample state", "plain"))
-        + "</section>"
-    )
+    if tenant_pack is not None:
+        parts.append(
+            "<section class='card card--quiet'><h2>Latest pack</h2>"
+            f"<p>Base lowest {_esc(base['lowest'])} on "
+            f"{_esc(base['lowest_date'])}. Approval and simulated sending "
+            "leave the pack unchanged. No money has moved.</p></section>"
+        )
+    else:
+        parts.append(
+            "<section class='card card--quiet'><h2>Forecast rerun, base case</h2>"
+            f"<p>Opening {_esc(base['opening'])} on {_esc(base['start_date'])}. "
+            f"Lowest {_esc(base['lowest'])} on {_esc(base['lowest_date'])}. "
+            "Approval and simulated sending leave this forecast unchanged. "
+            "No money has moved.</p>"
+            + ("" if not actions_visible else
+               _form("/room/reset", csrf_token, "", "Reset sample state", "plain"))
+            + "</section>"
+        )
     return "\n".join(parts)
 
 

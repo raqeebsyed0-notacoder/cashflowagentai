@@ -92,7 +92,7 @@ def strip_expectations() -> list[tuple[str, str]]:
         start + timedelta(days=demo_case.HORIZON_DAYS),
     ]
     return [
-        (k_expected(closing[checkpoint.isoformat()]), short_date(checkpoint.isoformat()))
+        (k_expected(closing[checkpoint.isoformat()]), long_date(checkpoint.isoformat()))
         for checkpoint in checkpoints
     ]
 
@@ -189,13 +189,14 @@ def test_strip_values_equal_forecast_closing_balances() -> None:
     assert k_expected(closing["2027-02-15"]) == "−15k"
     assert k_expected(closing["2027-03-05"]) == "−82k"
     assert k_expected(closing["2027-03-23"]) == "34k"
+    # The strip carries full dates with year, per the data-truth rule.
     assert strip_from_page(page) == [
-        ("145k", "23 Dec"),
-        ("134k", "15 Jan"),
-        ("23k", "5 Feb"),
-        ("−15k", "15 Feb"),
-        ("−82k", "5 Mar"),
-        ("34k", "23 Mar"),
+        ("145k", long_date("2026-12-23")),
+        ("134k", long_date("2027-01-15")),
+        ("23k", long_date("2027-02-05")),
+        ("−15k", long_date("2027-02-15")),
+        ("−82k", long_date("2027-03-05")),
+        ("34k", long_date("2027-03-23")),
     ]
 
 

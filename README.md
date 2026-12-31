@@ -207,7 +207,11 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── docs/DECISION-RIGHTS.md
 ├── docs/DEPLOY-LOG-2026-12-31.md
 ├── docs/MONITORING.md
+├── docs/DATA-TRUTH-2026-12-31.md
+├── docs/FINANCE-FIXES-2026-12-31.md
+├── docs/QA-LIVE-SCREENS-2026-12-31.md
 ├── docs/ROLLBACK.md
+├── docs/landing-page-spec.md
 ├── .github/workflows/ci.yml
 ├── fleet/README.md
 ├── fleet/collect_delegation.py
@@ -283,6 +287,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/analysis/forecast.py
 ├── src/cashflow/analysis/payables.py
 ├── src/cashflow/analysis/risk.py
+├── src/cashflow/analysis/reconciliation.py
+├── src/cashflow/analysis/vat.py
 ├── src/cashflow/audit.py
 ├── src/cashflow/demo_case.py
 ├── src/cashflow/director_approve.py
@@ -336,6 +342,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/templates/settings.html
 ├── src/cashflow/web/templates/review.html
 ├── src/cashflow/web/templates/room.html
+├── src/cashflow/web/templates/dashboard_hub.html
 ├── src/cashflow/web/templates/legal.html
 ├── src/demo/README.md
 ├── src/demo/demo.py
@@ -363,6 +370,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_dashboard_render.py
 ├── tests/test_director_review.py
 ├── tests/test_decision_rights.py
+├── tests/test_finance_correctness.py
 ├── tests/test_expansion_scenario.py
 ├── tests/test_expiry_sweep.py
 ├── tests/test_flow.py
@@ -374,6 +382,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_hiring.py
 ├── tests/test_legal_and_nav.py
 ├── tests/test_inspect.py
+├── tests/test_login_throttle.py
 ├── tests/test_mcp_server.py
 ├── tests/test_portal_audit_actor.py
 ├── tests/test_portal_room.py
@@ -536,12 +545,16 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/dist/assets/chunk-runtime-webgpu-GFK24KQC.js
 ├── frontend/dist/assets/index.css
 ├── frontend/dist/assets/physics.wasm
+├── frontend/dist/apple-touch-icon.png
+├── frontend/dist/apple-touch-icon.svg
 ├── frontend/dist/favicon.svg
 ├── frontend/dist/index.html
 ├── frontend/index.html
 ├── frontend/package-lock.json
 ├── frontend/package.json
 ├── frontend/postcss.config.js
+├── frontend/public/apple-touch-icon.png
+├── frontend/public/apple-touch-icon.svg
 ├── frontend/public/favicon.svg
 ├── frontend/scripts/prerender.mjs
 ├── frontend/src/App.tsx

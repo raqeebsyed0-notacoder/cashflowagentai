@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import html
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -357,10 +357,14 @@ def _strip_and_days(late: Any) -> tuple[list[tuple[str, str]], list[str]]:
     for checkpoint in checkpoints:
         iso = checkpoint.isoformat()
         closing = by_date.get(iso)
+        # A day the ledger does not cover is a gap, not a zero. The strip
+        # shows a dash and the date stays visible.
         if closing is None:
-            closing = 0
-        strip.append((_k(closing), _short_date(iso)))
-        days.append(_short_date(iso))
+            strip.append(("—", _long_date(iso)))
+            days.append(_long_date(iso))
+            continue
+        strip.append((_k(closing), _long_date(iso)))
+        days.append(_long_date(iso))
     return strip, days
 
 
@@ -372,6 +376,7 @@ def _context(
     can_act: bool,
     review_scenario_id: str,
     csrf: str,
+    data_source: str = "Demo case (invented sample ledger)",
 ) -> str:
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
     late = demo_case.build_demo_timeline("large_invoice_30_days_late")
@@ -417,6 +422,10 @@ def _context(
         "CHART_FILL_PATH": fill_path,
         "CHART_BASE_PATH": base_path,
         "CHART_LATE_PATH": late_path,
+        "DATA_TAG": "Sample data · simulated sending · no money has moved",
+        "FC_CAP": "Cash balance · AED thousands",
+        "DATA_SOURCE": data_source,
+        "AS_OF": f"As of {datetime.now(timezone.utc):%d %B %Y, %H:%M UTC}",
     }
     for index, (value, date_text) in enumerate(strip):
         values[f"STRIP_{index}_VALUE"] = value
@@ -446,6 +455,7 @@ def render_dashboard_page(
     can_act: bool,
     review_scenario_id: str,
     csrf: str,
+    data_source: str = "Demo case (invented sample ledger)",
 ) -> str:
     return _context(
         tenant_name=tenant_name,
@@ -454,4 +464,5 @@ def render_dashboard_page(
         can_act=can_act,
         review_scenario_id=review_scenario_id,
         csrf=csrf,
+        data_source=data_source,
     )

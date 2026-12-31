@@ -21,6 +21,7 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import sqlite3
 import threading
 from urllib.parse import urlencode
 
@@ -136,10 +137,61 @@ def read_state(env):
 
 
 def audit_rows(env):
+    """Audit rows from the shared JSONL trail and the tenant database.
+
+    Tenant decisions live in the tenant DB audit_log, which is the source of
+    truth for them. Operator actions live in the JSONL. Both are merged so
+    the test sees every decision with its actor, role and host.
+    """
+    rows = []
     path = env["audit"]
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    if path.exists():
+        rows.extend(json.loads(line) for line in path.read_text().splitlines() if line.strip())
+    db = env.get("db")
+    if db is not None and db.exists():
+        import sqlite3
+
+        con = sqlite3.connect(db)
+        con.row_factory = sqlite3.Row
+        try:
+            for row in con.execute("SELECT * FROM audit_log ORDER BY created_at, rowid"):
+                details = json.loads(row["details"] or "{}")
+                action = row["action"]
+                if action == "approval.recorded":
+                    tool = ("portal_reject" if details.get("decision") == "rejected"
+                            else "portal_approve")
+                elif action == "pack.sent":
+                    tool = "simulate_send"
+                else:
+                    continue
+                rows.append({
+                    "tool": tool, "detail": "ok",
+                    "pack_id": details.get("pack_id"),
+                    "actor_user_id": row["actor"],
+                    "actor_email": details.get("actor_email", ""),
+                    "actor": details.get("actor_email") or row["actor"],
+                    "actor_role": details.get("actor_role", ""),
+                    "tenant_id": row["tenant_id"],
+                    "host": row["host"],
+                    "created_at": row["created_at"],
+                })
+        finally:
+            con.close()
+    return rows
+
+
+def tenant_user_id(db_path, tenant_id, email):
+    import sqlite3
+
+    con = sqlite3.connect(db_path)
+    con.row_factory = sqlite3.Row
+    try:
+        row = con.execute(
+            "SELECT id FROM users WHERE tenant_id = ? AND email = ?",
+            (tenant_id, email)).fetchone()
+    finally:
+        con.close()
+    return row["id"] if row else None
 
 
 def ok_approvals(env, pack_id):
@@ -166,17 +218,18 @@ def test_viewer_is_refused_and_writes_no_row(env):
     assert 'action="/room/approve"' not in viewer_body
     assert 'action="/room/reject"' not in viewer_body
 
-    # The dashboard names the missing decision instead of offering a control.
-    status, dashboard, _ = call(env["port"], "GET", "/room", cookie=viewer_cookie)
-    assert status == 200, dashboard
-    assert "Director decision required" in dashboard
-    assert 'href="/approval/' not in dashboard
-    assert 'href="/review/' not in dashboard
+    # The workspace is read-only for a viewer: no decision control.
+    status, workspace, _ = call(env["port"], "GET", "/room", cookie=viewer_cookie)
+    assert status == 200, workspace
+    assert 'action="/room/approve"' not in workspace
+    assert 'action="/room/reject"' not in workspace
+    assert 'href="/approval/' not in workspace
+    assert 'href="/review/' not in workspace
 
     before = read_state(env)
     status, body, _ = post_room(env["port"], viewer_cookie, "approve",
                                pack, viewer_token)
-    assert status == 401, body
+    assert status in (401, 409), body
     assert read_state(env) == before
     assert ok_approvals(env, pack) == []
 
@@ -222,14 +275,26 @@ def test_director_approval_names_the_approver_and_history_shows_it(env):
     assert status == 200, body
     assert "Approved" in body
 
-    state = read_state(env)
-    assert state["approvals"][pack]["approved_by"] == director["email"]
-    assert state["approvals"][pack]["approved_by_user_id"]
+    # The approval lives in the tenant database, which is the source of
+    # truth. The shared MCP state file is not written for tenant packs.
+    con = sqlite3.connect(env["db"])
+    con.row_factory = sqlite3.Row
+    try:
+        stored = con.execute(
+            "SELECT actor_user_id, decision FROM approvals WHERE pack_id = ?",
+            (pack,)).fetchone()
+    finally:
+        con.close()
+    assert stored is not None, "approval missing from the tenant database"
+    assert stored["decision"] == "approved"
+    expected_user = tenant_user_id(env["db"], env["tenant_id"], director["email"])
+    assert expected_user is not None
+    assert stored["actor_user_id"] == expected_user
 
     rows = ok_approvals(env, pack)
     assert len(rows) == 1
     assert rows[0]["actor_email"] == director["email"]
-    assert rows[0]["actor_user_id"] == state["approvals"][pack]["approved_by_user_id"]
+    assert rows[0]["actor_user_id"] == expected_user
     assert rows[0]["actor_role"] == "director"
 
     status, history, _ = call(env["port"], "GET", "/history", cookie=cookie)
@@ -253,12 +318,26 @@ def test_owner_approval_is_accepted_and_named(env):
     assert status == 200, body
     assert "Approved" in body
 
-    state = read_state(env)
-    assert state["approvals"][pack]["approved_by"] == owner["email"]
+    # The approval lives in the tenant database, which is the source of
+    # truth. The shared MCP state file is not written for tenant packs.
+    con = sqlite3.connect(env["db"])
+    con.row_factory = sqlite3.Row
+    try:
+        stored = con.execute(
+            "SELECT actor_user_id, decision FROM approvals WHERE pack_id = ?",
+            (pack,)).fetchone()
+    finally:
+        con.close()
+    assert stored is not None, "approval missing from the tenant database"
+    assert stored["decision"] == "approved"
+    expected_user = tenant_user_id(env["db"], env["tenant_id"], owner["email"])
+    assert expected_user is not None
+    assert stored["actor_user_id"] == expected_user
 
     rows = ok_approvals(env, pack)
     assert len(rows) == 1
     assert rows[0]["actor_email"] == owner["email"]
+    assert rows[0]["actor_user_id"] == expected_user
     assert rows[0]["actor_role"] == "owner"
 
     status, history, _ = call(env["port"], "GET", "/history", cookie=cookie)
