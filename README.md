@@ -302,6 +302,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/mcp_server.py
 ├── src/cashflow/models.py
 ├── src/cashflow/sample.py
+├── src/cashflow/telegram.py
 ├── src/cashflow/timeline.py
 ├── src/cashflow/preflight.py
 ├── src/cashflow/verification.py
@@ -411,6 +412,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_readme_paths.py
 ├── tests/test_samples.py
 ├── tests/test_session_and_history.py
+├── tests/test_telegram_panel.py
 ├── tests/test_tenant_brain.py
 ├── tests/test_tenant_dashboard.py
 ├── tests/test_timeline_acceptance.py

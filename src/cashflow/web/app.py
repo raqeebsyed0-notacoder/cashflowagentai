@@ -50,6 +50,7 @@ SRC_ROOT = REPO_ROOT / "src"
 sys.path.insert(0, str(SRC_ROOT))
 
 from cashflow import CashFlowEngine, PaymentGuardError, sample_invoice  # noqa: E402
+from cashflow import telegram as telegram_mod  # noqa: E402
 from cashflow.models import InvariantError  # noqa: E402
 from cashflow.discount import compute_dynamic_discount  # noqa: E402
 from cashflow.gulf import render_draft  # noqa: E402
@@ -830,6 +831,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802 (matches http.server)
         path = urlparse(self.path).path
+        if path == "/agent/telegram/save":
+            self.handle_agent_telegram_save()
+            return
+        if path == "/agent/telegram/test":
+            self.handle_agent_telegram_test()
+            return
+        if path == "/agent/telegram/send":
+            self.handle_agent_telegram_send()
+            return
         if path == "/agent/test":
             self.handle_agent_test()
             return
@@ -2572,13 +2582,27 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, page, csp=DASHBOARD_CSP)
 
     # -- tenant Agent page ------------------------------------------------- #
+    def _tenant_demo(self, tenant_id: str) -> bool:
+        """True for the seeded demo tenant, which is read only. The demo flag
+        comes from the tenant store, never from a request body."""
+        store = _tenant_store()
+        if store is None:
+            return False
+        try:
+            tenant = store.get_tenant(tenant_id)
+        except Exception:
+            return False
+        finally:
+            store.close()
+        return bool(tenant and tenant.get("demo"))
+
     def handle_agent_get(self) -> None:
         """GET /room/agent: the signed-in tenant's Agent page.
 
         A tenant session is required; anonymous visitors get 401 and no page
-        content. The page changes no tenant data: it writes no chat record and
-        no brain row, and it sends nothing. The brain store is read for the
-        tenant's own row only.
+        content. The page changes no tenant data: it writes no chat record, no
+        brain row and no Telegram row, and it sends nothing. The brain and the
+        Telegram store are read for the tenant's own row only.
         """
         principal = self._signed_in_tenant()
         if principal is None:
@@ -2601,12 +2625,14 @@ class Handler(BaseHTTPRequestHandler):
             page = agent_ui.render_agent_page(
                 brain=brain,
                 brain_error=brain_error,
-                # One session token for the page and its Test button, so a
+                # One session token for the page and its buttons, so a
                 # GET writes nothing, not even a CSRF row.
                 csrf=self.session._csrf_token,
                 logout_csrf=self.session._csrf_token,
                 notice=notice,
                 error=error,
+                tenant_id=tenant_id,
+                demo=self._tenant_demo(tenant_id),
             )
         except Exception:
             logger.exception("agent page: render failed for tenant %s", tenant_id)
@@ -2615,6 +2641,122 @@ class Handler(BaseHTTPRequestHandler):
                            "</body></html>")
             return
         self._send(200, page, csp=AGENT_CSP)
+
+    def _telegram_form_ok(self, form: dict[str, str]) -> bool:
+        expected = self.session._csrf_token
+        supplied = form.get("csrf_token", "")
+        return bool(expected) and hmac.compare_digest(supplied, expected)
+
+    def _telegram_csrf_fail(self) -> None:
+        self._send(403, "<html><body><h1>403 forbidden</h1>"
+                       "<p>Missing or invalid CSRF token. Reload the Agent page.</p>"
+                       "</body></html>")
+
+    def handle_agent_telegram_save(self) -> None:
+        """POST /agent/telegram/save: store this tenant's Telegram fields.
+
+        Per-tenant storage, the token encrypted at rest, and a token the page
+        never receives. An empty token keeps the stored token; a blank allowed
+        ids or chat id field clears that field. Nothing is sent to Telegram
+        here, and no test is run on save.
+        """
+        if _rate_limited(f"agent-telegram-save:{self.client_address[0]}", 20, 60):
+            self._send_json(429, {"ok": False, "reason": "Rate limited."})
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send_json(401, {"ok": False, "reason": "Sign in to set up Telegram."})
+            return
+        form = self._read_form()
+        if not self._telegram_form_ok(form):
+            self._telegram_csrf_fail()
+            return
+        tenant_id = principal["tenant_id"]
+        try:
+            result = telegram_mod.save_config(
+                tenant_id,
+                token=form.get("token") or None,
+                allowed_users=form.get("allowed_users", None),
+                chat_id=form.get("chat_id", None),
+            )
+        except Exception:
+            logger.exception("agent telegram save failed for tenant %s", tenant_id)
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                "The Telegram settings could not be saved. Nothing was changed."), status=303)
+            return
+        if not result["ok"]:
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                "Telegram was not saved. " + result["reason"]), status=303)
+            return
+        self._redirect("/room/agent?notice=" + quote("Telegram saved for this tenant."), status=303)
+
+    def handle_agent_telegram_test(self) -> None:
+        """POST /agent/telegram/test: one getMe call for this tenant.
+
+        getMe only, so nothing is sent to anyone. The result is written to the
+        tenant's own row and the page is redirected back with a short notice.
+        """
+        if _rate_limited(f"agent-telegram-test:{self.client_address[0]}", 12, 60):
+            self._send_json(429, {"ok": False, "reason": "Rate limited."})
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send_json(401, {"ok": False, "reason": "Sign in to test your Telegram bot."})
+            return
+        form = self._read_form()
+        if not self._telegram_form_ok(form):
+            self._telegram_csrf_fail()
+            return
+        tenant_id = principal["tenant_id"]
+        try:
+            result = telegram_mod.test_connection(tenant_id)
+        except Exception:
+            logger.exception("agent telegram test failed for tenant %s", tenant_id)
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                "The Telegram check could not run. Nothing was changed."), status=303)
+            return
+        if result["ok"]:
+            username = result.get("bot_username") or "the bot"
+            self._redirect("/room/agent?notice=" + quote(
+                f"Connection check passed. Qa is connected as @{username}."), status=303)
+        self._redirect("/room/agent?error=1&notice=" + quote(
+            "The connection check failed: " + result["reason"] + "."), status=303)
+
+    def handle_agent_telegram_send(self) -> None:
+        """POST /agent/telegram/send: one explicit test message.
+
+        Only this button sends, only to the stored chat id, and never on the
+        demo tenant, which is read only. A failed send changes no config.
+        """
+        if _rate_limited(f"agent-telegram-send:{self.client_address[0]}", 12, 60):
+            self._send_json(429, {"ok": False, "reason": "Rate limited."})
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send_json(401, {"ok": False, "reason": "Sign in to send a Telegram test message."})
+            return
+        form = self._read_form()
+        if not self._telegram_form_ok(form):
+            self._telegram_csrf_fail()
+            return
+        tenant_id = principal["tenant_id"]
+        if self._tenant_demo(tenant_id):
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                telegram_mod.disabled_for_demo()), status=303)
+            return
+        try:
+            result = telegram_mod.send_message(tenant_id, "Qa is live on Telegram.")
+        except Exception:
+            logger.exception("agent telegram send failed for tenant %s", tenant_id)
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                "The test message could not be sent. Nothing was changed."), status=303)
+            return
+        if result["ok"]:
+            self._redirect("/room/agent?notice=" + quote(
+                "Test message sent. If it does not appear, check the home chat id."), status=303)
+            return
+        self._redirect("/room/agent?error=1&notice=" + quote(
+            "The test message was not sent: " + result["reason"] + "."), status=303)
 
     def handle_agent_test(self) -> None:
         """POST /agent/test: one validated model call for the tenant's brain.
