@@ -92,3 +92,19 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8123/admin/invites)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8123/history)" = 401
           docker logs qafloor-ci
+
+  doc-freshness:
+    # A code change that breaks a documented fact turns CI red. The map covers
+    # the files inside this repo; the full fleet map runs locally from work/ops.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check doc facts against sources
+        run: python3 tools/doc-freshness/doc_freshness.py --root . --map tools/doc-freshness/doc-map.ci.json --check
