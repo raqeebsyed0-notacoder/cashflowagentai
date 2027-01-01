@@ -98,7 +98,8 @@ def _agent_list(steps: list[dict]) -> str:
         state = "up" if item else "not up yet"
         when = _when(item.get("at")) if item else "-"
         cards.append(
-            "<li class='agent-row'>"
+            "<li class='agent-row' style='animation-delay:"
+            f"{max(0, (number - 2)) * 450}ms'>"
             f"<span class='agent-num'>{number - 1}</span>"
             "<span class='agent-name'>" + _esc(name) + "</span>"
             f"<span class='agent-role'>{_esc(role)}</span>"
@@ -207,11 +208,17 @@ def birth_page(steps: list[dict], hire: dict, notice: str | None, *,
                   if error else "")
     return (
         "<section class='card'>"
+        "<style>"
+        ".agent-row{animation:rise .4s ease both;}"
+        "@keyframes rise{from{opacity:0;transform:translateY(4px)}"
+        "to{opacity:1;transform:none}}"
+        "</style>"
         "<p class='eyebrow'>The birth</p>"
         "<h1>A hire, born</h1>"
         "<p class='helper'>The sandbox opens, then the five agents come up one "
         "by one in chain order. Every step and every time below is a record "
-        "from this demo hire, not a timer.</p>"
+        "from this demo hire, not a timer; the animation only delays what the "
+        "record already says.</p>"
         "</section>"
         "<section class='card'>"
         "<p class='eyebrow'>The five agents</p>"
