@@ -504,6 +504,11 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/qa_hire/test_hire_core.py
 ├── src/cashflow/telegram_bot.py
 ├── tests/qa_telegram/test_telegram.py
+├── src/cashflow/web/static/qafloor-voice/voice.css
+├── src/cashflow/web/static/qafloor-voice/voice.js
+├── src/cashflow/web/voice.py
+├── tests/qa_sandbox/test_chain.py
+├── tests/qa_voice/test_voice.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

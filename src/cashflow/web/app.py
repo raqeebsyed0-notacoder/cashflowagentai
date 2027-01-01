@@ -92,6 +92,7 @@ from cashflow import billing  # noqa: E402
 from cashflow.web import settings as settings_ui  # noqa: E402
 from cashflow.web import dashboard as dashboard_ui  # noqa: E402
 from cashflow.web import login as login_ui, qf_demo  # noqa: E402
+from cashflow.web import voice as voice_ui  # noqa: E402
 
 logger = logging.getLogger("qafloor.web")
 
@@ -117,8 +118,8 @@ AURORA_DEMO_CSP = (
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
     "font-src 'self' https://fonts.gstatic.com; "
     "img-src 'self' data: https://images.unsplash.com; "
-    "media-src 'self'; connect-src 'self'; form-action 'self'; "
-    "frame-ancestors 'none'; base-uri 'none'"
+        "media-src 'self' blob:; connect-src 'self'; form-action 'self'; "
+        "frame-ancestors 'none'; base-uri 'none'"
 )
 # The Agent page is server-rendered from the aurora design with one local
 # stylesheet and no script. Its only cross-origin request is the Google Fonts
@@ -501,10 +502,11 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Content-Security-Policy": (
         "default-src 'self'; style-src 'self'; img-src 'self' data:; "
-        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        "media-src 'self' blob:; form-action 'self'; frame-ancestors 'none'; "
+        "base-uri 'none'"
     ),
     "Referrer-Policy": "no-referrer",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Permissions-Policy": "camera=(), microphone=(self), geolocation=()",
     "Cross-Origin-Embedder-Policy": "require-corp",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
@@ -1085,6 +1087,8 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_files_sample()
         elif path == "/admin/invites":
             self.handle_admin_invites_post()
+        elif path == "/voice/answer":
+            self.handle_voice_answer()
         elif path == "/chat":
             self.handle_chat_post()
         elif path == "/demo/chain/run":
@@ -2186,6 +2190,110 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, payload)
             return
         self._chat_page(record, brain=brain, csrf_token=expected)
+
+    def handle_voice_answer(self) -> None:
+        """POST /voice/answer with one recorded WAV.
+
+        The chain is STT, then the team, then TTS, in that order, all server
+        side. The answer the speech model reads is the team's answer string and
+        nothing else. The audio stays in memory for this response and is never
+        written to disk, logged or stored. A client that hangs up mid-flight
+        still gets a clean result: the work is not resumed and nothing is kept.
+        """
+        if _rate_limited(f"voice:{self.client_address[0]}", 12, 60):
+            self._send_json(429, {"ok": False, "reason": "rate_limited",
+                                 "reply": "Too many voice calls in a row. Wait a moment and press Call again."})
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send_json(401, {"ok": False, "reason": "no_session",
+                                  "reply": "Sign in first, then press Call."})
+            return
+        token = self._cookies().get(TENANT_COOKIE, "")
+        expected = qa_chat.csrf_for_session(token)
+        supplied = self.headers.get("X-CSRF-Token", "")
+        if not expected or not hmac.compare_digest(supplied, expected):
+            self._send_json(403, {"ok": False, "reason": "csrf",
+                                  "reply": "The page session expired. Reload the page and press Call again."})
+            return
+        content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if content_type not in ("audio/wav", "application/octet-stream", "audio/x-wav"):
+            self._send_json(415, {"ok": False, "reason": "not_audio",
+                                 "reply": "The recording was not sent as a WAV file."})
+            return
+        wav = self._read_limited_body(voice_ui.MAX_WAV_BYTES)
+        if wav is None:
+            self._send_json(413, {"ok": False, "reason": "too_long",
+                                  "reply": "The recording was too long. Try a shorter question."})
+            return
+        if not wav:
+            self._send_json(400, {"ok": False, "reason": "no_audio",
+                                  "reply": "I did not receive a recording. Press Call and try again."})
+            return
+        session_key = f"tenant-{principal['tenant_id']}"
+        try:
+            record = qa_chat.load_conversation(session_key)
+        except qa_chat.ChatStateError:
+            self._send_json(500, {"ok": False, "reason": "no_thread",
+                                  "reply": "The thread could not be read. Reload the page and try again."})
+            return
+        basis_obj = None
+        if record and record.get("basis"):
+            basis_obj = preflight.PreflightBasis.from_dict(record["basis"])
+        if basis_obj is None or not basis_obj.ready:
+            # Same gate as the text box: a voice call before a file is checked
+            # is a refusal, not an answer, and it spends no credit.
+            missing = (list(basis_obj.missing) if basis_obj else list(preflight.REQUIRED_METRICS))
+            self._send_json(200, {
+                "ok": False,
+                "reason": "no_basis",
+                "reply": ("Bring and check your file first, then press Call. "
+                          f"Still missing: {', '.join(preflight.missing_labels(missing))}. "
+                          "No credit was used."),
+                "missing": missing,
+                "audio_kept": False,
+            })
+            return
+        try:
+            brain = tenant_brain.summary(principal["tenant_id"])
+        except Exception:
+            brain = None
+        try:
+            result = voice_ui.answer_voice(
+                wav,
+                session_key=session_key,
+                brain=brain,
+                tenant_id=principal["tenant_id"],
+            )
+        except Exception:
+            # A voice bug must not drop the connection, and it must not keep
+            # audio: nothing was written and the upstream call is abandoned.
+            logger.exception("voice answer failed")
+            self._send_json(500, {"ok": False, "reason": "server",
+                                  "reply": "Voice hit a problem on our side. "
+                                           "The question was not changed and nothing was sent."})
+            return
+        payload: dict[str, object] = {
+            "ok": result.ok,
+            "reason": result.reason,
+            "transcript": result.transcript,
+            "reply": result.reply,
+            "figures": result.figures,
+            "mode": result.mode,
+            "tts_input_sha256": result.tts_input_sha256,
+            "tts_input_chars": result.tts_input_chars,
+            "audio_kept": False,
+        }
+        if result.ok and result.audio:
+            payload["audio_base64"] = base64.b64encode(result.audio).decode("ascii")
+            payload["audio_bytes"] = len(result.audio)
+        try:
+            self._send_json(200, payload)
+        except (BrokenPipeError, ConnectionResetError):
+            # The client hung up or closed the tab. The work is finished, the
+            # audio was never kept and nothing is logged with it.
+            logger.info("voice answer: the client closed before the response")
+            return
 
     # -- tenant pre-flight upload -------------------------------------------------- #
     def handle_preflight_upload(self) -> None:
@@ -3481,6 +3589,7 @@ class Handler(BaseHTTPRequestHandler):
                     ),
                     GENERATED_AT=datetime.now(timezone.utc).strftime("%d %B %Y, %H:%M UTC"),
                     HOST=socket.gethostname(),
+                    VOICE_WIDGET=voice_ui.widget_html(csrf, signed_in=True),
                 )
                 self._send(200, page)
                 return
