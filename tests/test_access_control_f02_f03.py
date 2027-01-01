@@ -98,7 +98,7 @@ def csrf_from(body: str) -> str:
 
 
 def accept_invite(client: Client, email: str, token: str,
-                  password: str | None = None) -> Response:
+                  password: str = PASSWORD) -> Response:
     """Accept an invite the way a browser does: GET the page, then POST its token.
 
     Returns the POST response. The client keeps the visitor cookie and the
@@ -333,6 +333,147 @@ def test_invite_accept_rejects_another_visitors_token(env):
         headers={"Cookie": victim_cookie},
     )
     assert own.status == 302, own.body[:300]
+
+
+# ---------------------------------------------------------------------------
+# FP-06: the failed-login re-render, the one shared 401 gate, and no
+# passwordless invite accept (U-011, U-027, U-028, U-031, U-040)
+# ---------------------------------------------------------------------------
+
+
+def test_failed_tenant_login_rerenders_login_with_email_and_error(env):
+    """A wrong tenant password answers 200 with the sign-in page, the email
+    kept and the error above the form. It does not answer a bare 401."""
+    client = Client(env["port"])
+    page = client.request("GET", "/login")
+    assert page.status == 200
+    token = csrf_from(page.body)
+
+    response = client.form("POST", "/login", {
+        "email": "director@example.com",
+        "password": "wrong-password",
+        "csrf_token": token,
+    })
+    assert response.status == 200, response.body[:300]
+    assert "Invalid email or password." in response.body
+    assert 'role="alert"' in response.body
+    # The address is kept so the visitor does not retype it.
+    assert 'value="director@example.com"' in response.body
+    # Both cards and both CSRF fields survive the re-render.
+    assert response.body.count('name="csrf_token"') == 2
+    assert 'id="director_token" name="director_token" type="password"' in response.body
+    # No session was minted and no cookie was set.
+    assert "qafloor_tenant_session=" not in " ".join(response.cookies)
+    assert "cashflow_director=" not in " ".join(response.cookies)
+
+
+def test_failed_director_login_rerenders_login(env):
+    """The director path loses the token, not the form, and keeps no session."""
+    client = Client(env["port"])
+    page = client.request("GET", "/login")
+    token = csrf_from(page.body)
+
+    response = client.form("POST", "/login", {
+        "director_token": "not-the-credential",
+        "csrf_token": token,
+    })
+    assert response.status == 200, response.body[:300]
+    assert "Invalid director token." in response.body
+    assert response.body.count('name="csrf_token"') == 2
+    assert "cashflow_director=" not in " ".join(response.cookies)
+
+
+def test_dashboard_anonymous_goes_to_login(env):
+    """An anonymous deep link lands on the sign-in page, not a bare 401."""
+    client = Client(env["port"])
+    response = client.request("GET", "/dashboard")
+    assert response.status == 302, response.body[:200]
+    assert response.headers.get("location") == "/login"
+
+    login = client.request("GET", "/login")
+    assert login.status == 200
+    assert 'id="email" name="email" type="email"' in login.body
+    assert "Open sample demo, no login" in login.body
+
+
+def test_dashboard_signed_in_goes_to_room(env):
+    """A signed-in visitor is not bounced to the sign-in page."""
+    client = _tenant_director(env)
+    response = client.request("GET", "/dashboard")
+    assert response.status == 302, response.body[:200]
+    assert response.headers.get("location") == "/room"
+
+
+TENANT_ROUTES = [
+    "/chat",
+    "/settings",
+    "/room/agent",
+    "/export",
+    "/room",
+    "/preflight/template.csv",
+]
+
+
+@pytest.mark.parametrize("path", TENANT_ROUTES)
+def test_tenant_routes_share_one_401_gate(env, path):
+    """Every signed-in tenant route returns the same branded gate, with a
+    /login link and copy that is true for a tenant and not a director line."""
+    anonymous = Client(env["port"])
+    response = anonymous.request("GET", path)
+    assert response.status == 401, (path, response.body[:300])
+    body = response.body
+    # One shared shell: real title, real viewport, the Qafloor page.
+    assert "<title>Qafloor" in body, path
+    assert 'name="viewport" content="width=device-width, initial-scale=1"' in body, path
+    # Not the old bare server error.
+    assert "401 unauthorized" not in body, path
+    # Not the operator copy on a tenant route.
+    assert "Director session cookie required" not in body, path
+    # A plain explanation and a way back to sign in.
+    assert "Sign in to continue." in body, path
+    assert 'href="/login"' in body, path
+
+
+def test_operator_routes_401_with_director_copy(env):
+    """The operator-only routes still tell the truth: a director sign-in."""
+    client = Client(env["port"])
+    invoice_id = web_app.Handler.session.invoice.id
+    for path in ["/review", f"/approval/{invoice_id}"]:
+        response = client.request("GET", path)
+        assert response.status == 401, (path, response.body[:300])
+        assert "Director sign-in required." in response.body, path
+        assert 'href="/login"' in response.body, path
+        assert "Operator sign-in required" not in response.body, path
+
+
+def test_invite_accept_without_password_returns_400_and_does_not_consume(env):
+    """The invite token alone never opens a session: a missing password is a
+    400 and the invite stays unused."""
+    client = Client(env["port"])
+    page = client.request(
+        "GET", f"/invite/accept?email=director@example.com"
+               f"&token={quote(env['invite']['token'])}"
+    )
+    assert page.status == 200
+    token_field = csrf_from(page.body)
+
+    response = client.form("POST", "/invite/accept", {
+        "email": "director@example.com",
+        "token": env["invite"]["token"],
+        "csrf_token": token_field,
+    })
+    assert response.status == 400, response.body[:300]
+    assert "password" in response.body.lower()
+
+    # The same token still works with a password, so nothing was consumed.
+    fresh = Client(env["port"])
+    accepted = accept_invite(fresh, "director@example.com",
+                            env["invite"]["token"], PASSWORD)
+    assert accepted.status == 302, accepted.body[:300]
+
+    # And the account now has the password and can sign in.
+    login = login_tenant(Client(env["port"]), "director@example.com", PASSWORD)
+    assert login.status == 302, login.body[:200]
 
 
 def test_invite_accept_valid_flow_passes(env):

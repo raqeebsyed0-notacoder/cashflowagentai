@@ -150,11 +150,11 @@ def test_demo_get_does_not_write_a_chat_record(env):
     assert before == after
 
 
-def test_room_requires_sign_in_and_dashboard_redirects(env):
+def test_room_requires_sign_in_and_dashboard_goes_to_login(env):
     port, _ = env
     status, body, _, _ = _call(port, "GET", "/room")
     assert status == 401
     assert "401" in body
     status, _, headers, _ = _call(port, "GET", "/dashboard")
     assert status == 302
-    assert headers.get("location") == "/room"
+    assert headers.get("location") == "/login"

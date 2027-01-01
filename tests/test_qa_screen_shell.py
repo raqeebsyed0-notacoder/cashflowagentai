@@ -85,8 +85,10 @@ def csrf(body: str) -> str:
 
 def test_unauthorized_pages_carry_the_mobile_shell(live: int) -> None:
     for path, message in (
-        ("/room", "Sign in first."),
-        ("/history", "Sign in first."),
+        # /room and /history are mixed visitor pages: the gate copy must not
+        # tell a tenant that a director cookie is required.
+        ("/room", "Sign in to continue."),
+        ("/history", "Sign in to continue."),
         ("/admin/invites", "Director sign-in required."),
     ):
         status, _headers, body = get(live, path)
@@ -145,14 +147,21 @@ def test_director_sign_in_still_works(live: int) -> None:
     assert "<title>qafloor — director approval</title>" in room
 
 
-def test_wrong_director_token_is_a_clean_401(live: int) -> None:
+def test_wrong_director_token_rerenders_the_sign_in_page(live: int) -> None:
+    """A failed director submit re-renders /login with the error, not a bare
+    401 shell, and mints no session (U-011)."""
     status, _headers, page = get(live, "/login")
+    assert status == 200
     token = csrf(page)
 
-    status, _headers, body = post_form(
+    status, headers, body = post_form(
         live, "/login", {"director_token": "not-the-credential", "csrf_token": token}
     )
-    assert status == 401, status
+    assert status == 200, status
     assert "Invalid director token." in body
-    assert 'name="viewport" content="width=device-width, initial-scale=1"' in body
-    assert "<title>Qafloor — sign in required</title>" in body
+    assert 'id="director_token" name="director_token" type="password"' in body
+    assert 'id="email" name="email" type="email"' in body
+    # Not the refusal shell and not the approval room.
+    assert "401 — sign in required" not in body
+    assert "<title>qafloor — director approval</title>" not in body
+    assert "cashflow_director=" not in headers.get("set-cookie", "")

@@ -171,13 +171,16 @@ def test_accept_with_password_then_login(env):
 
     # A wrong password is refused and a correct one signs in.
     token, visitor = login_csrf(port)
-    status, _, _ = call(
+    status, body, _ = call(
         port, "POST", "/login",
         {"email": "guest@example.com", "password": "wrong-password",
          "csrf_token": token},
         form=True, cookie=visitor,
     )
-    assert status == 401
+    # A wrong password re-renders /login with 200 and the error (U-011), and
+    # mints no session.
+    assert status == 200
+    assert "Invalid email or password." in body
 
     token, visitor = login_csrf(port)
     status, _, cookies = call(

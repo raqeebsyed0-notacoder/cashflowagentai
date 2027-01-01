@@ -106,7 +106,10 @@ def test_agent_page_requires_sign_in(env):
     status, body, headers, _ = call(port, "GET", "/room/agent")
     assert status == 401, status
     assert "401" in body
-    assert "Sign in with your tenant invite" in body
+    # The shared gate: one copy for tenant and director visitors, and a way
+    # back to sign in (U-027, U-028, U-031).
+    assert "Sign in to continue." in body
+    assert 'href="/login"' in body
     # No tenant content on an anonymous reply.
     assert "Identity and rules" not in body
     assert "Playbooks" not in body

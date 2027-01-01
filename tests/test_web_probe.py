@@ -213,7 +213,9 @@ def test_login_issues_httponly_cookie_that_grants_the_screen(probe) -> None:
     assert 'name="csrf_token" value="' in page.body, "form must carry a CSRF token"
 
 
-def test_login_with_wrong_token_is_401(probe) -> None:
+def test_login_with_wrong_token_rerenders_login(probe) -> None:
+    """A failed director submit re-renders /login with the error (U-011) and
+    issues no session cookie."""
     client, _, _ = probe
     page = client.request("GET", "/login")
     assert page.status == 200
@@ -224,7 +226,9 @@ def test_login_with_wrong_token_is_401(probe) -> None:
         "POST", "/login",
         {"director_token": "not-the-token", "csrf_token": token},
     )
-    assert response.status == 401
+    assert response.status == 200
+    assert "Invalid director token." in response.body
+    assert 'id="director_token"' in response.body
     assert "set-cookie" not in response.headers, "a failed login must not issue a session cookie"
 
 

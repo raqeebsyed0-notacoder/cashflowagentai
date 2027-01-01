@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -218,7 +219,9 @@ def drill(data: Path) -> dict:
             tid = t.get("id") or t.get("tenant_id")
             inv = store.invite_user(tid, f"{name}@example.com", "director")
             token = inv.get("token") or inv.get("invite_token")
-            sess = store.accept_invite(token)
+            sess = store.accept_invite(
+                token,
+                password=os.urandom(24).hex())
             tenants[name] = {"tenant_id": tid, "session_token": sess["session_token"]}
         store.close()
 

@@ -34,12 +34,14 @@ def _notice(error: str) -> str:
     return f'<p class="error" role="alert">{_esc(text)}</p>'
 
 
-def render_login_page(*, csrf: str, error: str = "") -> str:
+def render_login_page(*, csrf: str, error: str = "", email: str = "") -> str:
     """Render the sign-in page.
 
     ``csrf`` is the session token, placed in both forms. ``error`` is a fixed
-    sentence from app.py, never request input. A GET returns 200; a failed
-    POST re-renders the same page with the sentence shown above the cards.
+    sentence from app.py, never request input. ``email`` is the address the
+    visitor typed on a failed submit, kept in the tenant field so they do not
+    retype it. A GET returns 200; a failed POST re-renders the same page with
+    the sentence shown above the cards.
     """
     try:
         template = TEMPLATE_PATH.read_text(encoding="utf-8")
@@ -47,6 +49,7 @@ def render_login_page(*, csrf: str, error: str = "") -> str:
         raise RuntimeError("login template is missing") from exc
     page = template.replace("{{CSRF}}", _esc(csrf))
     page = page.replace("{{ERROR}}", _notice(error))
+    page = page.replace("{{EMAIL}}", _esc(email))
     leftover = re.findall(r"\{\{[A-Z0-9_]+\}\}", page)
     if leftover:
         raise ValueError(f"unresolved login page tokens: {sorted(set(leftover))}")

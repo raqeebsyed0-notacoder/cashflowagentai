@@ -165,11 +165,13 @@ def test_dashboard_chat_posts_json_with_csrf(env):
     assert record and len(record["messages"]) == 2
 
 
-def test_redirects_lead_to_room(env):
+def test_anonymous_dashboard_redirects_to_login(env):
+    """An anonymous deep link lands on sign in, not on the bare room shell.
+    A signed-in visitor still goes to /room (see FP-06 tests)."""
     port, _ = env
     for path in ("/dashboard/", "/dashboard"):
         status, _, headers, _ = call(port, "GET", path)
-        assert status == 302 and headers.get("location") == "/room", (path, status)
+        assert status == 302 and headers.get("location") == "/login", (path, status)
 
 
 def test_dashboard_assets_serve(env):

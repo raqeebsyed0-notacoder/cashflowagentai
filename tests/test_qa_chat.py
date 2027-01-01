@@ -467,7 +467,10 @@ def test_chat_requires_a_tenant_session(env):
     anonymous = Client(port)
     status, page, _ = anonymous.get("/chat")
     assert status == 401
-    assert "Sign in with your tenant invite" in page
+    # Same gate as /room/agent: branded, /login link, no director copy.
+    assert "Sign in to continue." in page
+    assert 'href="/login"' in page
+    assert "401 unauthorized" not in page
     status, data, _ = anonymous.json("/chat", {"message": "hello", "csrf_token": "x"})
     assert status == 401
 

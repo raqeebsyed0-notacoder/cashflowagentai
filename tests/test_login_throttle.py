@@ -118,10 +118,13 @@ def test_login_throttle_is_per_account_not_per_shared_ip(env):
     make_user(env, locked, PASSWORD)
     make_user(env, other, PASSWORD)
 
-    # Ten bad passwords for one account, all from this one IP.
+    # Ten bad passwords for one account, all from this one IP. A failed
+    # login re-renders /login with 200 and the error (U-011), but the attempt
+    # is still counted by the account bucket.
     for _ in range(10):
-        status, _, _ = login(port, locked, "wrong-password")
-        assert status == 401, status
+        status, body, _ = login(port, locked, "wrong-password")
+        assert status == 200, status
+        assert "Invalid email or password." in body
     status, body, _ = login(port, locked, "wrong-password")
     assert status == 429, body
 
@@ -148,10 +151,12 @@ def test_login_throttle_ip_budget_is_separate_from_account(env):
     make_user(env, locked, PASSWORD)
     make_user(env, other, PASSWORD)
 
-    # Hammer one account so its own account bucket fills.
+    # Hammer one account so its own account bucket fills. Same as above:
+    # 200 is the re-render, not a success.
     for _ in range(10):
-        status, _, _ = login(port, locked, "wrong-password")
-        assert status == 401, status
+        status, body, _ = login(port, locked, "wrong-password")
+        assert status == 200, status
+        assert "Invalid email or password." in body
 
     # Then spray many distinct accounts from the same IP so the per-IP
     # budget fills without tripping any single account bucket.
@@ -160,8 +165,10 @@ def test_login_throttle_ip_budget_is_separate_from_account(env):
             port, f"spray-{index}-{port}@example.com", "wrong-password"
         )
         # The per-IP budget fills during this spray; once full the extra
-        # attempts are 429, which is the behaviour being tested.
-        assert status in (401, 429), status
+        # attempts are 429, which is the behaviour being tested. A wrong
+        # password re-renders /login with 200 (U-011), so 200 is a counted
+        # failure, not a success.
+        assert status in (200, 429), status
 
     # The untouched account from the same IP is now blocked by the IP
     # budget, not by its own account bucket.
@@ -182,13 +189,14 @@ def test_login_throttle_does_not_leak_between_director_and_tenant(env):
     # buckets, so the real director credential is unaffected.
     for attempt in range(10):
         token, visitor = login_csrf(port)
-        status, _, _ = call(
+        status, body, _ = call(
             port, "POST", "/login",
             {"director_token": f"wrong-{attempt}",
              "csrf_token": token},
             form=True, cookie=visitor,
         )
-        assert status == 401, status
+        assert status == 200, status
+        assert "Invalid director token." in body
 
     # A tenant login from the same IP still works.
     status, _, cookies = login(port, other, PASSWORD)

@@ -36,7 +36,8 @@ def load_test(users: int = 15) -> dict:
         t = store.create_tenant(f"judge-{i+1}", daily_qa_quota=20, ttl_days=30)
         tid = t["id"] if "id" in t else t["tenant_id"]
         inv = store.invite_user(tid, f"judge{i+1}@example.com", "director")
-        sess = store.accept_invite(inv["token"] if "token" in inv else inv["invite_token"])
+        sess = store.accept_invite(inv["token"] if "token" in inv else inv["invite_token"],
+                            password=os.urandom(24).hex())
         tenants.append((tid, sess["session_token"]))
     start = time.time(); errors = []
     def work(idx_tid_sess):

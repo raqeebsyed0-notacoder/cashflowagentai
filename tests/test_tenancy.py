@@ -63,7 +63,7 @@ def make_tenant(store, name="Acme", quota=3, ttl_days=30):
 
 def join(store, tenant_id, email, role):
     invite = store.invite_user(tenant_id, email, role)
-    return store.accept_invite(invite["token"])
+    return store.accept_invite(invite["token"], password="tenant-password-123")
 
 
 # --------------------------------------------------------------------- basics
@@ -109,9 +109,9 @@ def test_accept_invite_email_mismatch_denied_and_token_not_burned(store):
     tenant = make_tenant(store)
     invite = store.invite_user(tenant["id"], "a@example.com", "viewer")
     with pytest.raises(PermissionDenied):
-        store.accept_invite(invite["token"], email="b@example.com")
+        store.accept_invite(invite["token"], email="b@example.com", password="tenant-password-123")
     # Failed attempt did not consume the single-use token.
-    member = store.accept_invite(invite["token"], email="a@example.com")
+    member = store.accept_invite(invite["token"], email="a@example.com", password="tenant-password-123")
     assert member["role"] == "viewer"
 
 
@@ -120,11 +120,11 @@ def test_accept_invite_email_mismatch_denied_and_token_not_burned(store):
 def test_invite_reuse_rejected(store):
     tenant = make_tenant(store)
     invite = store.invite_user(tenant["id"], "a@example.com", "owner")
-    store.accept_invite(invite["token"])
+    store.accept_invite(invite["token"], password="tenant-password-123")
     with pytest.raises(InvalidToken):
-        store.accept_invite(invite["token"])
+        store.accept_invite(invite["token"], password="tenant-password-123")
     with pytest.raises(InvalidToken):
-        store.accept_invite("never-issued")
+        store.accept_invite("never-issued", password="tenant-password-123")
 
 
 def test_invite_expiry(store, clock):
@@ -132,7 +132,7 @@ def test_invite_expiry(store, clock):
     invite = store.invite_user(tenant["id"], "a@example.com", "viewer", ttl_hours=1)
     clock.advance(3601)
     with pytest.raises(Expired):
-        store.accept_invite(invite["token"])
+        store.accept_invite(invite["token"], password="tenant-password-123")
 
 
 def test_tokens_stored_hashed_only(tmp_path, clock):
@@ -140,7 +140,7 @@ def test_tokens_stored_hashed_only(tmp_path, clock):
     store = TenantStore(db, clock=clock)
     tenant = make_tenant(store)
     invite = store.invite_user(tenant["id"], "a@example.com", "owner")
-    member = store.accept_invite(invite["token"])
+    member = store.accept_invite(invite["token"], password="tenant-password-123")
     store.close()
     raw = sqlite3.connect(db)
     invite_hash = raw.execute("SELECT token_hash FROM invites").fetchone()[0]
@@ -244,7 +244,7 @@ def test_tenant_expiry_blocks_auth_invite_accept_and_quota(store, clock):
     with pytest.raises(Expired):
         store.authorize(member["session_token"], tenant["id"])
     with pytest.raises(Expired):
-        store.accept_invite(late_invite["token"])
+        store.accept_invite(late_invite["token"], password="tenant-password-123")
     with pytest.raises(Expired):
         store.consume_quota(tenant["id"])
 
@@ -435,3 +435,21 @@ def test_postgres_schema_tenant_id_and_rls_on_every_table():
     assert not re.search(r"CREATE POLICY \w+ ON audit_log\s+FOR (UPDATE|DELETE)",
                          sql)
     assert "current_setting('app.tenant_id', true)" in sql
+
+
+# ------------------------------------------------------------- password required
+
+def test_accept_invite_requires_a_password(store):
+    """The invite token alone never opens a session without a password, and a
+    missing password does not burn the token."""
+    tenant = store.create_tenant("Acme", ttl_days=30)
+    invite = store.invite_user(tenant["id"], "a@example.com", "director")
+
+    with pytest.raises(ValueError):
+        store.accept_invite(invite["token"])
+
+    # The token is still unused, so a correct retry works.
+    member = store.accept_invite(invite["token"], password="tenant-password-123")
+    assert member["email"] == "a@example.com"
+    assert member["role"] == "director"
+

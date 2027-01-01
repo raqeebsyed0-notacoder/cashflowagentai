@@ -622,8 +622,13 @@ def html_escape(value: str) -> str:
 # --------------------------------------------------------------------------- #
 # template rendering
 # --------------------------------------------------------------------------- #
+_FOOTER_PARTIAL = (TEMPLATES_DIR / "_footer.html").read_text(encoding="utf-8")
+
+
 def render_template(name: str, **ctx) -> str:
     raw = (TEMPLATES_DIR / name).read_text(encoding="utf-8")
+    # Shared footer partial: one source of truth for every static template.
+    raw = raw.replace("@FOOTER@", _FOOTER_PARTIAL)
     # Repeatedly replace @TOKEN@ patterns until stable, to handle cases where
     # a value inserted by a later key contains @EARLIER_KEY@ patterns (e.g.
     # DECISION_FORM_HTML with @INVOICE_ID@ embedded, inserted after @INVOICE_ID@
@@ -836,9 +841,7 @@ class Handler(BaseHTTPRequestHandler):
             # stranger cannot enumerate the route, and it spends no credit.
             principal = self._signed_in_tenant()
             if principal is None:
-                self._send(401, "<html><body><h1>401 unauthorized</h1>"
-                               "<p>Sign in with your tenant invite to download "
-                               "the template.</p></body></html>")
+                self._send_401("Sign in to continue.")
                 return
             self._send(200, preflight.TEMPLATE_CSV, "text/csv; charset=utf-8",
                        headers={"Content-Disposition":
@@ -877,7 +880,12 @@ class Handler(BaseHTTPRequestHandler):
                            "</body></html>",
                        headers={"Allow": "GET"})
         elif path == "/dashboard" or path.startswith("/dashboard/"):
-            self._redirect("/room")
+            if self._signed_in_tenant() is not None:
+                self._redirect("/room")
+            else:
+                # An anonymous deep link lands on the sign-in page, not on a
+                # bare 401 shell: the page carries both forms and the demo.
+                self._redirect("/login")
         elif path.lstrip("/") in LANDING_ROOT_FILES:
             self._serve_landing_root_file(path.lstrip("/"))
         elif path.startswith("/assets/"):
@@ -1115,16 +1123,12 @@ class Handler(BaseHTTPRequestHandler):
         """
         self._send(
             401,
-            '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            '<title>Qafloor — sign in required</title>'
-            '<link rel="stylesheet" href="/static/room.css">'
-            "</head><body><main class=\"login-wrap\">"
-            "<p class=\"eyebrow\">Qafloor</p>"
-            "<h1>401 — sign in required</h1>"
-            f"<p>{message}</p>"
-            f"<p><a href=\"{link}\">{link_label}</a></p>"
-            "</main></body></html>",
+            render_template(
+                "401.html",
+                MESSAGE=message,
+                LINK=link,
+                LINK_LABEL=link_label,
+            ),
         )
 
     # -- auth and CSRF gates ------------------------------------------------- #
@@ -1194,10 +1198,12 @@ class Handler(BaseHTTPRequestHandler):
         expected_hash = director_credential_hash()
         supplied = cookies.get(DIRECTOR_COOKIE, "")
         if not expected_hash or not supplied:
-            self._send_401("Director session cookie required. Sign in first.")
+            # Role-agnostic: the visitor may be a tenant or a director and
+            # neither is told the other's credential is required.
+            self._send_401("Sign in to continue.")
             return False
         if not director_session_valid(supplied):
-            self._send_401("Invalid director session token.")
+            self._send_401("Sign in to continue.")
             return False
         return True
 
@@ -1644,10 +1650,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle_chat_get(self) -> None:
         principal = self._signed_in_tenant()
         if principal is None:
-            self._send(401, "<html><body><h1>401 unauthorized</h1>"
-                           "<p>Sign in with your tenant invite to chat with Qa.</p>"
-                           "<p><a href='/invite'>Get an invite link</a></p>"
-                           "</body></html>")
+            self._send_401("Sign in to continue.")
             return
         session_key=f"tenant-{principal['tenant_id']}"
         # A page view never creates or writes a chat record. The CSRF token is
@@ -1664,9 +1667,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         principal = self._signed_in_tenant()
         if principal is None:
-            self._send(401, "<html><body><h1>401 unauthorized</h1>"
-                           "<p>Sign in with your tenant invite to chat with Qa.</p>"
-                           "</body></html>")
+            self._send_401("Sign in to continue.")
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -1837,9 +1838,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         principal = self._signed_in_tenant()
         if principal is None:
-            self._send(401, "<html><body><h1>401 unauthorized</h1>"
-                           "<p>Sign in with your tenant invite to check a file.</p>"
-                           "</body></html>")
+            self._send_401("Sign in to continue.")
             return
         raw = self._read_limited_body(self.IMPORT_MAX_BYTES)
         if raw is None:
@@ -1917,10 +1916,7 @@ class Handler(BaseHTTPRequestHandler):
             store.expire_due_tenants()
             principal = self._signed_in_tenant()
             if principal is None:
-                self._send(401, "<html><body><h1>401 unauthorized</h1>"
-                               "<p>Sign in with your tenant invite to see your hire.</p>"
-                               "<p><a href='/invite'>Get an invite link</a></p>"
-                               "</body></html>")
+                self._send_401("Sign in to continue.")
                 return
             state = store.hire_status(principal["tenant_id"])
             notice = store.hire_notice(principal["tenant_id"])
@@ -1936,9 +1932,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         principal = self._signed_in_tenant()
         if principal is None:
-            self._send(401, "<html><body><h1>401 unauthorized</h1>"
-                           "<p>Sign in with your tenant invite to start a hire.</p>"
-                           "</body></html>")
+            self._send_401("Sign in to continue.")
             return
         if principal["role"] not in ("owner", "director"):
             self._send(403, "<html><body><h1>403 forbidden</h1>"
@@ -2002,10 +1996,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         principal = self._signed_in_tenant()
         if principal is None:
-            self._send(401, "<html><body><h1>401 unauthorized</h1>"
-                           "<p>Sign in with your tenant invite to download your data.</p>"
-                           "<p><a href='/invite'>Get an invite link</a></p>"
-                           "</body></html>")
+            self._send_401("Sign in to continue.")
             return
         if principal["role"] not in ("owner", "director"):
             self._send(403, "<html><body><h1>403 forbidden</h1>"
@@ -2040,8 +2031,7 @@ class Handler(BaseHTTPRequestHandler):
                            "<p>This tenant no longer exists.</p></body></html>")
             return
         except (Expired, TenantInactive):
-            self._send(401, "<html><body><h1>401 unauthorized</h1>"
-                           "<p>This tenant is expired or disabled.</p></body></html>")
+            self._send_401("This tenant is expired or disabled.")
             return
         finally:
             store.close()
@@ -2088,10 +2078,7 @@ class Handler(BaseHTTPRequestHandler):
     def _settings_principal(self):
         principal = self._signed_in_tenant()
         if principal is None:
-            self._send(401, "<html><body><h1>401 unauthorized</h1>"
-                           "<p>Sign in with your tenant invite to manage your model brain.</p>"
-                           "<p><a href='/invite'>Get an invite link</a></p>"
-                           "</body></html>")
+            self._send_401("Sign in to continue.")
         return principal
 
     def _settings_notice(self, key: str) -> str:
@@ -2705,10 +2692,7 @@ class Handler(BaseHTTPRequestHandler):
         """
         principal = self._signed_in_tenant()
         if principal is None:
-            self._send(401, "<html><body><h1>401 unauthorized</h1>"
-                           "<p>Sign in with your tenant invite to open the Agent page.</p>"
-                           "<p><a href='/invite'>Get an invite link</a></p>"
-                           "</body></html>")
+            self._send_401("Sign in to continue.")
             return
         tenant_id = principal["tenant_id"]
         params = parse_qs(urlparse(self.path).query)
@@ -3271,23 +3255,20 @@ class Handler(BaseHTTPRequestHandler):
         email = form.get("email", "")
         password = form.get("password")
         confirm = form.get("confirm")
-        if "password" in form:
-            # The sign-up page always carries both fields. A missing or
-            # mismatched password is refused, never silently skipped.
-            if not password or not confirm or password != confirm:
-                self._send(
-                    400,
-                    admin_invites.invite_accept_page(
-                        email=email, token=token, csrf_token=self._csrf(),
-                        error="Passwords must be at least 8 characters and match.",
-                    ),
-                )
-                return
-        else:
-            # Legacy API callers without the new field keep the old behaviour:
-            # they open a session and set no password. The web sign-up page
-            # always requires one.
-            password = None
+        if "password" not in form or not password or not confirm or password != confirm:
+            # No passwordless accept: the invite token alone must never open a
+            # session without a password. A missing field is a 400, not a skip.
+            if not password or not confirm:
+                error = "A password and its confirmation are required to accept this invite."
+            else:
+                error = "Passwords must be at least 8 characters and match."
+            self._send(
+                400,
+                admin_invites.invite_accept_page(
+                    email=email, token=token, csrf_token=self._csrf(),
+                    error=error),
+            )
+            return
         store = _tenant_store()
         if store is None:
             self._send(503, "<h1>503 invite onboarding not configured</h1>"); return
@@ -3353,12 +3334,13 @@ class Handler(BaseHTTPRequestHandler):
         )
         self._send(200, body)
 
-    def handle_login_get(self, error: str = "") -> None:
+    def handle_login_get(self, error: str = "", email: str = "") -> None:
         """GET /login: the aurora glass sign-in page.
 
         The page is read only here. The POST handles credential checks, the
         session cookie and the redirect to /room; a failed submit re-renders
-        this page with a fixed sentence above the forms.
+        this page with a fixed sentence above the forms and keeps the address
+        the visitor typed.
 
         The form carries a token bound to this visitor's pre-session cookie,
         which is issued on the first visit. A token from one visitor's /login
@@ -3379,6 +3361,7 @@ class Handler(BaseHTTPRequestHandler):
             login_ui.render_login_page(
                 csrf=csrf,
                 error=error,
+                email=email,
             ),
             csp=AURORA_DEMO_CSP,
             cookies=set_cookie or None,
@@ -3406,10 +3389,10 @@ class Handler(BaseHTTPRequestHandler):
         if not email and not password and not token:
             # An empty submit used to fall through to the director check and
             # come back as "Invalid director token". Say what is missing.
-            self.handle_login_get("Enter your email and password.")
+            self.handle_login_get("Enter your email and password.", email=email)
             return
         if bool(email) != bool(password) and not token:
-            self.handle_login_get("Enter your email and password.")
+            self.handle_login_get("Enter your email and password.", email=email)
             return
         if token and not email and not password:
             self.handle_director_login(form)
@@ -3428,7 +3411,10 @@ class Handler(BaseHTTPRequestHandler):
         if not verify_director_credential(token):
             _login_record_failure(key)
             _login_record_ip_failure(ip_key)
-            self._send_401("Invalid director token.")
+            # Re-render the sign-in page with the sentence above the cards.
+            # The page is a GET-shaped render, so it answers 200: the submit
+            # failed, but the form is still there and the visitor can try again.
+            self.handle_login_get("Invalid director token.")
             return
         _login_clear(key)
         # Set the session cookie: HTTP-only, SameSite=Strict, with the same
@@ -3472,7 +3458,9 @@ class Handler(BaseHTTPRequestHandler):
         if result is None:
             _login_record_failure(key)
             _login_record_ip_failure(ip_key)
-            self._send_401("Invalid email or password.")
+            # Re-render the sign-in page with the sentence above the cards and
+            # the address kept, so a typo is fixed without retyping it.
+            self.handle_login_get("Invalid email or password.", email=email)
             return
         _login_clear(key)
         self._send_tenant_session(result, "/room")

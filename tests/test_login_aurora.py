@@ -131,16 +131,25 @@ def test_director_sign_in_still_redirects(live):
     assert headers.get("set-cookie", "").startswith("cashflow_director=")
 
 
-def test_wrong_director_token_is_a_clean_401(live):
+def test_wrong_director_token_rerenders_login_with_the_error(live):
+    """A failed submit re-renders the sign-in page, not a bare 401 shell."""
     status, _headers, page = get(live, "/login")
     token = csrf(page)
 
-    status, _headers, body = post_form(
+    status, headers, body = post_form(
         live, "/login", {"director_token": "not-the-credential", "csrf_token": token}
     )
-    assert status == 401
+    assert status == 200, body[:300]
     assert "Invalid director token." in body
-    assert 'name="viewport" content="width=device-width, initial-scale=1"' in body
+    assert 'role="alert"' in body
+    # The form is intact: both cards and both CSRF fields are still there.
+    assert body.count('name="csrf_token"') == 2
+    assert 'id="email" name="email" type="email"' in body
+    assert 'id="director_token" name="director_token" type="password"' in body
+    # No session was minted and the page still carries its own CSP.
+    assert "cashflow_director=" not in headers.get("set-cookie", "")
+    assert "frame-ancestors 'none'" in headers.get("content-security-policy", "")
+    assert 'name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"' in body
 
 
 def test_empty_submit_shows_the_sentence_and_keeps_the_forms(live):

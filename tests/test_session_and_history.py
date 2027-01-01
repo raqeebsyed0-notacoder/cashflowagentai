@@ -253,8 +253,10 @@ def test_login_throttle_is_per_account_not_per_ip(env) -> None:
         ).status
 
     # Ten wrong attempts for this credential, then the next one is throttled.
+    # A failed director submit re-renders /login with 200 (U-011); the bucket
+    # still fills, so the 11th attempt is 429.
     for _ in range(web._LOGIN_FAIL_LIMIT):
-        assert attempt("wrong-token-for-lockout") == 401
+        assert attempt("wrong-token-for-lockout") == 200
     assert attempt("wrong-token-for-lockout") == 429, (
         "repeated failures for one account must lock that account"
     )
@@ -265,7 +267,7 @@ def test_login_throttle_is_per_account_not_per_ip(env) -> None:
     # Another credential is unaffected by the first account's lockout.
     assert attempt("wrong-token-for-lockout") == 429
     for _ in range(web._LOGIN_FAIL_LIMIT):
-        assert attempt(OTHER_DIRECTOR) == 401
+        assert attempt(OTHER_DIRECTOR) == 200
 
 
 def test_tenant_lockout_does_not_touch_another_tenant(env) -> None:
@@ -282,7 +284,8 @@ def test_tenant_lockout_does_not_touch_another_tenant(env) -> None:
         ).status
 
     for _ in range(web._LOGIN_FAIL_LIMIT):
-        assert attempt("locked@example.com", "wrong-password") == 401
+        # A failed tenant login re-renders /login with 200 and the error.
+        assert attempt("locked@example.com", "wrong-password") == 200
     assert attempt("locked@example.com", "wrong-password") == 429
 
     # A different tenant can still sign in from the same client.

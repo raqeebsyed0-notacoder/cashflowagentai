@@ -82,7 +82,7 @@ def make_tenant(store, name="Acme", quota=5):
 
 def join(store, tenant_id, email="owner@example.com", role="owner"):
     invite = store.invite_user(tenant_id, email, role)
-    return store.accept_invite(invite["token"])
+    return store.accept_invite(invite["token"], password="tenant-password-123")
 
 
 def fill_sandbox(store, tenant_id, clock):

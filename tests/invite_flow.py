@@ -19,7 +19,7 @@ TENANT_COOKIES = ("qafloor_tenant_session=", "qafloor_tenant_id=")
 
 
 def accept_invite(port: int, email: str, token: str,
-                  password: str | None = None,
+                  password: str = "test-password-123",
                   confirm: str | None = None) -> tuple[int, str, str]:
     """Accept an invite the way a browser does.
 

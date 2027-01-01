@@ -1076,12 +1076,13 @@ class TenantStore:
         """Consume an invite (single-use) and open a session for the user.
 
         If ``email`` is given it must match the invited address. Accepting a
-        second invite for an existing user updates their role. When ``password``
-        is given it is validated and stored as a salted PBKDF2 hash; when it is
-        None the password is left unchanged (a new account has none and can only
-        sign in after accepting a fresh invite). The web sign-up page always
-        passes a password.
+        second invite for an existing user updates their role. ``password`` is
+        required: it is validated and stored as a salted PBKDF2 hash. There is
+        no passwordless path, because a passwordless account could be opened by
+        the invite token alone and could not sign in afterwards.
         """
+        if not password:
+            raise ValueError("a password is required to accept an invite")
         now = self._now()
         session_token = secrets.token_urlsafe(32)
         with self._lock, self._conn:
@@ -1119,11 +1120,10 @@ class TenantStore:
                 self._conn.execute(
                     "UPDATE users SET role = ? WHERE id = ?",
                     (invite["role"], user_id))
-            if password is not None:
-                _check_password(password)
-                self._conn.execute(
-                    "UPDATE users SET password_hash = ? WHERE id = ?",
-                    (_hash_password(password), user_id))
+            _check_password(password)
+            self._conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (_hash_password(password), user_id))
             session_id = self._insert_session(
                 invite["tenant_id"], user_id, session_token,
                 now + session_ttl_hours * 3600)

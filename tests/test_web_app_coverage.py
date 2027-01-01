@@ -89,11 +89,12 @@ def test_root_serves_the_landing_page(tmp_path: Path) -> None:
             assert "QA FLOOR" in body, f"{path} has no Qafloor hero"
             assert "Open the demo" in body, f"{path} has no primary CTA"
             assert "Director session cookie required" not in body
-        # The dashboard still owns the authenticated room.
+        # Anonymous: the dashboard hands off to sign in, not to a bare 401.
+        # A signed-in visitor is redirected to /room (FP-06 tests).
         for path in ("/dashboard", "/dashboard/", "/dashboard/index.html"):
             status, headers, _ = live.get(path)
             assert status == 302, f"{path} did not redirect: {status}"
-            assert headers.get("location") == "/room"
+            assert headers.get("location") == "/login"
 
 
 def test_dashboard_assets_are_served_under_static(tmp_path: Path) -> None:

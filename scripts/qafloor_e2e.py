@@ -122,7 +122,8 @@ def isolation_check(tmp: Path) -> None:
         tenant = store.create_tenant(name, daily_qa_quota=5, ttl_days=1)
         tid = tenant.get("id") or tenant.get("tenant_id")
         invite = store.invite_user(tid, f"{name}@example.com", "director")
-        session = store.accept_invite(invite.get("token") or invite.get("invite_token"))
+        session = store.accept_invite(invite.get("token") or invite.get("invite_token"),
+                            password=os.urandom(24).hex())
         tenants.append((tid, session["session_token"]))
     pack = store.create_pack(tenants[0][0], "pack-alpha", {"floor": "sample"},
                              session_token=tenants[0][1])
