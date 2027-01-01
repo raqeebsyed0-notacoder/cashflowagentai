@@ -164,13 +164,24 @@ def answer_hash(text: str) -> str:
 
 
 def check_work(work: Work, recomputed: Mapping[str, float]) -> Verdict:
-    """The Controller's check: exact match on every figure, no tolerance."""
+    """The Controller's check: exact match on every figure, no tolerance.
+
+    Every figure the agent claims must exist in the tool output and match exactly.
+    Every figure the tool output produces must be claimed by the agent — no extra
+    figures that the work never mentioned.
+    """
     findings = []
+    # Every claimed figure must be in recomputed and match exactly.
     for name, claimed in work.figures.items():
         if name not in recomputed:
             findings.append(Finding(work.agent, name, float(claimed), float("nan")))
         elif float(claimed) != float(recomputed[name]):
             findings.append(Finding(work.agent, name, float(claimed), float(recomputed[name])))
+    # Every recomputed figure must be claimed — catch figures the tool produced
+    # but the agent never mentioned.
+    for name in recomputed:
+        if name not in work.figures:
+            findings.append(Finding(work.agent, name, float("nan"), float(recomputed[name])))
     if findings:
         return Verdict(work.agent, "failed", tuple(findings))
     return Verdict(work.agent, "accepted")
