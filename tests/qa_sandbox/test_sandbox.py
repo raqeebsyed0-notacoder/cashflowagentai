@@ -541,6 +541,33 @@ def make_expiry_fixture(tmp_path, monkeypatch, *, fail_next_delete=False):
     return store, manager, client, tenant, record, clock
 
 
+def test_app_builds_one_shared_manager(tmp_path, monkeypatch):
+    """The app builds one manager and the director routes share it with the sweep."""
+    from cashflow.web import sandbox as sandbox_module
+
+    import cashflow.web.app as app_module
+
+    monkeypatch.setenv("QAFLOOR_NORTHFLANK_TOKEN", "test-token")
+    monkeypatch.setenv("QAFLOOR_SANDBOX_STATE", str(tmp_path / "sandboxes.json"))
+    monkeypatch.delenv("QAFLOOR_SANDBOX_PROJECT", raising=False)
+    manager = app_module._build_sandbox_manager()
+    assert manager is not None
+    assert manager.project == sandbox_module.PROJECT
+    app_module._set_shared_sandbox_manager(manager)
+    assert app_module.Handler._sandbox_manager(object()) is manager
+
+
+def test_build_manager_returns_none_without_a_token(tmp_path, monkeypatch):
+    """Fail closed: no token means no manager and no sweep, not a silent tenant-only sweep."""
+    from cashflow.web import sandbox as sandbox_module
+
+    monkeypatch.delenv("QAFLOOR_NORTHFLANK_TOKEN", raising=False)
+    monkeypatch.setattr(sandbox_module, "read_demo_env", lambda name: "")
+    import cashflow.web.app as app_module
+
+    assert app_module._build_sandbox_manager() is None
+
+
 def test_expired_hire_wipes_its_sandbox_and_leaves_a_receipt(tmp_path, monkeypatch):
     store, manager, client, tenant, record, clock = make_expiry_fixture(
         tmp_path, monkeypatch)
