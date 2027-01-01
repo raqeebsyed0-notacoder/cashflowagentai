@@ -500,6 +500,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/src/hero-run.json
 ├── tests/qa_web/test_hero.py
 ├── frontend/dist/assets/qafloor-logo-black-J6D5VVBV.svg
+├── src/cashflow/plans.py
+├── tests/qa_hire/test_hire_core.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:
@@ -825,4 +827,20 @@ C3: This tree follows append-only entries; rebase or overwrite is never performe
 ├── requirements.lock
 ├── tests/test_landing_page.py
 ├── tests/test_login_aurora.py
+```
+
+## 2027-01-01 lane F additions (the hire)
+
+C3 append-only entries for the hire lane, recorded when the files landed. The
+tree above stays as it was.
+
+```text
+├── src/cashflow/billing.py
+├── src/cashflow/web/birth.py
+├── src/cashflow/web/onboarding.py
+├── src/cashflow/web/templates/birth.html
+├── src/cashflow/web/templates/checkout.html
+├── src/cashflow/web/templates/hiring.html
+├── src/cashflow/web/templates/signup.html
+├── tests/qa_hire/test_hire.py
 ```
