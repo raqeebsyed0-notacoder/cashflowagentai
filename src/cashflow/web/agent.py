@@ -296,8 +296,14 @@ def _telegram_html(
     status: telegram_mod.TelegramStatus | None,
     csrf: str,
     demo: bool,
+    tenant_id: str = "",
 ) -> str:
-    """The R7 setup panel: save, test and one explicit send, never on /demo."""
+    """The R7 setup panel: create with QR or paste a token, save, test, check.
+
+    Lane G adds the per-customer bot: the customer creates their own bot, the
+    Lead answers there with the same memory, unknown ids are refused, and
+    approval is only possible on the portal. Nothing here approves.
+    """
     if status is None or status.read_error:
         return _TELEGRAM_UNAVAILABLE
 
@@ -323,31 +329,75 @@ def _telegram_html(
     else:
         allowed_note = ""
 
-    result = _telegram_result(status)
+    polling_value = "On" if status.polling else "Off"
+    last_update_value = status.last_update_at or "No message yet"
+    if status.pairing_waiting:
+        polling_value = "Waiting for your bot"
 
-    return (
-        "<div class='telegram-card'>"
-        "<div class='telegram-state'>"
-        f"<span class='dot{(' ' + tone) if tone else ''}' aria-hidden='true'></span>"
+    result = _telegram_result(status)
+    pairing = telegram_mod.pairing_view(tenant_id) if tenant_id else {
+        "waiting": False, "qr": "", "link": "", "expires_at": None}
+
+    parts = [
+        "<div class='telegram-card'>",
+        "<div class='telegram-state'>",
+        f"<span class='dot{(' ' + tone) if tone else ''}' aria-hidden='true'></span>",
         f"<p><b>{_esc(_telegram_badge(status))}</b> "
         + (
             "Qafloor stored the token for this tenant, encrypted at rest. "
             if configured
             else "No bot token, chat id or webhook is stored for this tenant. "
         )
-        + "Test connection asks Telegram who the bot is and sends nothing. "
+        + "The bot answers in Telegram with the same Lead and the same memory "
+        "as the portal. Only the user ids you added can use it; anyone else "
+        "is refused. The bot cannot approve: it sends you a link to the portal. "
+        "Test connection asks Telegram who the bot is and sends nothing. "
         "Send test message sends one message to the home chat id, and only "
-        "after you press its button."
-        "</p>"
-        "</div>"
-        "<dl class='telegram-grid'>"
-        f"{_telegram_row('Bot token', token_value, mono=True)}"
-        f"{_telegram_row('Chat id', chat_value, mono=True)}"
-        f"{_telegram_row('Allowed ids', allowed_value + allowed_note)}"
-        f"{_telegram_row('Webhook', status.webhook)}"
-        f"{_telegram_row('Last test', status.last_test_at or 'Never run', mono=True)}"
-        f"{_telegram_row('Last result', result)}"
-        "</dl>"
+        "after you press its button.",
+        "</div>",
+        "<dl class='telegram-grid'>",
+        f"{_telegram_row('Bot token', token_value, mono=True)}",
+        f"{_telegram_row('Chat id', chat_value, mono=True)}",
+        f"{_telegram_row('Allowed ids', allowed_value + allowed_note)}",
+        f"{_telegram_row('Polling', polling_value)}",
+        f"{_telegram_row('Last message', last_update_value, mono=True)}",
+        f"{_telegram_row('Webhook', status.webhook)}",
+        f"{_telegram_row('Last test', status.last_test_at or 'Never run', mono=True)}",
+        f"{_telegram_row('Last result', result)}",
+        "</dl>",
+    ]
+
+    if not pairing.get("waiting"):
+        parts.append(
+            "<div class='telegram-actions'>"
+            "<form method='post' action='/agent/telegram/create'>"
+            "<input type='hidden' name='csrf_token' value='" + _esc(csrf) + "'>"
+            "<button class='btn primary' type='submit'>"
+            "Create your bot with the QR code</button></form>"
+            "<p class='brain-note'>The QR opens the same bot creation flow as "
+            "Hermes Desktop. You make a bot for this tenant, then press Check "
+            "here. The token is stored encrypted and is never shown.</p>"
+            "</div>"
+        )
+
+    if pairing.get("waiting"):
+        parts.append(
+            "<div class='telegram-pairing'>"
+            "<h5>Create your bot with the QR code</h5>"
+            "<p class='helper'>Scan this with your phone, or open the link. "
+            "When Telegram asks you to create the bot, confirm it. Then press "
+            "Check here. The token is stored encrypted and is never shown.</p>"
+            f"<pre class='telegram-qr'>{_esc(pairing.get('qr') or '')}</pre>"
+            f"<p class='helper'>Link: <a href='{_esc(pairing.get('link') or '')}'>"
+            f"{_esc(pairing.get('link') or '')}</a></p>"
+            "<form method='post' action='/agent/telegram/create/poll'>"
+            f"<input type='hidden' name='csrf_token' value='{_esc(csrf)}'>"
+            "<button class='btn primary' type='submit'>Check when the bot is created</button>"
+            "</form>"
+            "</div>"
+        )
+
+    parts.append(
         "<form method='post' action='/agent/telegram/save' class='telegram-form'>"
         "<input type='hidden' name='csrf_token' value="
         f"'{_esc(csrf)}'>"
@@ -369,6 +419,9 @@ def _telegram_html(
         "A new token clears the old bot identity until it is tested.</p>"
         "</div>"
         "</form>"
+    )
+
+    parts.append(
         "<div class='telegram-actions'>"
         "<form method='post' action='/agent/telegram/test'>"
         "<input type='hidden' name='csrf_token' value='" + _esc(csrf) + "'>"
@@ -378,17 +431,32 @@ def _telegram_html(
         "<input type='hidden' name='csrf_token' value='" + _esc(csrf) + "'>"
         f"<button class='btn ghost' type='submit'{' disabled' if not can_send else ''}>"
         "Send test message</button></form>"
+        "<form method='post' action='/agent/telegram/check'>"
+        "<input type='hidden' name='csrf_token' value='" + _esc(csrf) + "'>"
+        "<button class='btn ghost' type='submit'>Check for new messages</button>"
+        "</form>"
         "</div>"
+    )
+
+    parts.append(
         "<p class='brain-note'>Test connection calls getMe only and never sends "
         "anything. Send test message is one explicit click and is refused when "
-        "no chat id is stored. "
+        "no chat id is stored. Check for new messages runs one poll, and the "
+        "background poller does the same every few seconds; the offset means a "
+        "message already answered is not answered twice. "
+        "The bot refuses any approval, reject or send request with a portal "
+        "link, and refuses any user id not in the allowed list. Voice notes "
+        "are transcribed and answered as text. "
         + (
-            "The demo tenant is read only, so Send test message is disabled here."
+            "The demo tenant is read only, so every send and check is disabled here."
             if demo
             else "No message is sent by the page load, by a status read or by "
-            "a save. Only the button sends."
+            "a save. Only the buttons send."
         )
         + "</p>"
+    )
+
+    parts.append(
         "<div class='what-it-would-take'>"
         "<h5>How to get the token</h5>"
         "<ol>"
@@ -396,9 +464,13 @@ def _telegram_html(
         + "</ol>"
         "<p class='helper'>@BotFather · t.me/BotFather · "
         "@userinfobot · t.me/userinfobot</p>"
+        "<p class='helper'>To create the bot without BotFather, press "
+        "Create with the QR code above. That uses the same Hermes Desktop "
+        "flow the desktop app uses.</p>"
         "</div>"
         "</div>"
     )
+    return "".join(parts)
 
 
 def _telegram_tone(status: telegram_mod.TelegramStatus) -> str:
@@ -466,7 +538,7 @@ def render_agent_page(
         "SKILLS": _skills_html(),
         "SKILL_COUNT": str(len(SKILLS)),
         "BRAIN": _brain_card(brain, brain_error, csrf),
-        "TELEGRAM": _telegram_html(telegram_status, csrf, demo),
+        "TELEGRAM": _telegram_html(telegram_status, csrf, demo, tenant_id),
         "TELEGRAM_BADGE": (
             _telegram_badge(telegram_status) if telegram_status is not None else "Status unavailable"
         ),

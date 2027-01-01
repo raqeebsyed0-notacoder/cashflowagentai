@@ -64,7 +64,7 @@ from cashflow.web.review import (  # noqa: E402
 )
 from cashflow.web import room as portal_room  # noqa: E402
 from cashflow.web import chain_demo as chain_demo_mod  # noqa: E402
-from cashflow import preflight, qa_chat, tenant_brain  # noqa: E402
+from cashflow import preflight, qa_chat, tenant_brain, telegram_bot  # noqa: E402
 from cashflow.tenancy import (  # noqa: E402
     Expired,
     InvalidToken,
@@ -421,6 +421,72 @@ def _set_shared_sandbox_manager(manager) -> None:
     """Install the manager the sweep and the director routes share."""
     global _SHARED_SANDBOX_MANAGER
     _SHARED_SANDBOX_MANAGER = manager
+
+
+def _answer_tenant_text(tenant_id: str, text: str) -> str:
+    """Answer one tenant text through the portal thread, brain and quota.
+
+    This is the one answer path for the portal chat and for a Telegram bot:
+    the same session key, the same preflight basis, the same tenant brain and
+    the same daily quota. A refusal is a returned string, never an exception,
+    so a bot channel cannot crash on a bad question.
+
+    The tenant id comes from the bot's own row, never from the message.
+    """
+    session_key = f"tenant-{tenant_id}"
+    try:
+        record = qa_chat.load_conversation(session_key)
+    except qa_chat.ChatStateError:
+        return "Qa could not open the thread. Nothing was answered."
+    basis = record.get("basis") if record else None
+    basis_obj = preflight.PreflightBasis.from_dict(basis) if basis else None
+    last = record.get("last_check") if record else None
+    check_obj = (preflight.PreflightBasis.from_dict(last)
+                 if last else basis_obj)
+    if basis_obj is None or not basis_obj.ready:
+        # Same refusal the portal gives before the minimum set is complete.
+        missing = list(check_obj.missing) if check_obj else list(preflight.REQUIRED_METRICS)
+        sentence = preflight.lock_sentence(check_obj)
+        reply = qa_chat.ChatReply(
+            text=sentence + " No credit was used.",
+            refused=True,
+            mode="deterministic",
+        )
+        try:
+            qa_chat.append_messages(session_key, text, reply)
+        except qa_chat.ChatStateError:
+            return "Qa could not save the question. Nothing was answered."
+        return reply.text
+
+    brain = tenant_brain.summary(tenant_id)
+    try:
+        reply = qa_chat.answer(text, session_key=session_key, brain=brain,
+                              tenant_id=tenant_id)
+    except Exception:
+        logger.exception("telegram answer failed for tenant %s", tenant_id)
+        return "Qa could not produce an answer. Nothing was approved, rejected or sent."
+    reply.basis = basis_obj.to_dict()
+    try:
+        qa_chat.append_messages(session_key, text, reply)
+    except qa_chat.ChatStateError:
+        return "Qa could not save the answer. Nothing was approved, rejected or sent."
+    store = _tenant_store()
+    if store is None:
+        return reply.text
+    try:
+        try:
+            store.consume_quota(tenant_id, 1)
+        except QuotaExceeded:
+            # Roll back the answer so a refusal is never charged.
+            fresh = qa_chat.load_conversation(session_key)
+            if fresh is not None:
+                fresh["messages"] = fresh["messages"][:-2]
+                qa_chat.save_conversation(session_key, fresh)
+            return ("Daily Qa quota is exhausted for today. No answer was "
+                    "delivered and no extra credit was used.")
+    finally:
+        store.close()
+    return reply.text
 
 
 # Response headers applied to every reply from this surface.  They close the
@@ -969,6 +1035,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/agent/telegram/send":
             self.handle_agent_telegram_send()
+            return
+        if path == "/agent/telegram/create":
+            self.handle_agent_telegram_create()
+            return
+        if path == "/agent/telegram/create/poll":
+            self.handle_agent_telegram_create_poll()
+            return
+        if path == "/agent/telegram/check":
+            self.handle_agent_telegram_check()
             return
         if path == "/agent/test":
             self.handle_agent_test()
@@ -3394,6 +3469,126 @@ class Handler(BaseHTTPRequestHandler):
         self._redirect("/room/agent?error=1&notice=" + quote(
             "The test message was not sent: " + result["reason"] + "."), status=303)
 
+    def handle_agent_telegram_create(self) -> None:
+        """POST /agent/telegram/create: start this tenant's own bot creation.
+
+        The Hermes Desktop pairing flow mints a QR and a link; the token stays
+        with the portal and is stored only after the customer creates the bot.
+        Nothing is sent to Telegram here, and no answer path runs.
+        """
+        if _rate_limited(f"agent-telegram-create:{self.client_address[0]}", 6, 60):
+            self._send_json(429, {"ok": False, "reason": "Rate limited."})
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send_json(401, {"ok": False, "reason": "Sign in to create your bot."})
+            return
+        form = self._read_form()
+        if not self._telegram_form_ok(form):
+            self._telegram_csrf_fail()
+            return
+        tenant_id = principal["tenant_id"]
+        if self._tenant_demo(tenant_id):
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                telegram_mod.disabled_for_demo()), status=303)
+            return
+        try:
+            result = telegram_bot.start_bot_creation(tenant_id)
+        except Exception:
+            logger.exception("telegram create failed for tenant %s", tenant_id)
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                "The bot creation could not start. Nothing was created."), status=303)
+            return
+        if result.get("ok"):
+            self._redirect("/room/agent?notice=" + quote(
+                "Bot creation started. Scan the QR on this page with your phone, "
+                "then press Check when the bot is created."), status=303)
+            return
+        self._redirect("/room/agent?error=1&notice=" + quote(
+            str(result.get("reason") or "The bot was not created.")), status=303)
+
+    def handle_agent_telegram_create_poll(self) -> None:
+        """POST /agent/telegram/create/poll: finish a waiting bot creation.
+
+        One poll per press. When the bot exists its token is stored encrypted
+        and the pairing is cleared. A still-pending pairing changes nothing.
+        """
+        if _rate_limited(f"agent-telegram-create-poll:{self.client_address[0]}", 12, 60):
+            self._send_json(429, {"ok": False, "reason": "Rate limited."})
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send_json(401, {"ok": False, "reason": "Sign in to check your bot."})
+            return
+        form = self._read_form()
+        if not self._telegram_form_ok(form):
+            self._telegram_csrf_fail()
+            return
+        tenant_id = principal["tenant_id"]
+        if self._tenant_demo(tenant_id):
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                telegram_mod.disabled_for_demo()), status=303)
+            return
+        try:
+            result = telegram_bot.poll_bot_creation(tenant_id)
+        except Exception:
+            logger.exception("telegram create poll failed for tenant %s", tenant_id)
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                "The bot creation check could not run. Nothing was stored."), status=303)
+            return
+        if result.get("ok"):
+            self._redirect("/room/agent?notice=" + quote(
+                f"Bot created and connected as @{result.get('bot_username')}. "
+                "Only the user ids you added can use it."), status=303)
+            return
+        if str(result.get("reason")) == "still_waiting":
+            self._redirect("/room/agent?notice=" + quote(
+                "The bot is not created yet. Scan the QR, then press Check again."),
+                status=303)
+            return
+        self._redirect("/room/agent?error=1&notice=" + quote(
+            str(result.get("reason") or "The bot was not created. Nothing was stored.")),
+            status=303)
+
+    def handle_agent_telegram_check(self) -> None:
+        """POST /agent/telegram/check: poll this tenant's bot once, now.
+
+        The visible button for deployments where the background poller is off.
+        The stored offset means a message already answered is not answered twice.
+        """
+        if _rate_limited(f"agent-telegram-check:{self.client_address[0]}", 8, 60):
+            self._send_json(429, {"ok": False, "reason": "Rate limited."})
+            return
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send_json(401, {"ok": False, "reason": "Sign in to check your bot."})
+            return
+        form = self._read_form()
+        if not self._telegram_form_ok(form):
+            self._telegram_csrf_fail()
+            return
+        tenant_id = principal["tenant_id"]
+        if self._tenant_demo(tenant_id):
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                telegram_mod.disabled_for_demo()), status=303)
+            return
+        try:
+            result = telegram_bot.poll_once(
+                tenant_id,
+                answer=lambda text, tid: _answer_tenant_text(tid, text),
+            )
+        except Exception:
+            logger.exception("telegram check failed for tenant %s", tenant_id)
+            self._redirect("/room/agent?error=1&notice=" + quote(
+                "The check could not run. Nothing was answered."), status=303)
+            return
+        if result.get("ok"):
+            self._redirect("/room/agent?notice=" + quote(
+                "Checked for new messages."), status=303)
+            return
+        self._redirect("/room/agent?error=1&notice=" + quote(
+            f"The check did not run: {result.get('reason')}."), status=303)
+
     def handle_agent_test(self) -> None:
         """POST /agent/test: one validated model call for the tenant's brain.
 
@@ -4168,6 +4363,20 @@ class Server(ThreadingHTTPServer):
         Handler.session = runner.session
 
 
+def _is_demo_tenant(tenant_id: str) -> bool:
+    """True for the read-only demo tenant, which must never be polled or sent."""
+    store = _tenant_store()
+    if store is None:
+        return False
+    try:
+        tenant = store.get_tenant(tenant_id)
+        return bool(tenant and tenant.get("demo"))
+    except Exception:
+        return False
+    finally:
+        store.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="CashFlowEngine approval screen (stdlib-only)")
     parser.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"), help="bind address (default 127.0.0.1)")
@@ -4242,12 +4451,45 @@ def main() -> None:
             sweep_stop = None
     else:
         logger.info("qafloor expiry sweep disabled (QAFLOOR_SWEEP=0)")
+    # Telegram: each tenant's own bot is polled from this process, so a message
+    # gets the same answer and the same memory as the portal chat. The poller
+    # owns the per-bot offset, so a message is answered once. Disable with
+    # QAFLOOR_TELEGRAM_POLL=0 for a manual /agent/telegram/check setup.
+    tg_stop = None
+    tg_thread = None
+    if os.environ.get("QAFLOOR_TELEGRAM_POLL", "1") != "0":
+        try:
+            tg_stop = threading.Event()
+            tg_thread = threading.Thread(
+                target=telegram_bot.poll_loop,
+                args=(tg_stop,),
+                kwargs={
+                    "answer": lambda text, tid: _answer_tenant_text(tid, text),
+                    "is_demo": _is_demo_tenant,
+                    "interval": float(
+                        os.environ.get("QAFLOOR_TELEGRAM_POLL_INTERVAL", "3")),
+                },
+                name="qafloor-telegram-poller",
+                daemon=True,
+            )
+            tg_thread.start()
+            logger.info("qafloor telegram poller started")
+        except Exception as exc:
+            logger.error("qafloor telegram poller not started: %s", type(exc).__name__)
+            tg_thread = None
+            tg_stop = None
+    else:
+        logger.info("qafloor telegram poller disabled (QAFLOOR_TELEGRAM_POLL=0)")
     print(f"\nCashFlowEngine approval screen -> http://{args.host}:{args.port}/approval/{session.invoice.id}\n", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nstopped", flush=True)
     finally:
+        if tg_stop is not None:
+            tg_stop.set()
+        if tg_thread is not None:
+            tg_thread.join(timeout=10)
         if sweep_stop is not None:
             sweep_stop.set()
         if sweep_thread is not None:

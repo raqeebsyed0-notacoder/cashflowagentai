@@ -474,6 +474,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/verification-recompute.json
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/routing.json
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/run.json
+<<<<<<< HEAD
 ├── DECISIONS.md
 ├── qa-sandbox-template/SANDBOX-RULES.md
 ├── qa-sandbox-template/build_team.py
@@ -500,6 +501,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/src/hero-run.json
 ├── tests/qa_web/test_hero.py
 ├── frontend/dist/assets/qafloor-logo-black-J6D5VVBV.svg
+├── src/cashflow/telegram_bot.py
+├── tests/qa_telegram/test_telegram.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:
