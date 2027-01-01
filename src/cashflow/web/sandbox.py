@@ -240,7 +240,8 @@ def _collection(body: Mapping, key: str) -> list[dict]:
 
 
 def _service_state(body: Mapping) -> tuple[str | None, int]:
-    data = body.get("data") or {}
+    # Accept the raw envelope ({"data": {...}}) or the unwrapped service.
+    data = body.get("data") or body
     deployment = data.get("deployment") or {}
     status = data.get("status") or {}
     return (

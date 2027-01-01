@@ -114,6 +114,7 @@ def main() -> int:
                 "measured_birth_seconds": round(birth, 3), "plan": record.plan,
             })
             created.append(record)
+            raw.save(f"02-create-{label}-record", 200, sb.record_dict(record))
 
         # Isolation: separate disks, no published ports, one writer each.
         payloads = manager.created_payloads
