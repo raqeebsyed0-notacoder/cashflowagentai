@@ -29,9 +29,12 @@ from patch_skills import patch_tree as patch_skills  # noqa: E402
 from patch_skills2 import patch_tree as patch_skills2  # noqa: E402
 from team_spec import (  # noqa: E402
     AGENTS,
+    DELEGATION_ALLOWLIST,
+    FORBIDDEN_TOOLS,
     PROFILES,
     QAFLOOR_TOOLS,
     ROLE_SKILLS,
+    SPECIALIST_FORBIDDEN,
     SPECIALIST_TOOLS,
     profile_config,
 )
@@ -49,6 +52,40 @@ TENANT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def normalize_permissions(root: Path) -> None:
+    """Directories 0750, files 0640.
+
+    The build copies out of the repo, where files may be 0644 and directories
+    0755, and a sandbox home must not be world readable or world executable.
+    Call this after every copytree and once more at the end of a build.
+    """
+    for path in root.rglob("*"):
+        if path.is_dir():
+            path.chmod(0o750)
+        elif path.is_file():
+            path.chmod(0o640)
+
+
+def validate_route(manifest: dict, profile: str) -> str:
+    """Refuse a delegation to a profile outside the built allowlist.
+
+    The Lead's config is read-only after the build, so this is the second
+    lock: any code holding the manifest and a profile name must pass here
+    before the route is used. The profile_routes provider reads the Lead's
+    config; the manifest is the record that config was built from, and a
+    profile that is not in it is refused rather than routed.
+    """
+    allow = manifest.get("delegation", {}).get("allowlist")
+    if not allow:
+        raise PermissionError("the build manifest has no delegation allowlist")
+    if profile not in allow:
+        raise PermissionError(
+            f"profile {profile!r} is not in the sandbox delegation allowlist: "
+            + ", ".join(str(item) for item in allow)
+        )
+    return profile
 
 
 def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
@@ -69,6 +106,7 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         if not (role_dir / "SKILL.md").exists():
             continue
         shutil.copytree(role_dir, skills_root / role_dir.name)
+        normalize_permissions(skills_root / role_dir.name)
         installed.append(role_dir.name)
     if len(installed) != 10:
         raise SystemExit(f"expected 10 role skills, found {len(installed)}")
@@ -105,7 +143,15 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         raise SystemExit(f"advanced-delegation plugin not found: {plugin_src}")
     plugins = home / "plugins"
     plugins.mkdir(exist_ok=True)
-    shutil.copytree(plugin_src, plugins / "advanced-delegation", dirs_exist_ok=True)
+    shutil.copytree(
+        plugin_src,
+        plugins / "advanced-delegation",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    # The plugin source carries Python caches and repo modes; the copy in the
+    # home gets 0750/0640.
+    normalize_permissions(plugins / "advanced-delegation")
 
     agents = home / "AGENTS.md"
     agents.write_text(AGENTS_MD_PATH.read_text(encoding="utf-8"), encoding="utf-8")
@@ -124,7 +170,9 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         pskills = pdir / "skills"
         pskills.mkdir()
         for skill in ROLE_SKILLS[name]:
-            shutil.copytree(skills_root / skill, pskills / skill)
+            target = pskills / skill
+            shutil.copytree(skills_root / skill, target)
+            normalize_permissions(target)
         profiles[name] = {
             "title": profile.title,
             "skills": list(ROLE_SKILLS[name]),
@@ -153,12 +201,13 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
             "backend": "profile_routes",
             "plugin": "advanced-delegation",
             "lead_only": True,
-            "allowlist": list(AGENTS),
+            "allowlist": list(DELEGATION_ALLOWLIST),
         },
         "tool_allowlist": {
             "lead": ["delegation", "memory", "session_search", "skills", "qafloor"],
             "specialists": ["session_search", "skills", "qafloor"],
-            "forbidden": ["terminal", "web", "browser", "code", "execute_code"],
+            "forbidden": list(SPECIALIST_FORBIDDEN),
+            "forbidden_tool_names_authoritative": list(FORBIDDEN_TOOLS),
             "specialist_tools": list(SPECIALIST_TOOLS),
         },
         "qafloor_tools": list(QAFLOOR_TOOLS),
@@ -171,6 +220,14 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         },
     }
     (home / "team-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    # Everything written directly after the last copytree gets the same
+    # treatment, then the three deliberate exceptions: the tenant file private,
+    # the shared rules 0640, the manifest 0640 and the Lead config read-only.
+    normalize_permissions(home)
+    (home / "sandbox.env").chmod(0o600)
+    (home / "AGENTS.md").chmod(0o640)
+    (home / "team-manifest.json").chmod(0o640)
+    (home / "profiles" / "lead" / "config.yaml").chmod(0o444)
     return manifest
 
 
@@ -219,6 +276,19 @@ def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
     allow = [p["name"] for p in lead_cfg.get("delegation", {}).get("backends", {}).get("profile_routes", {}).get("profiles", [])]
     if allow != list(AGENTS):
         problems.append(f"lead delegation allowlist {allow} != {list(AGENTS)}")
+    recorded_allow = manifest.get("delegation", {}).get("allowlist")
+    if recorded_allow is None:
+        problems.append("manifest has no delegation allowlist")
+    elif allow != list(recorded_allow):
+        problems.append(f"lead delegation allowlist {allow} != manifest allowlist {list(recorded_allow)}")
+    lead_mode = (home / "profiles" / "lead" / "config.yaml").stat().st_mode & 0o777
+    if lead_mode & 0o222:
+        problems.append(f"lead config is writable after build (mode {oct(lead_mode)})")
+    for agent in AGENTS:
+        try:
+            validate_route(manifest, agent)
+        except PermissionError as exc:
+            problems.append(str(exc))
     if lead_cfg.get("delegation", {}).get("backend") != "profile_routes":
         problems.append("lead delegation backend is not profile_routes")
     if lead_cfg.get("delegation", {}).get("max_concurrent_children") != 4:
@@ -231,6 +301,11 @@ def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         problems.append("lead plugins.enabled != [advanced-delegation]")
     if manifest.get("tool_allowlist", {}).get("specialist_tools") != list(SPECIALIST_TOOLS):
         problems.append("manifest specialist_tools != SPECIALIST_TOOLS")
+    tool_allow = manifest.get("tool_allowlist", {})
+    if tool_allow.get("forbidden_tool_names_authoritative") != list(FORBIDDEN_TOOLS):
+        problems.append("manifest forbidden_tool_names_authoritative != FORBIDDEN_TOOLS")
+    if tool_allow.get("forbidden") != list(SPECIALIST_FORBIDDEN):
+        problems.append("manifest forbidden != SPECIALIST_FORBIDDEN")
     if lead_cfg.get("gateway", {}).get("multiplex_profiles") is not True:
         problems.append("lead gateway.multiplex_profiles != true")
     for name in AGENTS:

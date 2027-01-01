@@ -108,6 +108,38 @@ without your pass.
 # FORBIDDEN_TOOLS and the manifest's forbidden list already deny it.
 SPECIALIST_TOOLS = ("read_file", "write_file", "skill_view")
 
+# The tools a specialist must not have. It is the unsafe subset of the
+# authoritative Hermes toolset names, not the whole list: memory,
+# session_search and skills are allowed for a specialist, delegation is not.
+SPECIALIST_FORBIDDEN = (
+    "terminal",
+    "web",
+    "browser",
+    "execute_code",
+    "code",
+    "delegate_task",
+    "computer",
+)
+
+# The authoritative Hermes toolset names, in one place. Hermes toolsets are:
+#   terminal, web, browser, execute_code, delegate_task, memory,
+#   session_search, skills, computer
+# "code" is a legacy alias: a profile that still names it must not get code
+# execution. Keeping both names harmless means denying either one; the build
+# records this list so the manifest cannot drift from the code.
+FORBIDDEN_TOOLS = (
+    "terminal",
+    "web",
+    "browser",
+    "execute_code",
+    "code",
+    "delegate_task",
+    "memory",
+    "session_search",
+    "skills",
+    "computer",
+)
+
 
 @dataclass(frozen=True)
 class Profile:
@@ -171,6 +203,11 @@ PROFILES = {
 DELEGATED = tuple(name for name, profile in PROFILES.items() if profile.delegates)
 AGENTS = ("cash", "invoices", "forecast", "controller")
 
+# The one allowlist the build records, builds the Lead with and verifies.
+# Adding a profile to a team means adding it here and rebuilding; there is no
+# runtime path that edits it.
+DELEGATION_ALLOWLIST = AGENTS
+
 # The ten role descriptions, shared out exactly as the blueprint says.
 ROLE_SKILLS = {
     "lead": ("cfo-lead", "cfo-financial-strategy"),
@@ -191,11 +228,16 @@ QAFLOOR_TOOLS = (
     "qfloor_recompute",
 )
 
-FORBIDDEN_TOOLS = ("terminal", "web", "browser", "code", "execute_code", "computer")
-
-
 def profile_config(name: str, base_url: str, model: str) -> dict:
-    """One profile config: its own model endpoint, its tool allow-list, its chain place."""
+    """One profile config: its own model endpoint, its tool allow-list, its chain place.
+
+    H2 note: the Lead keeps ``gateway.multiplex_profiles`` true and
+    ``delegation.backend: profile_routes`` exactly as the Founder ordered on
+    2027-01-02. Do not set multiplex_profiles false to close H2. The risk is
+    mitigated by H3 only: the generated Lead config is read-only after the
+    build and the route allowlist is pinned in team-manifest.json, so a
+    profile cannot be added to the route list without a rebuild.
+    """
     profile = PROFILES[name]
     config: dict = {
         "model": {
@@ -217,6 +259,8 @@ def profile_config(name: str, base_url: str, model: str) -> dict:
             config["agent"]["disabled_toolsets"] = list(profile.disabled_toolsets)
     if profile.delegates:
         config["plugins"] = {"enabled": ["advanced-delegation"]}
+        # Founder-ordered 2027-01-02. H3 closes the risk by making this file
+        # read-only after the build and pinning the allowlist in the manifest.
         config["gateway"] = {"multiplex_profiles": True}
         config["delegation"] = {
             "backend": "profile_routes",
@@ -227,7 +271,7 @@ def profile_config(name: str, base_url: str, model: str) -> dict:
                 "profile_routes": {
                     "profiles": [
                         {"name": agent, "description": f"{PROFILES[agent].title}: Qafloor sandbox agent"}
-                        for agent in AGENTS
+                        for agent in DELEGATION_ALLOWLIST
                     ],
                     "default": "cash",
                 }

@@ -464,6 +464,9 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── qa-sandbox-template/tools/patch_skills.py
 ├── qa-sandbox-template/tools/patch_skills2.py
 ├── tests/qa_sandbox/test_chain.py
+├── qa-sandbox-template/stub_model.py
+├── qa-template/confined_read.py
+├── tests/qa_sandbox/test_sandbox.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

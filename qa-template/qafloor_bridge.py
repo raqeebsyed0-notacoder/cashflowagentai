@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Qa bridge CLI: the tenant agent's only route to Qafloor tools.
 
-Four commands only: forecast, actions, prepare, simulate. There is
+Five commands only: forecast, actions, prepare, simulate, read. There is
 deliberately no approve command; approval belongs to the director in the
 portal. Configuration comes from the environment:
 
     QAFLOOR_BRIDGE_URL    portal base URL, bridge posts /agent/<command>
     QAFLOOR_TENANT_ID     tenant id header, quota and kill switch enforced
-    QAFLOOR_TENANT_TOKEN  tenant token, sent as a bearer token
+    QAFLOOR_TENANT_TOKEN  tenant token, sent as a bearer token (fallback)
+    QAFLOOR_TENANT_TOKEN_FILE  path to a 0600 file holding the token; preferred
+    QAFLOOR_UPLOAD_ROOT   the tenant upload root for the read command
 
-The token is never printed, logged or accepted as a CLI argument.
+The token is never printed, logged or accepted as a CLI argument. When a
+token file is set it is preferred over the environment variable and must be
+private (mode 0600); the environment variable is the fallback for callers
+that cannot use a file. The read command refuses any path that is absolute,
+contains a parent component or resolves outside the upload root, including
+through a symlink, before it sends anything.
 """
 
 from __future__ import annotations
@@ -20,13 +27,18 @@ import os
 import sys
 import urllib.error
 import urllib.request
-from typing import Mapping
+from pathlib import Path
+
+from confined_read import UploadPathRefused, resolve_upload
+
+MAX_READ_BYTES = 20 * 1024 * 1024
 
 COMMAND_TO_TOOL = {
     "forecast": "run_forecast",
     "actions": "list_actions",
     "prepare": "prepare_pack",
     "simulate": "simulate_send",
+    "read": "read_upload",
 }
 
 
@@ -50,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     simulate.add_argument("--pack-id", required=True)
 
+    read = sub.add_parser(
+        "read", help="read one uploaded file inside the tenant upload root"
+    )
+    read.add_argument("--path", required=True, help="path inside the tenant upload root")
+
     return parser
 
 
@@ -60,7 +77,32 @@ def _arguments(args: argparse.Namespace) -> dict:
         return {"action_id": args.action_id}
     if args.command == "simulate":
         return {"pack_id": args.pack_id}
+    if args.command == "read":
+        return {"path": args.path}
     return {}
+
+
+def _token_from_file(path: str) -> str:
+    """Read the tenant token from a private file, or refuse.
+
+    The file must be mode 0600 (no group and no other bits). A token that is
+    readable by another user is not accepted, so the file cannot leak through
+    a shared directory even when the process table is readable.
+    """
+    token_path = Path(path)
+    try:
+        mode = token_path.stat().st_mode
+    except FileNotFoundError:
+        raise RuntimeError(f"QAFLOOR_TENANT_TOKEN_FILE does not exist: {path}") from None
+    if mode & 0o077:
+        raise RuntimeError(
+            "QAFLOOR_TENANT_TOKEN_FILE is not private "
+            f"(mode {oct(mode & 0o777)}); set it to 0600"
+        )
+    token = token_path.read_text(encoding="utf-8").strip()
+    if not token:
+        raise RuntimeError("QAFLOOR_TENANT_TOKEN_FILE is empty")
+    return token
 
 
 def call_bridge(
@@ -75,11 +117,29 @@ def call_bridge(
         raise ValueError(f"unknown command: {command!r}")
     env = os.environ if environ is None else environ
     url = env.get("QAFLOOR_BRIDGE_URL", "").strip()
-    token = env.get("QAFLOOR_TENANT_TOKEN", "").strip()
+    token_file = env.get("QAFLOOR_TENANT_TOKEN_FILE", "").strip()
+    if token_file:
+        token = _token_from_file(token_file)
+    else:
+        token = env.get("QAFLOOR_TENANT_TOKEN", "").strip()
     if not url:
         raise RuntimeError("QAFLOOR_BRIDGE_URL is not set")
     if not token:
         raise RuntimeError("QAFLOOR_TENANT_TOKEN is not set")
+
+    if command == "read":
+        root = env.get("QAFLOOR_UPLOAD_ROOT", "").strip()
+        if not root:
+            raise RuntimeError("QAFLOOR_UPLOAD_ROOT is not set")
+        try:
+            target = resolve_upload(root, arguments.get("path", ""))
+        except UploadPathRefused as exc:
+            # Refused before any request is built: a traversal never leaves
+            # this process.
+            raise RuntimeError(str(exc)) from None
+        # Send the canonical relative name, so the server resolves it against
+        # its own root with the same rule.
+        arguments = {"path": os.path.relpath(target, Path(root).resolve())}
 
     payload = json.dumps(arguments).encode("utf-8")
     url = url.rstrip("/") + f"/agent/{command}"
