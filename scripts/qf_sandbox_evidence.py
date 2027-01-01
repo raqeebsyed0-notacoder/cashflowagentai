@@ -44,6 +44,18 @@ class Raw:
                           "seconds": round(seconds, 3), "detail": detail})
 
 
+def count(body: object, key: str) -> int:
+    """Count items in a Northflank list response, whatever the envelope shape."""
+    data = (body or {}).get("data") if isinstance(body, dict) else None
+    if isinstance(data, dict):
+        items = data.get(key) or []
+    elif isinstance(data, list):
+        items = data
+    else:
+        items = []
+    return len(items)
+
+
 def wait_state(client: sb.HttpNorthflankClient, service_id: str, *, paused: bool,
                timeout: int = 180) -> dict:
     deadline = time.monotonic() + timeout
@@ -93,8 +105,8 @@ def main() -> int:
     status_v, volumes = client._request("GET", f"/projects/{sb.PROJECT}/volumes?per_page=100")
     raw.save("00-preflight-services", status, services)
     raw.save("00-preflight-volumes", status_v, volumes)
-    live = len((services.get("data") or {}).get("services") or [])
-    live_v = len((volumes.get("data") or {}).get("volumes") or [])
+    live = count(services, "services")
+    live_v = count(volumes, "volumes")
     result["preflight"] = {"services": live, "volumes": live_v}
     if live + live_v >= sb.MAX_ALIVE:
         print(f"refuse: {live + live_v} live resources would exceed the cap", file=sys.stderr)
@@ -151,8 +163,8 @@ def main() -> int:
             "GET", f"/projects/{sb.PROJECT}/volumes?per_page=100")
         raw.save("05-list-volumes", status, vlisting)
         result["list"] = {
-            "services": len((listing.get("data") or {}).get("services") or []),
-            "volumes": len((vlisting.get("data") or {}).get("volumes") or []),
+            "services": count(listing, "services"),
+            "volumes": count(vlisting, "volumes"),
         }
 
         # Wipe A, prove the service and volume are 404, then wipe B.
@@ -195,8 +207,8 @@ def main() -> int:
         raw.save("20-after-wipe-services", status, after_s)
         raw.save("21-after-wipe-volumes", status_v, after_v)
         result["after_wipe"] = {
-            "services": len((after_s.get("data") or {}).get("services") or []),
-            "volumes": len((after_v.get("data") or {}).get("volumes") or []),
+            "services": count(after_s, "services"),
+            "volumes": count(after_v, "volumes"),
         }
         result["passed"] = (
             result["wipe_a"]["service_gone"] and result["wipe_a"]["volume_gone"]
@@ -205,6 +217,12 @@ def main() -> int:
             and result["after_wipe"]["volumes"] == 0
             and result["preflight"]["services"] < sb.MAX_ALIVE
         )
+    except Exception as exc:
+        import traceback
+
+        result["error"] = f"{type(exc).__name__}: {exc}"
+        (out / "error.log").write_text(traceback.format_exc())
+        print(f"EVIDENCE ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
     finally:
         # Never leave a sandbox behind, even if a step above failed.
         for record in list(manager.list()):
@@ -220,7 +238,8 @@ def main() -> int:
             writer.writeheader()
             for row in raw.rows:
                 writer.writerow({key: row.get(key, "") for key in writer.fieldnames})
-    print(json.dumps({"passed": result.get("passed"), "after_wipe": result.get("after_wipe"),
+    print(json.dumps({"passed": result.get("passed"), "error": result.get("error"),
+                      "after_wipe": result.get("after_wipe"),
                       "birth_a": result["steps"][0]["birth_seconds"] if result["steps"] else None,
                       "wipe_a": result.get("wipe_a"), "wipe_b": result.get("wipe_b")},
                      indent=2, sort_keys=True))
