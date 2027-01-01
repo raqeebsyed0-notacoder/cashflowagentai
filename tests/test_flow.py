@@ -107,9 +107,9 @@ def test_discount_caps_at_20():
 
 def test_discount_base_rate_grows_daily_until_cap():
     # 0 days -> base_rate; 10 days -> 3.0; 30 days -> 5.0 (blueprint formula).
-    assert compute_dynamic_discount("a", Decimal("1000"), TODAY).discount_rate == Decimal("2")
-    assert compute_dynamic_discount("b", Decimal("1000"), TODAY - dt.timedelta(days=10)).discount_rate == Decimal("3")
-    assert compute_dynamic_discount("c", Decimal("1000"), TODAY - dt.timedelta(days=30)).discount_rate == Decimal("5")
+    assert compute_dynamic_discount("a", Decimal("1000"), TODAY, today=TODAY).discount_rate == Decimal("2")
+    assert compute_dynamic_discount("b", Decimal("1000"), TODAY - dt.timedelta(days=10), today=TODAY).discount_rate == Decimal("3")
+    assert compute_dynamic_discount("c", Decimal("1000"), TODAY - dt.timedelta(days=30), today=TODAY).discount_rate == Decimal("5")
 
 
 def test_reject_blocks_dispatch():
