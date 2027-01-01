@@ -63,6 +63,7 @@ from cashflow.web.review import (  # noqa: E402
     page_context as review_page_context,
 )
 from cashflow.web import room as portal_room  # noqa: E402
+from cashflow.web import chain_demo as chain_demo_mod  # noqa: E402
 from cashflow import preflight, qa_chat, tenant_brain  # noqa: E402
 from cashflow.tenancy import (  # noqa: E402
     Expired,
@@ -832,6 +833,10 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_history_get()
         elif path == "/demo":
             self.handle_demo_get()
+        elif path == "/demo/chain":
+            chain_demo_mod.handle_chain_demo_get(self)
+        elif path.startswith("/demo/chain/run/"):
+            chain_demo_mod.handle_chain_run_get(self, path[len("/demo/chain/run/"):])
         elif path == "/terms":
             self.handle_legal_get("terms")
         elif path == "/privacy":
@@ -936,6 +941,10 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_admin_invites_post()
         elif path == "/chat":
             self.handle_chat_post()
+        elif path == "/demo/chain/run":
+            chain_demo_mod.handle_chain_run(self)
+        elif path.startswith("/demo/chain/run/") and path.endswith("/approve"):
+            chain_demo_mod.handle_chain_approve(self, path[len("/demo/chain/run/"):-len("/approve")])
         elif path == "/hire":
             self.handle_hire_post()
         elif path == "/settings":

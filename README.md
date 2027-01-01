@@ -299,6 +299,14 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/director_approve.py
 ├── src/cashflow/discount.py
 ├── src/cashflow/engine.py
+├── src/cashflow/files/__init__.py
+├── src/cashflow/files/csv_reader.py
+├── src/cashflow/files/image_reader.py
+├── src/cashflow/files/pdf_reader.py
+├── src/cashflow/files/reader.py
+├── src/cashflow/files/safexml.py
+├── src/cashflow/files/spreadsheet_reader.py
+├── src/cashflow/files/word_reader.py
 ├── src/cashflow/gulf.py
 ├── src/cashflow/inspect.py
 ├── src/cashflow/mcp_server.py
@@ -368,6 +376,13 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── technical.md
 ├── tests/check_readme_paths.py
 ├── tests/conftest.py
+├── tests/qa_files/_fixtures.py
+├── tests/qa_files/conftest.py
+├── tests/qa_files/fixtures/championship-deck.pdf
+├── tests/qa_files/fixtures/invoice-exif.jpg
+├── tests/qa_files/fixtures/invoice.jpg
+├── tests/qa_files/fixtures/invoice.png
+├── tests/qa_files/test_files_reader.py
 ├── tests/pins/test_def_l6.py
 ├── tests/pins/test_def_l7.py
 ├── tests/pins/test_def_l8.py
@@ -457,6 +472,13 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/verification-recompute.json
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/routing.json
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/run.json
+├── src/cashflow/chain_contract.py
+├── src/cashflow/chain_demo.py
+├── src/cashflow/web/chain_demo.py
+├── src/cashflow/web/static/qafloor-dashboard/chain-demo.css
+├── src/cashflow/web/static/qafloor-dashboard/chain-demo.js
+├── src/cashflow/web/templates/chain_demo.html
+├── tests/qa_dashboard/test_dashboard.py
 ├── src/cashflow/plans.py
 ├── tests/qa_hire/test_hire_core.py
 ```
