@@ -35,14 +35,29 @@ def live(tmp_path, monkeypatch):
     server.server_close()
 
 
-def get(port: int, path: str, method: str = "GET") -> tuple[int, dict, str]:
+def get_raw(port: int, path: str, method: str = "GET",
+           headers: dict[str, str] | None = None) -> tuple[int, dict, bytes]:
+    """Same as get but keeps the body as bytes, for binary files."""
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
-        conn.request(method, path)
+        conn.request(method, path, headers=headers or {})
+        response = conn.getresponse()
+        body = response.read()
+        response_headers = {key.lower(): value for key, value in response.getheaders()}
+        return response.status, response_headers, body
+    finally:
+        conn.close()
+
+
+def get(port: int, path: str, method: str = "GET",
+        headers: dict[str, str] | None = None) -> tuple[int, dict, str]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request(method, path, headers=headers or {})
         response = conn.getresponse()
         body = response.read().decode("utf-8", errors="replace")
-        headers = {key.lower(): value for key, value in response.getheaders()}
-        return response.status, headers, body
+        response_headers = {key.lower(): value for key, value in response.getheaders()}
+        return response.status, response_headers, body
     finally:
         conn.close()
 
@@ -89,3 +104,50 @@ def test_asset_path_traversal_is_refused(live: int) -> None:
     status, _headers, body = get(live, "/assets/../src/cashflow/web/app.py")
     assert status == 404
     assert "def do_GET" not in body
+
+@pytest.mark.parametrize(
+    "path,content_type",
+    [
+        ("/hero-loop.mp4", "video/mp4"),
+        ("/hero-poster.webp", "image/webp"),
+        ("/scene.splinecode", "application/octet-stream"),
+    ],
+)
+def test_landing_root_files_are_served(live: int, path: str, content_type: str) -> None:
+    """Hero media and the Spline scene live at the build root, outside /assets/."""
+    status, headers, body = get_raw(live, path)
+    assert status == 200, f"{path} returned {status}"
+    assert headers["content-type"].startswith(content_type), path
+    assert "etag" in headers, f"{path} should carry an ETag"
+    assert headers["cache-control"].startswith("public, max-age=3600"), path
+    # The served bytes are the built file, byte for byte.
+    assert body == (LANDING_DIST / path.lstrip("/")).read_bytes(), path
+
+
+def test_landing_root_file_etag_revalidates(live: int) -> None:
+    status, headers, body = get(live, "/hero-poster.webp")
+    assert status == 200
+    assert body
+    status2, _headers, body2 = get(
+        live, "/hero-poster.webp", headers={"If-None-Match": headers["etag"]}
+    )
+    assert status2 == 304
+    assert body2 == ""
+
+
+def test_landing_root_traversal_is_refused(live: int) -> None:
+    status, _headers, body = get(live, "/../src/cashflow/web/app.py")
+    assert status == 404
+    assert "def do_GET" not in body
+
+
+def test_landing_favicons_are_served(live: int) -> None:
+    for path, content_type in (
+        ("/favicon.svg", "image/svg+xml"),
+        ("/apple-touch-icon.png", "image/png"),
+        ("/apple-touch-icon.svg", "image/svg+xml"),
+    ):
+        status, headers, body = get_raw(live, path)
+        assert status == 200, f"{path} returned {status}"
+        assert headers["content-type"].startswith(content_type), path
+        assert body == (LANDING_DIST / path.lstrip("/")).read_bytes(), path

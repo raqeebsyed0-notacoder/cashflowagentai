@@ -131,7 +131,21 @@ AGENT_CSP = (
 LANDING_DIST = Path(os.environ.get("QAFLOOR_LANDING_DIST", REPO_ROOT / "frontend" / "dist"))
 LANDING_INDEX = LANDING_DIST / "index.html"
 LANDING_ASSETS = LANDING_DIST / "assets"
-LANDING_FAVICON = LANDING_DIST / "favicon.svg"
+# Root-level files of the built landing page. They are not hashed into
+# /assets/, so /assets/ cannot reach them. The list is explicit: a build must
+# never expose a root file the front door does not need (source maps, local
+# state, anything the build happens to drop beside the page).
+LANDING_ROOT_FILES = {
+    "hero-loop.mp4": "video/mp4",
+    "hero-poster.webp": "image/webp",
+    "scene.splinecode": "application/octet-stream",
+    "favicon.svg": "image/svg+xml",
+    "apple-touch-icon.png": "image/png",
+    "apple-touch-icon.svg": "image/svg+xml",
+}
+# Root files carry no content hash in the URL, so they must not be immutable
+# after a rebuild: a new build at the same URL has to replace the old bytes.
+LANDING_ROOT_CACHE = "public, max-age=3600, must-revalidate"
 LANDING_CSP = (
     "default-src 'self'; "
     "script-src 'self' https://prod.spline.design https://static.spline.design; "
@@ -154,6 +168,7 @@ STATIC_CONTENT_TYPES = {
     ".woff2": "font/woff2",
     ".wasm": "application/wasm",
     ".mp4": "video/mp4",
+    ".webp": "image/webp",
 }
 DEFAULT_PORT = 8123
 
@@ -813,8 +828,8 @@ class Handler(BaseHTTPRequestHandler):
                        headers={"Allow": "GET"})
         elif path == "/dashboard" or path.startswith("/dashboard/"):
             self._redirect("/room")
-        elif path == "/favicon.svg" and LANDING_FAVICON.is_file():
-            self._send(200, LANDING_FAVICON.read_bytes(), "image/svg+xml")
+        elif path.lstrip("/") in LANDING_ROOT_FILES:
+            self._serve_landing_root_file(path.lstrip("/"))
         elif path.startswith("/assets/"):
             self._serve_landing_asset(path[len("/assets/") :])
         elif path.startswith("/static/"):
@@ -2822,6 +2837,22 @@ class Handler(BaseHTTPRequestHandler):
             csp=LANDING_CSP,
         )
 
+    def _serve_landing_root_file(self, name: str) -> None:
+        """Serve one allowlisted root file from frontend/dist, path-safe.
+
+        The hero media and the favicons live at the build root, outside
+        /assets/, so they get their own narrow route: an allowlisted name
+        resolved against LANDING_DIST and required to stay inside it. Same
+        ETag and cache policy as a build asset, with a shorter max-age because
+        these URLs are not content-hashed.
+        """
+        root = (LANDING_DIST / name).resolve()
+        dist_root = LANDING_DIST.resolve()
+        if not str(root).startswith(str(dist_root) + "/") or not root.is_file():
+            self._send(404, "not found")
+            return
+        self._serve_build_file(root, LANDING_ROOT_FILES[name], False, LANDING_ROOT_CACHE)
+
     def _serve_landing_asset(self, asset_path: str) -> None:
         """Serve one built asset from frontend/dist/assets, path-safe."""
         root = (LANDING_ASSETS / asset_path).resolve()
@@ -2923,18 +2954,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._serve_build_file(path, content_type, False)
 
-    def _serve_build_file(self, path: Path, content_type: str, immutable: bool) -> None:
+    def _serve_build_file(self, path: Path, content_type: str, immutable: bool,
+                      policy: str | None = None) -> None:
         """Send one build file with an ETag and the cache policy for its URL."""
         body = path.read_bytes()
         etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
-        cache_control = asset_version.IMMUTABLE if immutable else asset_version.NO_STORE
+        policy = policy or (asset_version.IMMUTABLE if immutable else asset_version.NO_STORE)
         if_none_match = self.headers.get("If-None-Match", "")
         if etag in [part.strip() for part in if_none_match.split(",") if part.strip()]:
             # 304 repeats the validators, carries no body, and keeps every
             # security header so a cached copy cannot drop a policy.
             self.send_response(304)
             self.send_header("ETag", etag)
-            self.send_header("Cache-Control", cache_control)
+            self.send_header("Cache-Control", policy)
             self.send_header("Content-Length", "0")
             for name, value in SECURITY_HEADERS.items():
                 if name == "Cache-Control":
@@ -2946,7 +2978,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("ETag", etag)
-        self.send_header("Cache-Control", cache_control)
+        self.send_header("Cache-Control", policy)
         for name, value in SECURITY_HEADERS.items():
             if name == "Cache-Control":
                 continue
