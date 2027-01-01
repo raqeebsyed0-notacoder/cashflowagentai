@@ -12,6 +12,7 @@ import html
 
 from .. import preflight, qa_chat
 from ..files import files_basis
+from . import voice as voice_ui
 from .checks_ui import checks_panel_html
 
 MAX_MESSAGE_CHARS = qa_chat.MAX_MESSAGE_CHARS
@@ -418,5 +419,6 @@ def chat_page(messages: list[dict], csrf_token: str,
         f"<p class='helper'>{composer_helper}</p>"
         "</form>"
         "</section>"
-        "<p class='helper'><a href='/room'>Back to the approval room</a></p>"
+        + voice_ui.widget_html(csrf_token)
+        + "<p class='helper'><a href='/room'>Back to the approval room</a></p>"
     )
