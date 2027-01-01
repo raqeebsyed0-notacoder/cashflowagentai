@@ -155,7 +155,8 @@ def _actions(brain: tenant_brain.BrainSummary | None, csrf_token: str) -> str:
 
 
 def settings_page(brain: tenant_brain.BrainSummary | None, csrf_token: str,
-                  notice: str = "", error: str = "") -> str:
+                  notice: str = "", error: str = "",
+                  voice_masked: str = "") -> str:
     """The settings page body: status, connect form, check and disconnect."""
     notice_html = (
         f"<p class='notice'>{_esc(notice)}</p>" if notice else ""
@@ -163,6 +164,16 @@ def settings_page(brain: tenant_brain.BrainSummary | None, csrf_token: str,
     error_html = (
         f"<p class='notice' role='alert'>{_esc(error)}</p>" if error else ""
     )
+    if voice_masked:
+        voice_state = (
+            "<p class='helper'>Stored: <span class='mono'>"
+            f"{_esc(voice_masked)}</span>. It is encrypted at rest.</p>"
+        )
+    else:
+        voice_state = (
+            "<p class='helper'>No voice key stored. Voice uses the shared "
+            "demo key.</p>"
+        )
     return (
         "<section class='card card--chat'>"
         "<p class='eyebrow'>Qa settings</p>"
@@ -174,6 +185,28 @@ def settings_page(brain: tenant_brain.BrainSummary | None, csrf_token: str,
         f"{_status_card(brain)}"
         f"{_form(brain, csrf_token)}"
         f"{_actions(brain, csrf_token)}"
+        "</section>"
+        "<section class='card card--quiet'>"
+        "<p class='eyebrow'>Voice</p>"
+        "<h2>Your voice key</h2>"
+        "<p class='lede'>Optional. Use your own OpenRouter key for voice so "
+        "your spend is yours. Leave it unused to share the demo key. "
+        "It is stored encrypted.</p>"
+        f"{voice_state}"
+        "<form method='post' action='/settings'>"
+        f"<input type='hidden' name='csrf_token' value='{_esc(csrf_token)}'>"
+        "<input type='hidden' name='mode' value='voice_key'>"
+        "<label for='voice_key'>OpenRouter key for voice</label>"
+        "<input id='voice_key' name='api_key' type='password' "
+        f"autocomplete='new-password' maxlength='{tenant_brain.MAX_KEY_CHARS}' "
+        "placeholder='Paste a key to replace the saved one'>"
+        "<button class='btn btn--primary' type='submit'>Save voice key</button>"
+        "</form>"
+        "<form method='post' action='/settings'>"
+        f"<input type='hidden' name='csrf_token' value='{_esc(csrf_token)}'>"
+        "<input type='hidden' name='mode' value='voice_key_clear'>"
+        "<button class='btn btn--plain' type='submit'>Remove voice key</button>"
+        "</form>"
         "</section>"
         "<section class='card card--quiet'>"
         "<h2>What Qa can and cannot do</h2>"

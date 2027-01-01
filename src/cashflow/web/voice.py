@@ -29,7 +29,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
 
-from cashflow import qa_chat
+from cashflow import qa_chat, tenant_brain
 
 OPENROUTER_BASE = "https://openrouter.ai/api/v1"
 TRANSCRIPTIONS_PATH = "/audio/transcriptions"
@@ -39,6 +39,7 @@ DEFAULT_TTS_MODEL = "google/gemini-2.5-flash-tts"
 DEFAULT_TTS_VOICE = "Zephyr"
 KEY_ENV = "QAFLOOR_DEMO_OPENROUTER_KEY"
 MAX_WAV_BYTES = 12 * 1024 * 1024
+MAX_TTS_AUDIO_BYTES = 5 * 1024 * 1024
 MAX_ANSWER_CHARS = qa_chat.MAX_MESSAGE_CHARS
 UPSTREAM_TIMEOUT_S = 60
 
@@ -71,6 +72,20 @@ class VoiceResult:
 def key_from_env() -> str:
     """The demo key, read when a call is made. Never printed, never logged."""
     return (os.environ.get(KEY_ENV) or "").strip()
+
+
+def key_for_tenant(tenant_id: str | None, fallback: str | None = None) -> str:
+    """The tenant's own voice key, or the shared demo key as fallback.
+
+    The tenant key is stored encrypted at rest and decrypted only here, for
+    the call that needs it. It is never logged, never in a URL and never
+    returned in a response.
+    """
+    if tenant_id:
+        own = tenant_brain.get_voice_api_key(tenant_id)
+        if own:
+            return own
+    return fallback if fallback is not None else key_from_env()
 
 
 def _esc(value) -> str:
@@ -286,6 +301,11 @@ def synthesize(
         api_key,
         timeout=timeout,
     )
+    if len(raw) > MAX_TTS_AUDIO_BYTES:
+        raise VoiceError(
+            "too_long",
+            "The speech service returned audio that is too large to play.",
+        )
     if not _is_wav(raw):
         raise VoiceError("upstream", "The speech service did not return a WAV.")
     return raw
@@ -330,6 +350,9 @@ def answer_voice(
             reason="silence",
             reply="I did not hear you. Press Call and speak when you hear the tone.",
         )
+    # The team's own input limit is 4,000 characters. A longer transcript is
+    # cut here, before the team call, so the model never pays to read it all.
+    transcript = transcript[:MAX_ANSWER_CHARS]
     try:
         reply = team(
             transcript,
