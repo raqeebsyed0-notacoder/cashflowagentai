@@ -90,6 +90,7 @@ from cashflow.web import settings as settings_ui  # noqa: E402
 from cashflow.web import dashboard as dashboard_ui  # noqa: E402
 from cashflow.web import login as login_ui, qf_demo  # noqa: E402
 from cashflow.web import voice as voice_ui  # noqa: E402
+from cashflow.web import voice_usage  # noqa: E402
 
 logger = logging.getLogger("qafloor.web")
 
@@ -2106,14 +2107,18 @@ class Handler(BaseHTTPRequestHandler):
         written to disk, logged or stored. A client that hangs up mid-flight
         still gets a clean result: the work is not resumed and nothing is kept.
         """
-        if _rate_limited(f"voice:{self.client_address[0]}", 12, 60):
-            self._send_json(429, {"ok": False, "reason": "rate_limited",
-                                 "reply": "Too many voice calls in a row. Wait a moment and press Call again."})
-            return
         principal = self._signed_in_tenant()
         if principal is None:
             self._send_json(401, {"ok": False, "reason": "no_session",
                                   "reply": "Sign in first, then press Call."})
+            return
+        tenant_id = principal["tenant_id"]
+        # A coarse per-IP backstop behind the per-tenant quota. The quota
+        # itself is per tenant, so a shared proxy does not lock tenants out
+        # of each other.
+        if _rate_limited(f"voice:ip:{self.client_address[0]}", 60, 60):
+            self._send_json(429, {"ok": False, "reason": "rate_limited",
+                                 "reply": "Too many voice calls in a row. Wait a moment and press Call again."})
             return
         token = self._cookies().get(TENANT_COOKIE, "")
         expected = qa_chat.csrf_for_session(token)
@@ -2160,8 +2165,23 @@ class Handler(BaseHTTPRequestHandler):
                 "audio_kept": False,
             })
             return
+        # Per-tenant voice guard, before any upstream call. The 13th call in a
+        # minute and the daily spend cap both refuse here with a quota reason
+        # and no credit used.
+        decision = voice_usage.pre_call(tenant_id, wav)
+        if not decision["allowed"]:
+            voice_usage.record_refusal(
+                tenant_id,
+                stt_model=voice_ui.DEFAULT_STT_MODEL,
+                tts_model=voice_ui.DEFAULT_TTS_MODEL,
+                decision=decision,
+            )
+            self._send_json(429, {"ok": False, "reason": "quota",
+                                  "limit": decision["limit"],
+                                  "reply": decision["reply"]})
+            return
         try:
-            brain = tenant_brain.summary(principal["tenant_id"])
+            brain = tenant_brain.summary(tenant_id)
         except Exception:
             brain = None
         try:
@@ -2169,16 +2189,41 @@ class Handler(BaseHTTPRequestHandler):
                 wav,
                 session_key=session_key,
                 brain=brain,
-                tenant_id=principal["tenant_id"],
+                tenant_id=tenant_id,
+                api_key=voice_ui.key_for_tenant(tenant_id),
             )
         except Exception:
             # A voice bug must not drop the connection, and it must not keep
             # audio: nothing was written and the upstream call is abandoned.
+            voice_usage.record(
+                tenant_id,
+                stt_model=voice_ui.DEFAULT_STT_MODEL,
+                tts_model=voice_ui.DEFAULT_TTS_MODEL,
+                input_chars=0,
+                output_bytes=0,
+                estimated_cost_usd=0.0,
+                ok=False,
+                reason="server",
+            )
             logger.exception("voice answer failed")
             self._send_json(500, {"ok": False, "reason": "server",
                                   "reply": "Voice hit a problem on our side. "
                                            "The question was not changed and nothing was sent."})
             return
+        voice_usage.record(
+            tenant_id,
+            stt_model=voice_ui.DEFAULT_STT_MODEL,
+            tts_model=voice_ui.DEFAULT_TTS_MODEL,
+            input_chars=len(result.transcript),
+            output_bytes=len(result.audio or b""),
+            estimated_cost_usd=voice_usage.estimate_cost_usd(
+                voice_usage.wav_duration(wav),
+                len(result.transcript),
+                len(result.reply),
+            ),
+            ok=result.ok,
+            reason=result.reason,
+        )
         payload: dict[str, object] = {
             "ok": result.ok,
             "reason": result.reason,
@@ -2688,6 +2733,7 @@ class Handler(BaseHTTPRequestHandler):
             tenant_brain.csrf(principal["tenant_id"]),
             notice=notice,
             error=error,
+            voice_masked=tenant_brain.voice_key_masked(principal["tenant_id"]),
         )
         self._send(status, render_template("settings.html", SETTINGS_BODY=body))
 
@@ -2726,6 +2772,28 @@ class Handler(BaseHTTPRequestHandler):
                            "</body></html>")
             return
         mode = form.get("mode", "")
+        if mode == "voice_key":
+            # A tenant's own OpenRouter key for voice, encrypted at rest.
+            # Blank keeps the saved key; Remove voice key clears it.
+            try:
+                key = form.get("api_key", "").strip()
+                if key:
+                    tenant_brain.set_voice_api_key(tenant_id, key)
+                    notice = "Voice key saved. It is encrypted at rest."
+                else:
+                    notice = "Voice key kept. Use Remove voice key to clear it."
+            except tenant_brain.BrainConfigError as exc:
+                brain = tenant_brain.summary(tenant_id)
+                self._settings_page(principal, brain, error=str(exc), status=400)
+                return
+            self._redirect("/settings?notice=" + quote(notice), status=303)
+            return
+        if mode == "voice_key_clear":
+            tenant_brain.clear_voice_api_key(tenant_id)
+            self._redirect("/settings?notice=" + quote(
+                "Voice key removed. Voice uses the shared demo key."
+            ), status=303)
+            return
         try:
             if mode == "nous":
                 provider = tenant_brain.PROVIDER_NOUS

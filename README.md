@@ -505,6 +505,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/voice.py
 ├── tests/qa_voice/test_voice.py
 
+├── src/cashflow/web/voice_usage.py
+├── tests/qa_voice/test_fx1_voice.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

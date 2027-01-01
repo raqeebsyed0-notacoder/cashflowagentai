@@ -147,6 +147,12 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             csrf TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS voice_keys (
+            tenant_id TEXT PRIMARY KEY,
+            key_blob BLOB NOT NULL,
+            masked_key TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
         """
     )
     conn.commit()
@@ -420,6 +426,94 @@ def connect(
     if stored is None:  # pragma: no cover - the write just happened
         raise BrainError("The brain could not be read back.")
     return stored
+
+
+def _init_voice_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS voice_keys (
+            tenant_id TEXT PRIMARY KEY,
+            key_blob BLOB NOT NULL,
+            masked_key TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    conn.commit()
+
+
+def set_voice_api_key(tenant_id: str, api_key: str) -> None:
+    """Store a tenant's own OpenRouter key, encrypted at rest.
+
+    The key is never returned by a page, a log or an audit entry. Replacing
+    the key overwrites the row; clearing it is :func:`clear_voice_api_key`.
+    """
+    key = (api_key or "").strip()
+    if not key:
+        raise BrainConfigError("A voice key is required.")
+    if len(key) > MAX_KEY_CHARS:
+        raise BrainConfigError("The voice key is too long.")
+    if any(ch in key for ch in "\r\n"):
+        raise BrainConfigError("The voice key must be one line.")
+    now = _now()
+    with threading.Lock():
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            _init_voice_schema(conn)
+            conn.execute(
+                "INSERT INTO voice_keys (tenant_id, key_blob, masked_key, updated_at) "
+                "VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(tenant_id) DO UPDATE SET key_blob = excluded.key_blob, "
+                "masked_key = excluded.masked_key, updated_at = excluded.updated_at",
+                (tenant_id, _encrypt(key), _mask(key), now),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def clear_voice_api_key(tenant_id: str) -> None:
+    """Remove a tenant's own voice key so voice falls back to the shared key."""
+    with threading.Lock():
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            _init_voice_schema(conn)
+            conn.execute("DELETE FROM voice_keys WHERE tenant_id = ?", (tenant_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def get_voice_api_key(tenant_id: str) -> str | None:
+    """The tenant's own voice key for one call. Internal: never log it."""
+    conn = _connect()
+    try:
+        _init_schema(conn)
+        _init_voice_schema(conn)
+        row = conn.execute(
+            "SELECT key_blob FROM voice_keys WHERE tenant_id = ?", (tenant_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        return _decrypt(row["key_blob"])
+    finally:
+        conn.close()
+
+
+def voice_key_masked(tenant_id: str) -> str | None:
+    """The last four characters of a tenant's stored voice key, or None."""
+    conn = _connect()
+    try:
+        _init_schema(conn)
+        _init_voice_schema(conn)
+        row = conn.execute(
+            "SELECT masked_key FROM voice_keys WHERE tenant_id = ?", (tenant_id,)
+        ).fetchone()
+        return row["masked_key"] if row is not None else None
+    finally:
+        conn.close()
 
 
 def api_key_for_call(tenant_id: str) -> str | None:
