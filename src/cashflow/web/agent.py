@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import tenant_brain
+from .. import telegram as telegram_mod
 
 log = logging.getLogger("qafloor.web.agent")
 
@@ -146,7 +147,8 @@ def _status_item(label: str, value: str, sub: str, tone: str = "") -> str:
     )
 
 
-def _status_rail(brain: tenant_brain.BrainSummary | None, brain_error: bool) -> str:
+def _status_rail(brain: tenant_brain.BrainSummary | None, brain_error: bool,
+                 telegram: telegram_mod.TelegramStatus | None) -> str:
     if brain_error:
         brain_value, brain_sub, brain_tone = "Unavailable", "Brain store read failed", "warn"
     elif brain is not None and brain.connected:
@@ -155,13 +157,22 @@ def _status_rail(brain: tenant_brain.BrainSummary | None, brain_error: bool) -> 
         brain_value, brain_sub, brain_tone = "Not connected", "Tenant model brain", ""
     else:
         brain_value, brain_sub, brain_tone = "Not connected", "No tenant brain", ""
+    if telegram is None or telegram.read_error:
+        telegram_value, telegram_sub, telegram_tone = "Unavailable", "Telegram store read failed", "warn"
+    elif telegram.last_test_ok and telegram.bot_username:
+        telegram_value, telegram_sub, telegram_tone = (
+            f"Connected as @{telegram.bot_username}", "Telegram bot", "ok")
+    elif telegram.configured:
+        telegram_value, telegram_sub, telegram_tone = "Not tested yet", "Telegram bot stored", ""
+    else:
+        telegram_value, telegram_sub, telegram_tone = "Not connected", "No bot or chat bound", ""
     return "".join(
         (
             _status_item("Soul", "Identity and rules", "Fixed by the agent card", "ok"),
             _status_item("Instructions", "AGENTS.md text", "Read only", "ok"),
             _status_item("Skills", f"{len(SKILLS)} playbooks", "Loaded from the fleet", "ok"),
             _status_item("Model brain", brain_value, brain_sub, brain_tone),
-            _status_item("Telegram", "Not connected", "No bot or chat bound"),
+            _status_item("Telegram", telegram_value, telegram_sub, telegram_tone),
         )
     )
 
@@ -249,33 +260,163 @@ def _brain_card(brain: tenant_brain.BrainSummary | None, brain_error: bool, csrf
     )
 
 
-def _telegram_html() -> str:
+def _telegram_row(label: str, value: str, mono: bool = False) -> str:
+    value_class = " class='mono'" if mono else ""
+    return (
+        "<div class='brain-row'><dt>"
+        f"{_esc(label)}</dt><dd{value_class}>{_esc(value)}</dd></div>"
+    )
+
+
+def _telegram_result(status: telegram_mod.TelegramStatus) -> str:
+    if not status.configured:
+        return "Not run"
+    if status.last_test_ok is True:
+        if status.bot_username:
+            return f"Passed as @{status.bot_username}"
+        return "Passed"
+    if status.last_test_ok is False:
+        detail = " ".join((status.last_error or "the check failed").split())[:200]
+        return f"Failed: {detail}"
+    return "Not tested yet"
+
+
+_TELEGRAM_UNAVAILABLE = (
+        "<div class='empty-state'>"
+        "<h4>Telegram status unavailable</h4>"
+        "<p>The Telegram store could not be read, so the page cannot show "
+        "a bot, a chat id or a test result. Nothing was changed.</p>"
+        "<p class='brain-note'>The server logged the storage error. No token "
+        "or connection detail was copied into this page.</p>"
+        "</div>"
+    )
+
+
+def _telegram_html(
+    status: telegram_mod.TelegramStatus | None,
+    csrf: str,
+    demo: bool,
+) -> str:
+    """The R7 setup panel: save, test and one explicit send, never on /demo."""
+    if status is None or status.read_error:
+        return _TELEGRAM_UNAVAILABLE
+
+    tone = _telegram_tone(status)
+    configured = status.configured
+    can_test = configured
+    can_send = bool(
+        configured
+        and status.last_test_ok
+        and status.chat_id
+        and not demo
+    )
+    if not status.bot_username and configured and status.last_test_ok:
+        can_test = True
+
+    token_value = status.token_hint or "Not set"
+    chat_value = status.chat_id or "Not set"
+    allowed_value = ", ".join(status.allowed_users) if status.allowed_users else "Not set"
+    if configured and not status.allowed_users:
+        allowed_note = (
+            " Add the numeric id so only your team can talk to Qa."
+        )
+    else:
+        allowed_note = ""
+
+    result = _telegram_result(status)
+
     return (
         "<div class='telegram-card'>"
         "<div class='telegram-state'>"
-        "<span class='dot' aria-hidden='true'></span>"
-        "<p><b>Not connected.</b> Qafloor has no Telegram bot, chat or webhook "
-        "wired in this build. No message can be sent or received through "
-        "Telegram from this tenant room.</p>"
+        f"<span class='dot{(' ' + tone) if tone else ''}' aria-hidden='true'></span>"
+        f"<p><b>{_esc(_telegram_badge(status))}</b> "
+        + (
+            "Qafloor stored the token for this tenant, encrypted at rest. "
+            if configured
+            else "No bot token, chat id or webhook is stored for this tenant. "
+        )
+        + "Test connection asks Telegram who the bot is and sends nothing. "
+        "Send test message sends one message to the home chat id, and only "
+        "after you press its button."
+        "</p>"
         "</div>"
         "<dl class='telegram-grid'>"
-        "<div class='brain-row'><dt>Bot token</dt><dd>Not set</dd></div>"
-        "<div class='brain-row'><dt>Chat id</dt><dd>Not set</dd></div>"
-        "<div class='brain-row'><dt>Webhook</dt><dd>Not set</dd></div>"
-        "<div class='brain-row'><dt>Last check</dt><dd>Never run</dd></div>"
+        f"{_telegram_row('Bot token', token_value, mono=True)}"
+        f"{_telegram_row('Chat id', chat_value, mono=True)}"
+        f"{_telegram_row('Allowed ids', allowed_value + allowed_note)}"
+        f"{_telegram_row('Webhook', status.webhook)}"
+        f"{_telegram_row('Last test', status.last_test_at or 'Never run', mono=True)}"
+        f"{_telegram_row('Last result', result)}"
         "</dl>"
-        "<div class='what-it-would-take'>"
-        "<h5>What it would take to connect</h5>"
-        "<ol>"
-        "<li>A bot token in the server environment, never in the page or the repository.</li>"
-        "<li>A chat id, or a webhook route that can receive updates.</li>"
-        "<li>A send and receive handler, then a test message that proves the path.</li>"
-        "</ol>"
+        "<form method='post' action='/agent/telegram/save' class='telegram-form'>"
+        "<input type='hidden' name='csrf_token' value="
+        f"'{_esc(csrf)}'>"
+        "<div class='telegram-grid'>"
+        "<label class='telegram-field'><span>Bot token</span>"
+        "<input type='password' name='token' autocomplete='off' "
+        "placeholder='Paste a new token to replace the stored one'></label>"
+        "<label class='telegram-field'><span>Allowed Telegram user ids</span>"
+        f"<input name='allowed_users' value='{_esc(', '.join(status.allowed_users))}' "
+        "placeholder='111, 222'></label>"
+        "<label class='telegram-field'><span>Home chat id</span>"
+        f"<input name='chat_id' value='{_esc(status.chat_id or '')}' inputmode='numeric' "
+        "placeholder='123456789'></label>"
         "</div>"
-        "<p class='brain-note'>This card reports what is wired, not what is hoped for. "
-        "No connection is claimed until a handler exists and a test message succeeds.</p>"
+        "<div class='telegram-actions'>"
+        "<button class='btn primary' type='submit'>Save</button>"
+        "<p class='brain-note'>Leave the token blank to keep the stored token. "
+        "It is encrypted at rest and is never shown or returned again. "
+        "A new token clears the old bot identity until it is tested.</p>"
+        "</div>"
+        "</form>"
+        "<div class='telegram-actions'>"
+        "<form method='post' action='/agent/telegram/test'>"
+        "<input type='hidden' name='csrf_token' value='" + _esc(csrf) + "'>"
+        f"<button class='btn ghost' type='submit'{' disabled' if not can_test else ''}>"
+        "Test connection</button></form>"
+        "<form method='post' action='/agent/telegram/send'>"
+        "<input type='hidden' name='csrf_token' value='" + _esc(csrf) + "'>"
+        f"<button class='btn ghost' type='submit'{' disabled' if not can_send else ''}>"
+        "Send test message</button></form>"
+        "</div>"
+        "<p class='brain-note'>Test connection calls getMe only and never sends "
+        "anything. Send test message is one explicit click and is refused when "
+        "no chat id is stored. "
+        + (
+            "The demo tenant is read only, so Send test message is disabled here."
+            if demo
+            else "No message is sent by the page load, by a status read or by "
+            "a save. Only the button sends."
+        )
+        + "</p>"
+        "<div class='what-it-would-take'>"
+        "<h5>How to get the token</h5>"
+        "<ol>"
+        + "".join(f"<li>{_esc(step)}</li>" for step in status.steps)
+        + "</ol>"
+        "<p class='helper'>@BotFather · t.me/BotFather · "
+        "@userinfobot · t.me/userinfobot</p>"
+        "</div>"
         "</div>"
     )
+
+
+def _telegram_tone(status: telegram_mod.TelegramStatus) -> str:
+    if status.read_error:
+        return "warn"
+    if status.last_test_ok and status.bot_username:
+        return "ok"
+    return ""
+
+
+def _telegram_badge(status: telegram_mod.TelegramStatus) -> str:
+    if status.read_error:
+        return "Status unavailable"
+    if status.last_test_ok and status.bot_username:
+        return f"Connected as @{status.bot_username}"
+    if status.configured:
+        return "Not tested yet"
+    return "Not connected"
 
 
 def _auth(logout_csrf: str) -> str:
@@ -295,24 +436,40 @@ def render_agent_page(
     logout_csrf: str,
     notice: str = "",
     error: bool = False,
+    tenant_id: str = "",
+    demo: bool = False,
 ) -> str:
-    """Render the Agent page for one signed-in tenant."""
+    """Render the Agent page for one signed-in tenant.
+
+    The Telegram panel is read from the tenant's own row. A read failure is
+    shown as unavailable: it never breaks the page and never writes anything.
+    """
     try:
         template = TEMPLATE_PATH.read_text(encoding="utf-8")
     except OSError as exc:
         raise RuntimeError("agent page template is missing") from exc
+    telegram_status = None
+    if tenant_id:
+        try:
+            telegram_status = telegram_mod.status(tenant_id)
+        except Exception:
+            log.exception("agent page: telegram status read failed for tenant %s", tenant_id)
+            telegram_status = None
     values = {
-        "PAGE_TITLE": "Qafloor agent: soul, instructions, skills, brain and Telegram",
+        "PAGE_TITLE": "Qafloor agent: soul, instructions, skills, brain and Telegram setup",
         "CSRF": _esc(csrf),
         "AUTH": _auth(logout_csrf),
         "NOTICE": _notice_html(notice, error),
-        "STATUS_RAIL": _status_rail(brain, brain_error),
+        "STATUS_RAIL": _status_rail(brain, brain_error, telegram_status),
         "SOUL": _soul_html(),
         "INSTRUCTIONS": _esc(INSTRUCTIONS),
         "SKILLS": _skills_html(),
         "SKILL_COUNT": str(len(SKILLS)),
         "BRAIN": _brain_card(brain, brain_error, csrf),
-        "TELEGRAM": _telegram_html(),
+        "TELEGRAM": _telegram_html(telegram_status, csrf, demo),
+        "TELEGRAM_BADGE": (
+            _telegram_badge(telegram_status) if telegram_status is not None else "Status unavailable"
+        ),
     }
     page = template
     for key, value in values.items():

@@ -94,11 +94,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _data_dir() -> Path:
+def data_dir() -> Path:
+    """The tenant data directory the brain and the Telegram store share."""
     override = os.environ.get("QAFLOOR_BRAIN_DATA_DIR", "").strip()
     if override:
         return Path(override)
     return Path(__file__).resolve().parents[2] / "data"
+
+
+def _data_dir() -> Path:
+    return data_dir()
 
 
 def db_path() -> Path:
@@ -185,14 +190,32 @@ def _cipher() -> Fernet:
     return _fernet
 
 
-def _encrypt(secret: str) -> bytes:
+def encrypt_secret(secret: str) -> bytes:
+    """Encrypt a tenant secret at rest with the shared Fernet key.
+
+    One key material serves the model brain and the Telegram token, so a
+    rotation covers both and there is no second key file to lose. The value is
+    never logged and never returned by a caller of this function.
+    """
     return _cipher().encrypt(secret.encode("utf-8"))
+
+
+def decrypt_secret(blob: bytes) -> str:
+    """Decrypt a tenant secret at rest. Never raises with the value in it."""
+    try:
+        return _cipher().decrypt(blob).decode("utf-8")
+    except InvalidToken:
+        raise BrainError("Stored secret could not be decrypted. Reconnect it.") from None
+
+
+def _encrypt(secret: str) -> bytes:
+    return encrypt_secret(secret)
 
 
 def _decrypt(blob: bytes) -> str:
     try:
-        return _cipher().decrypt(blob).decode("utf-8")
-    except InvalidToken:
+        return decrypt_secret(blob)
+    except BrainError:
         raise BrainError("Stored key could not be decrypted. Reconnect the brain.") from None
 
 

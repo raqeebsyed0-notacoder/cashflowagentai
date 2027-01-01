@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Qafloor sign in</title>
+<meta name="description" content="Sign in to Qafloor with the director token or your invited tenant email and password.">
+<link rel="icon" href="/static/qafloor-dashboard/aurora-demo/qafloor-logo-light.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#04121b;
+  --ink:#ffffff;
+  --muted:rgba(255,255,255,.74);
+  --faint:rgba(255,255,255,.54);
+  --line:rgba(255,255,255,.16);
+  --green:hsl(119 99% 46%);
+  --green-soft:rgba(52,211,153,.16);
+  --green-line:rgba(52,211,153,.42);
+  --red:#ff9b9b;
+  --sora:"Sora",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --inter:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --ease:cubic-bezier(.16,1,.3,1);
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  min-height:100vh;
+  min-height:100dvh;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--inter);
+  font-size:16px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+a{color:inherit}
+.backdrop{
+  position:fixed;
+  inset:0;
+  z-index:0;
+  background-color:#04121b;
+  background-image:url("/static/qafloor-dashboard/aurora-demo/assets/storm-background.jpg");
+  background-size:cover;
+  background-position:center 25%;
+  background-repeat:no-repeat;
+}
+.backdrop::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:linear-gradient(180deg,rgba(4,16,24,.66) 0%,rgba(4,16,24,.34) 42%,rgba(4,16,24,.78) 100%);
+}
+.shell{
+  position:relative;
+  z-index:1;
+  min-height:100vh;
+  min-height:100dvh;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:18px;
+  padding:28px 16px calc(32px + env(safe-area-inset-bottom));
+}
+.masthead{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:10px;
+  text-align:center;
+  max-width:520px;
+}
+.logo{display:block;width:auto;height:42px}
+h1{
+  margin:0;
+  font-family:var(--sora);
+  font-size:clamp(28px,8vw,36px);
+  font-weight:600;
+  letter-spacing:-.03em;
+  line-height:1.1;
+}
+.lede{margin:0;max-width:52ch;font-size:14px;line-height:1.6;color:var(--muted)}
+.error{
+  margin:0;
+  width:100%;
+  max-width:440px;
+  padding:12px 14px;
+  border-radius:14px;
+  border:1px solid rgba(255,155,155,.45);
+  background:rgba(255,155,155,.12);
+  color:#ffd9d9;
+  font-size:14px;
+  line-height:1.5;
+}
+.cards{display:grid;gap:14px;width:100%;max-width:880px}
+.card{
+  padding:22px;
+  border:1px solid var(--line);
+  border-radius:24px;
+  background:linear-gradient(180deg,rgba(255,255,255,.145),rgba(255,255,255,.075));
+  -webkit-backdrop-filter:blur(28px) saturate(118%);
+  backdrop-filter:blur(28px) saturate(118%);
+  box-shadow:0 24px 70px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.16);
+  animation:rise .6s var(--ease) both;
+}
+.card-head{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.icon{
+  flex:none;
+  display:grid;
+  place-items:center;
+  width:38px;
+  height:38px;
+  border-radius:12px;
+  border:1px solid var(--green-line);
+  background:var(--green-soft);
+  color:var(--green);
+}
+.icon svg{width:20px;height:20px}
+.card h2{margin:0;font-family:var(--sora);font-size:18px;font-weight:600;letter-spacing:-.015em;line-height:1.25}
+form{display:grid;gap:12px}
+label{font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+input{
+  width:100%;
+  padding:13px 14px;
+  border-radius:14px;
+  border:1px solid var(--line);
+  background:rgba(4,18,27,.5);
+  color:var(--ink);
+  font:inherit;
+  font-size:16px;
+  -webkit-appearance:none;
+  appearance:none;
+}
+input::placeholder{color:rgba(255,255,255,.38)}
+input:focus-visible{outline:2px solid #ffffff;outline-offset:2px;border-color:rgba(255,255,255,.5)}
+.btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:100%;
+  padding:13px 18px;
+  border-radius:14px;
+  border:1px solid transparent;
+  background:var(--green);
+  color:#04121b;
+  font:inherit;
+  font-size:14px;
+  font-weight:600;
+  cursor:pointer;
+  transition:transform .22s var(--ease),background .22s ease;
+}
+.btn:hover{background:hsl(119 99% 52%);transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn:focus-visible{outline:2px solid #ffffff;outline-offset:3px}
+.demo{margin:0;text-align:center;font-size:14px;line-height:1.6;color:var(--muted);max-width:52ch}
+.demo a{color:#ffffff;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.demo a:hover{color:var(--green)}
+.foot{margin:0;text-align:center;font-size:12px;line-height:1.6;color:var(--faint)}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@media (min-width:560px){
+  .shell{padding-top:40px;padding-bottom:48px}
+}
+@media (min-width:720px){
+  .cards{grid-template-columns:1fr 1fr;align-items:start}
+}
+:focus-visible{outline:2px solid #ffffff;outline-offset:3px}
+</style>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"></div>
+<main class="shell">
+  <header class="masthead">
+    <img class="logo" src="/static/qafloor-dashboard/aurora-demo/qafloor-logo-light.svg" alt="Qafloor" width="150" height="47">
+    <h1>Sign in</h1>
+    <p class="lede">Director: enter the director token. Tenant: use the email and password you set when you accepted your invite.</p>
+  </header>
+  {{ERROR}}
+  <div class="cards">
+    <section class="card" aria-labelledby="director-heading">
+      <div class="card-head">
+        <span class="icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.2"/></svg>
+        </span>
+        <h2 id="director-heading">Director</h2>
+      </div>
+      <form method="post" action="/login">
+        <input type="hidden" name="csrf_token" value="{{CSRF}}">
+        <label for="director_token">Director token</label>
+        <input id="director_token" name="director_token" type="password" autocomplete="current-password" required placeholder="Enter the director token">
+        <button class="btn" type="submit">Sign in as director</button>
+      </form>
+    </section>
+    <section class="card" aria-labelledby="tenant-heading">
+      <div class="card-head">
+        <span class="icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.6-3.6 4-5 7-5s5.4 1.4 7 5"/></svg>
+        </span>
+        <h2 id="tenant-heading">Tenant</h2>
+      </div>
+      <form method="post" action="/login">
+        <input type="hidden" name="csrf_token" value="{{CSRF}}">
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="username" required placeholder="you@example.com">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button class="btn" type="submit">Sign in</button>
+      </form>
+    </section>
+  </div>
+  <p class="demo"><a href="/demo">Open sample demo, no login</a>. Read only. The demo cannot approve or send.</p>
+  <footer class="foot">Sample data, simulated sending. No money has moved.</footer>
+</main>
+</body>
+</html>

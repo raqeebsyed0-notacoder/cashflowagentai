@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="csrf-token" content="{{CSRF}}">
 <title>{{PAGE_TITLE}}</title>
-<meta name="description" content="Qafloor's Qa assistant in one place: soul, instructions, skills, model brain and Telegram status.">
+<meta name="description" content="Qafloor's Qa assistant in one place: soul, instructions, skills, model brain and a real Telegram setup panel.">
 <link rel="icon" href="/static/qafloor-dashboard/aurora-demo/qafloor-logo-light.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -52,7 +52,7 @@
     <section class="hero" aria-labelledby="agent-title">
       <p class="kicker">One place for the assistant</p>
       <h2 id="agent-title">Who Qa is, and what it may do.</h2>
-      <p class="lede">Qa is the cash and finance assistant behind this room. This page carries its identity, its instructions, the skills it uses, the model brain it answers through and its Telegram status. Nothing here can approve, reject or send.</p>
+      <p class="lede">Qa is the cash and finance assistant behind this room. This page carries its identity, its instructions, the skills it uses, the model brain it answers through and a real Telegram setup panel. Nothing here can approve, reject or send.</p>
       <div class="status-rail">{{STATUS_RAIL}}</div>
     </section>
 
@@ -107,9 +107,9 @@
       <div class="section-head">
         <div>
           <p class="eyebrow">Telegram</p>
-          <h3 id="telegram-title">Connect status</h3>
+          <h3 id="telegram-title">Telegram setup</h3>
         </div>
-        <span class="readonly-badge">Not connected</span>
+        <span class="readonly-badge">{{TELEGRAM_BADGE}}</span>
       </div>
       {{TELEGRAM}}
     </section>
