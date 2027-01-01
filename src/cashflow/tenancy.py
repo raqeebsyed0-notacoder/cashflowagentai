@@ -184,7 +184,8 @@ CREATE TABLE IF NOT EXISTS deletion_receipts (
     deleted_at REAL NOT NULL,
     billing TEXT NOT NULL DEFAULT 'test_sample',
     deleted_counts TEXT NOT NULL,
-    kept_counts TEXT NOT NULL
+    kept_counts TEXT NOT NULL,
+    secret_counts TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_hires_expiry ON hires(status, expires_at);
 """
@@ -338,6 +339,11 @@ class TenantStore:
             self._ensure_column("tenants", "demo", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("audit_log", "host", "TEXT")
             self._ensure_column("approvals", "content_hash", "TEXT")
+            # The receipt carries the credential cleanup counts, so the
+            # wipe proves the model key and the bot token went with the data.
+            self._ensure_column(
+                "deletion_receipts", "secret_counts",
+                "TEXT NOT NULL DEFAULT '{}'")
             self._conn.commit()
 
     def close(self) -> None:
@@ -644,6 +650,71 @@ class TenantStore:
                                  "payment": "none"})
             return self.hire_status(tenant_id)
 
+    def renew_tenant(self, tenant_id, days, *, actor="system",
+                     billing="test_sample", contact_email=None) -> dict:
+        """Continue an ended hire by N days, keeping the team and the memory.
+
+        Renewal adds the new days to the old end date. It never starts the
+        hire over, so the tenant's users, sessions, packs, chat and memory
+        files, model key and Telegram credentials all stay with the tenant,
+        and the same team keeps working. The hire row keeps its original
+        start and its days become the total of the continuous hire.
+
+        It refuses while the current hire is still active: a second hire
+        must not overlap the first. It also refuses a tenant whose sandbox
+        was wiped, since there is nothing left to continue. Payment is out
+        of scope, as in hire_tenant: the hire is recorded as a labelled
+        test/sample with no amount, no gateway and no charge.
+        """
+        if isinstance(days, bool) or not isinstance(days, int) or days < 1:
+            raise ValueError("days must be a positive int")
+        if billing != "test_sample":
+            raise ValueError("only the labelled test/sample hire is supported; "
+                             "there is no payment path")
+        if contact_email is not None:
+            contact_email = str(contact_email).strip().lower()
+            if not _EMAIL_RE.match(contact_email):
+                raise ValueError("contact_email must be a valid email address")
+        with self._lock, self._conn:
+            tenant = self._tenant_row(tenant_id)
+            hire = self._hire_row(tenant_id)
+            if hire is None:
+                raise NotFound(f"no hire for tenant {tenant_id}")
+            now = self._now()
+            if tenant["deleted_at"] is not None or hire["status"] == "deleted":
+                raise ValueError("this tenant was deleted and its sandbox was "
+                                 "wiped; start a new tenant for a new hire")
+            if tenant["status"] != "active":
+                raise TenantInactive("tenant is disabled")
+            if tenant["kill_switch"]:
+                raise KillSwitchActive("tenant kill switch is on")
+            if hire["expires_at"] > now:
+                raise ValueError("tenant already has an active hire")
+            old_expires = hire["expires_at"]
+            new_expires = old_expires + days * 86400
+            total_days = hire["days"] + days
+            if contact_email is None:
+                self._conn.execute(
+                    "UPDATE hires SET days = ?, expires_at = ?, status = 'active',"
+                    " billing = ?, receipt_id = NULL WHERE tenant_id = ?",
+                    (total_days, new_expires, billing, tenant_id))
+            else:
+                self._conn.execute(
+                    "UPDATE hires SET days = ?, expires_at = ?, status = 'active',"
+                    " billing = ?, contact_email = ?, receipt_id = NULL"
+                    " WHERE tenant_id = ?",
+                    (total_days, new_expires, billing, contact_email, tenant_id))
+            self._conn.execute(
+                "UPDATE tenants SET expires_at = ? WHERE id = ?",
+                (new_expires, tenant_id))
+            self._audit(tenant_id, "hire.renewed", actor=actor,
+                        details={"added_days": days, "total_days": total_days,
+                                 "previous_expires_at": _iso(old_expires),
+                                 "expires_at": _iso(new_expires),
+                                 "billing": billing, "kind": "test_sample",
+                                 "payment": "none"})
+            return self.hire_status(tenant_id)
+
     def hire_status(self, tenant_id: str) -> dict:
         """Hire state for a tenant, including the day N-1 warning text."""
         with self._lock:
@@ -875,9 +946,37 @@ class TenantStore:
                  mcp_server.resolve_state_path(f"tenant-{tenant_id}")]
         return [path for path in dict.fromkeys(paths) if path.exists()]
 
+    def _clear_tenant_secrets(self, tenant_id: str) -> dict[str, int]:
+        """Remove the tenant's model key and Telegram credentials.
+
+        Both live in stores beside the tenancy database: the brain store
+        holds the encrypted model key, the Telegram store holds the bot
+        token, allowed users and chat id. Deleting only tenancy rows leaves
+        both alive after expiry, which is the gap this closes.
+
+        The counts are returned for the receipt. A store that cannot be read
+        raises, so the caller aborts the wipe rather than report a deletion
+        it did not finish.
+        """
+        from . import telegram, tenant_brain
+
+        key_count = tenant_brain.count_for_tenant(tenant_id)
+        token_count = telegram.count_for_tenant(tenant_id)
+        if key_count:
+            tenant_brain.disconnect(tenant_id)
+        if token_count:
+            telegram.remove_config(tenant_id)
+        return {"model_key": key_count, "bot_token": token_count}
+
     def _expire_locked(self, tenant_id: str, *, reason: str,
                       actor: str) -> dict:
-        """Delete one tenant's sandbox and write its receipt. Lock held."""
+        """Delete one tenant's sandbox and write its receipt. Lock held.
+
+        The wipe covers the tenant's runtime files (chat thread, agent
+        memory/state and their lock files), every tenancy row that holds
+        customer data, the stored model key and the Telegram credentials,
+        then writes a receipt with the counts and what was kept for audit.
+        """
         tenant = self._tenant_row(tenant_id)
         hire = self._hire_row(tenant_id)
         if hire is None:
@@ -888,12 +987,21 @@ class TenantStore:
                 return self._receipt_dict(receipt)
             raise TenancyError("tenant is deleted without a receipt")
 
+        # Credentials first, in their own stores. If one cannot be removed
+        # the wipe aborts and the tenant stays, instead of being deleted with
+        # a live model key or bot token.
+        secrets = self._clear_tenant_secrets(tenant_id)
+
         files = self._sandbox_files(tenant_id)
         file_counts: dict[str, int] = {}
         for path in files:
             key = "chat_history" if path.name.startswith("chat.") else "qa_state"
             file_counts[key] = file_counts.get(key, 0) + 1
             path.unlink()
+            # The chat and state writers leave a lock file beside the data.
+            lock = Path(f"{path}.lock")
+            if lock.exists():
+                lock.unlink()
 
         tables = ("users", "invites", "sessions", "quota_usage", "packs",
                   "approvals", "system_flags")
@@ -904,6 +1012,9 @@ class TenantStore:
             for table in tables
         }
         deleted_counts.update(file_counts)
+        # The receipt keeps its fixed key set; the audit carries the
+        # credential counts too, so both surfaces prove the same cleanup.
+        audit_counts = {**deleted_counts, **secrets}
         for table in tables:
             self._conn.execute(f"DELETE FROM {table} WHERE tenant_id = ?",
                                (tenant_id,))
@@ -916,7 +1027,7 @@ class TenantStore:
                     details={"reason": reason, "hire_days": hire["days"],
                              "expires_at": _iso(hire["expires_at"]),
                              "billing": hire["billing"],
-                             "deleted_counts": deleted_counts})
+                             "deleted_counts": audit_counts})
         self._audit(tenant_id, "deletion.receipt", actor=actor,
                     details={"receipt_id": receipt_id})
         kept_counts = {
@@ -929,12 +1040,13 @@ class TenantStore:
         self._conn.execute(
             "INSERT INTO deletion_receipts"
             " (tenant_id, receipt_id, hire_days, hired_at, expires_at, deleted_at,"
-            "  billing, deleted_counts, kept_counts)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "  billing, deleted_counts, kept_counts, secret_counts)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (tenant_id, receipt_id, hire["days"], hire["started_at"],
              hire["expires_at"], self._now(), hire["billing"],
              json.dumps(deleted_counts, sort_keys=True),
-             json.dumps(kept_counts, sort_keys=True)))
+             json.dumps(kept_counts, sort_keys=True),
+             json.dumps(secrets, sort_keys=True)))
         self._conn.execute(
             "UPDATE hires SET status = 'deleted', receipt_id = ? WHERE tenant_id = ?",
             (receipt_id, tenant_id))
@@ -1000,12 +1112,14 @@ class TenantStore:
             "billing": row["billing"],
             "payment": "none",
             "deleted_counts": json.loads(row["deleted_counts"]),
+            "deleted_secrets": json.loads(row["secret_counts"]),
             "kept_counts": json.loads(row["kept_counts"]),
             "kept_for_audit": ["audit_log"],
         }
 
     # Short aliases used by operators and the DAG check.
     get_hire = hire_status
+    renew = renew_tenant
     receipt = deletion_receipt
     expire = expire_tenant
 
