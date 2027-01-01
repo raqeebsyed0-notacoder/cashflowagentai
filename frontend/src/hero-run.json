@@ -1,0 +1,166 @@
+{
+  "run_id": "hero-saved-20270101",
+  "tenant_id": "hero-saved-20270101",
+  "question": "Can this business afford to expand without a cash crisis?",
+  "scenario": "base",
+  "events": [
+    {
+      "seq": 1,
+      "phase": "lead",
+      "agent": "lead",
+      "title": "Lead plans the work",
+      "detail": "One answer, three figures, one advice. The Lead gives the work to Cash, Invoices and Forecast together and waits for all three.",
+      "tool": "",
+      "figure": "",
+      "status": "done"
+    },
+    {
+      "seq": 2,
+      "phase": "lead",
+      "agent": "lead",
+      "title": "Lead gives work down",
+      "detail": "Cash gets the base case. Invoices gets the invoice and the early payment offer. Forecast gets the late-payment case. No agent talks sideways and none talks to the Director.",
+      "tool": "",
+      "figure": "",
+      "status": "done"
+    },
+    {
+      "seq": 3,
+      "phase": "work",
+      "agent": "cash",
+      "title": "Cash works",
+      "detail": "Base case: closing AED 34,000.00, low AED 12,080.00 on 2027-03-05.",
+      "tool": "qfloor_forecast, qfloor_recompute",
+      "figure": "AED 12k",
+      "status": "done"
+    },
+    {
+      "seq": 4,
+      "phase": "work",
+      "agent": "invoices",
+      "title": "Invoices works",
+      "detail": "Invoice AR-LARGE for AED 96,000.00 is due 2027-02-06. A 2 percent early payment costs AED 1,920.00 and brings AED 94,080.00 on 2027-01-15, confirmed by 2027-01-08.",
+      "tool": "qfloor_read_file, qfloor_prepare",
+      "figure": "AED 96,000.00",
+      "status": "done"
+    },
+    {
+      "seq": 5,
+      "phase": "work",
+      "agent": "forecast",
+      "title": "Forecast works",
+      "detail": "If the invoice arrives 30 days late, cash goes negative on 2027-02-15 and bottoms at AED -82,000.00 on 2027-03-05.",
+      "tool": "qfloor_forecast, qfloor_recompute",
+      "figure": "-AED 82k",
+      "status": "done"
+    },
+    {
+      "seq": 6,
+      "phase": "check",
+      "agent": "controller",
+      "title": "Controller finds a wrong number in cash",
+      "detail": "lowest_fils: claimed AED 12,080.00 but the recomputation gives AED 14,000.00.",
+      "tool": "qfloor_recompute",
+      "figure": "lowest_fils: AED 12,080.00 vs AED 14,000.00",
+      "status": "failed"
+    },
+    {
+      "seq": 7,
+      "phase": "check",
+      "agent": "controller",
+      "title": "Controller accepts invoices",
+      "detail": "invoices: every figure matches the recomputation.",
+      "tool": "qfloor_recompute",
+      "figure": "",
+      "status": "done"
+    },
+    {
+      "seq": 8,
+      "phase": "check",
+      "agent": "controller",
+      "title": "Controller accepts forecast",
+      "detail": "forecast: every figure matches the recomputation.",
+      "tool": "qfloor_recompute",
+      "figure": "",
+      "status": "done"
+    },
+    {
+      "seq": 9,
+      "phase": "sendback",
+      "agent": "controller",
+      "title": "Controller sends cash back once",
+      "detail": "The figure lowest_fils is wrong. The work goes back to the agent that made it, once.",
+      "tool": "qfloor_recompute",
+      "figure": "",
+      "status": "sent_back"
+    },
+    {
+      "seq": 10,
+      "phase": "work",
+      "agent": "cash",
+      "title": "Cash redoes the work",
+      "detail": "Base case: closing AED 34,000.00, low AED 14,000.00 on 2027-03-05.",
+      "tool": "qfloor_forecast, qfloor_recompute",
+      "figure": "AED 14k",
+      "status": "done"
+    },
+    {
+      "seq": 11,
+      "phase": "check",
+      "agent": "controller",
+      "title": "Controller accepts cash",
+      "detail": "cash: every figure matches the recomputation.",
+      "tool": "qfloor_recompute",
+      "figure": "",
+      "status": "done"
+    },
+    {
+      "seq": 12,
+      "phase": "check",
+      "agent": "controller",
+      "title": "Controller accepts invoices",
+      "detail": "invoices: every figure matches the recomputation.",
+      "tool": "qfloor_recompute",
+      "figure": "",
+      "status": "done"
+    },
+    {
+      "seq": 13,
+      "phase": "check",
+      "agent": "controller",
+      "title": "Controller accepts forecast",
+      "detail": "forecast: every figure matches the recomputation.",
+      "tool": "qfloor_recompute",
+      "figure": "",
+      "status": "done"
+    },
+    {
+      "seq": 14,
+      "phase": "lead",
+      "agent": "lead",
+      "title": "Lead composes the answer",
+      "detail": "One answer, three choices, one advice, with each figure's source.",
+      "tool": "",
+      "figure": "",
+      "status": "done"
+    }
+  ],
+  "answer": "Yes, the business can expand without a cash crisis in the base case. Cash closes at AED 34,000.00 and the low point is AED 14,000.00 on 2027-03-05, so nothing goes negative. Invoice AR-LARGE for AED 96,000.00 is due 2027-02-06. Offering 2 percent early payment costs AED 1,920.00 and brings AED 94,080.00 on 2027-01-15, confirmed by 2027-01-08. The risk is lateness: if the invoice arrives 30 days late, cash goes negative on 2027-02-15 and bottoms at AED -82,000.00 on 2027-03-05. Three choices: offer the 2 percent early payment; wait for the invoice on its due date; or hold the early payment only if the customer accepts. One advice: offer the 2 percent early payment, because lateness is the only case that goes negative. Every figure above was recomputed by the Controller and passed; none came from a model.",
+  "files": [],
+  "status": "delivered",
+  "controller_pass": {
+    "status": "pass",
+    "answer_sha256": "5c283834a22f9c77322a5e4da5424e4572a3ecfcd55673109d84746797519367",
+    "figures_hash": "461cb589eb23aab3e5fffee9b82a048010b6793fb31388d52263a1be794a131d",
+    "checked": [
+      "cash",
+      "invoices",
+      "forecast"
+    ]
+  },
+  "approval": {
+    "state": "pending"
+  },
+  "created_at": "2027-01-01T12:00:00+03:00",
+  "finished_at": "2027-01-01T12:00:06+03:00"
+}

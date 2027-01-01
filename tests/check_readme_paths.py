@@ -95,13 +95,30 @@ def looks_like_path(token):
     return re.search(r"\.[A-Za-z0-9]+$", token) is not None
 
 def find_repo_root(start):
-    """Return the directory that contains .git, walking up from *start*."""
+    """Return the directory that contains .git, walking up from *start*.
+
+    In a git worktree .git is a file that points at the real gitdir, not a
+    directory, so it is accepted and its own directory is the root.
+    """
     here = os.path.abspath(start)
     for _ in range(64):
+        git = os.path.join(here, ".git")
         # .git is a directory in a normal checkout and a file in a linked
         # worktree; both mark the worktree root for path resolution.
-        if os.path.exists(os.path.join(here, ".git")):
+        if os.path.exists(git):
             return here
+        if os.path.isfile(git):
+            try:
+                with open(git, encoding="utf-8") as handle:
+                    target = handle.read().strip()
+            except OSError:
+                target = ""
+            if target.startswith("gitdir:"):
+                gitdir = target[len("gitdir:"):].strip()
+                if not os.path.isabs(gitdir):
+                    gitdir = os.path.join(here, gitdir)
+                if os.path.isdir(gitdir):
+                    return here
         parent = os.path.dirname(here)
         if parent == here:
             break
