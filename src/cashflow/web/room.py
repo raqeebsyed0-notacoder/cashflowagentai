@@ -18,6 +18,7 @@ from .. import demo_case, mcp_server, qa_chat
 from ..tenancy import NotFound, PermissionDenied
 from ..mcp_server import _content_hash, _forecast, audit_log, load_state, save_state, state_lock
 from .checks_ui import checks_panel_html
+from . import voice as voice_ui
 
 SAMPLE_LABEL = mcp_server.SAMPLE_LABEL
 
@@ -340,6 +341,8 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
             f"<input type='hidden' name='csrf_token' value='{_esc(csrf_token)}'>"
             "<button class='linklike' type='submit'>Sign out</button></form>"
             "</p>"
+            + voice_ui.widget_html(csrf_token, signed_in=not read_only,
+                                          readonly=read_only)
         )
     actions_visible = not read_only and can_act
     if tenant_pack is not None:
@@ -579,7 +582,9 @@ def room_body(csrf_token: str, notice: str = "", session_key: str | None = None,
                _form("/room/reset", csrf_token, "", "Reset sample state", "plain"))
             + "</section>"
         )
-    return "\n".join(parts)
+    return ("\n".join(parts)
+            + voice_ui.widget_html(csrf_token, signed_in=not read_only,
+                                          readonly=read_only))
 
 
 def _form(action: str, csrf_token: str, pack_id: str, label: str, kind: str) -> str:

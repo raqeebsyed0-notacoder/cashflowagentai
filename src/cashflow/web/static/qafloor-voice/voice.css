@@ -1,0 +1,140 @@
+/* Qafloor voice widget: the Call button and its panel. */
+
+.voice {
+  margin: 18px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.voice-call {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border: 1px solid #1d4ed8;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.voice-call:hover:not(:disabled) {
+  background: #1a45c0;
+}
+
+.voice-call:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.voice-call__icon {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #1d4ed8;
+  text-align: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.voice[data-state="listening"] .voice-call {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.voice[data-state="working"] .voice-call {
+  background: #334155;
+  border-color: #334155;
+}
+
+.voice-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.voice-panel[hidden] {
+  display: none;
+}
+
+.voice-state {
+  margin: 0;
+  font-weight: 600;
+}
+
+.voice-levels {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.voice-levels span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #1d4ed8;
+  transition: width 120ms linear;
+}
+
+.voice-text,
+.voice-answer {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.voice-answer {
+  font-weight: 600;
+}
+
+.voice-audio {
+  width: 100%;
+}
+
+.voice-hangup {
+  align-self: flex-start;
+  padding: 8px 14px;
+  border: 1px solid #b91c1c;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #b91c1c;
+  font: inherit;
+  cursor: pointer;
+}
+
+.voice-note {
+  margin: 0;
+  color: #475569;
+}
+
+@media (prefers-color-scheme: dark) {
+  .voice-panel {
+    background: #0f172a;
+    color: #e2e8f0;
+    border-color: #334155;
+  }
+
+  .voice-levels {
+    background: #1e293b;
+  }
+
+  .voice-note {
+    color: #94a3b8;
+  }
+
+  .voice-hangup {
+    background: #0f172a;
+    color: #fca5a5;
+  }
+}

@@ -24,6 +24,7 @@ from typing import Any
 
 from cashflow import demo_case, mcp_server, qa_chat
 from cashflow.web import room as portal_room
+from cashflow.web import voice as voice_ui
 
 DASHBOARD_DIR = (
     Path(__file__).resolve().parent / "static" / "qafloor-dashboard" / "aurora-demo"
@@ -570,6 +571,8 @@ def _context(
         as_of_iso = "2026-12-23T00:00:00+00:00"
     return {
         "PAGE_TITLE": "Qafloor demo — three questions, one cash room",
+        "VOICE_WIDGET": voice_ui.widget_html(csrf, signed_in=signed_in,
+                                                readonly=not signed_in),
         "AUTH": _auth(signed_in, csrf),
         "WORKSPACE_NAV": _workspace_nav(signed_in),
         "DECISION_LEAD": _decision_lead(),
