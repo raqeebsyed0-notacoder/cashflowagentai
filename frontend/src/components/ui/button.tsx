@@ -18,7 +18,7 @@ const buttonVariants = cva(
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
         hero:
-          "rounded-full bg-[hsl(var(--primary))] px-8 py-3.5 text-[14px] font-semibold text-[hsl(var(--primary-foreground))] btn-green-glow transition-all duration-300 hover:bg-[hsl(119_99%_56%)] hover:scale-[1.03] active:scale-[0.98]",
+          "rounded-full bg-[hsl(var(--primary))] px-8 py-3.5 text-[14px] font-semibold text-[hsl(var(--primary-foreground))] btn-green-glow transition-all duration-300 hover:bg-[hsl(221_83%_62%)] hover:scale-[1.03] active:scale-[0.98]",
         heroSecondary:
           "rounded-full border border-white/20 bg-white/5 px-8 py-3.5 text-[14px] font-medium text-white/90 backdrop-blur-md transition-all duration-300 hover:bg-white/10 hover:border-white/35 hover:scale-[1.03] active:scale-[0.98]",
         signIn:

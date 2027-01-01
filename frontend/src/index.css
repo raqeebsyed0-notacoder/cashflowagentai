@@ -10,11 +10,12 @@
     --card-foreground: 0 0% 98%;
     --popover: 0 0% 10%;
     --popover-foreground: 0 0% 98%;
-    /* Founder accent, 2026-12-31: the vivid green of the Sentinel hero
-       brief. The CTA, the green word in the headline and the hover states
-       all read this token. */
-    --primary: 119 99% 46%;
-    --primary-foreground: 0 0% 4%;
+    /* Founder accent, 2027-01-01: the cobalt family. --primary is the CTA fill
+       and the step rules; --primary-light is the text accent on the dark
+       surfaces, where the deep blue would disappear. */
+    --primary: 221 83% 53%;
+    --primary-light: 213 96% 78%;
+    --primary-foreground: 0 0% 100%;
     --hero-bg: 0 0% 8%;
     --nav-button: 0 0% 18%;
     --secondary: 0 0% 14.9%;
@@ -62,15 +63,15 @@
 }
 
 @layer components {
-  /* Founder accent glow, 2026-12-31: the green CTA and its hover state,
-     both read the hsl(119 99% 46%) token. Kept as a class so the glow
-     stays in sync with the token instead of a hardcoded rgba. */
+  /* Founder accent glow, 2027-01-01: the cobalt CTA and its hover state,
+     both read the hsl(221 83% 53%) token so the glow can never drift
+     from the button fill. */
   .btn-green-glow {
-    box-shadow: 0 0 40px hsl(119 99% 46% / 0.45);
+    box-shadow: 0 0 40px hsl(var(--primary) / 0.45);
   }
 
   .btn-green-glow:hover {
-    box-shadow: 0 0 60px hsl(119 99% 46% / 0.65);
+    box-shadow: 0 0 60px hsl(var(--primary) / 0.65);
   }
 
   .surface-grid {

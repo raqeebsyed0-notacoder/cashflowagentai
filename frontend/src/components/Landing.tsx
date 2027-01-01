@@ -136,7 +136,7 @@ export default function Landing({ withSpline = false }: { withSpline?: boolean }
                 className="animate-fade-up [animation-delay:300ms]"
               >
                 <span
-                  className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--primary))]"
+                  className="h-1.5 w-1.5 rounded-full bg-[hsl(var(--primary-light))]"
                   aria-hidden="true"
                 />
                 {HERO_PILL}
@@ -144,7 +144,7 @@ export default function Landing({ withSpline = false }: { withSpline?: boolean }
 
               <h1 className="mt-6 text-left text-[clamp(3rem,8vw,6rem)] leading-[1.05] font-light tracking-[-0.03em] text-white animate-fade-up [animation-delay:500ms]">
                 Cash moves only when you{" "}
-                <span className="font-normal italic text-[hsl(var(--primary))]">
+                <span className="font-normal italic text-[hsl(var(--primary-light))]">
                   say
                 </span>{" "}
                 so.
@@ -267,8 +267,8 @@ export default function Landing({ withSpline = false }: { withSpline?: boolean }
                   body: "A director signs in and decides. The sample sends nothing; no funds move.",
                 },
               ].map((item) => (
-                <li key={item.step} className="border-l-2 border-[hsl(var(--primary))]/60 pl-5">
-                  <span className="text-[12px] font-medium tracking-[0.18em] text-[hsl(var(--primary))]">
+                <li key={item.step} className="border-l-2 border-[hsl(var(--primary-light))]/60 pl-5">
+                  <span className="text-[12px] font-medium tracking-[0.18em] text-[hsl(var(--primary-light))]">
                     {item.step}
                   </span>
                   <h3 className="mt-3 text-[15px] font-semibold text-white">
