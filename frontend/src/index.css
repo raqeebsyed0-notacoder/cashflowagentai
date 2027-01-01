@@ -93,3 +93,11 @@
     );
   }
 }
+/* Hero A type: Inter for the page copy, Sora for the two display lines. */
+.hero-inter {
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+.hero-display {
+  font-family: "Sora", "Inter", system-ui, sans-serif;
+}
