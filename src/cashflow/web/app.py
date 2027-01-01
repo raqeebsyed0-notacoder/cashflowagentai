@@ -1235,16 +1235,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _sandbox_data_wiper(self, tenant_id, *, reason, actor, is_demo):
         """Delete the tenant's app data and write its deletion receipt."""
-        store = _tenant_store()
-        if store is None:
-            return {"skipped": "tenant store not configured"}
-        try:
-            if is_demo:
-                # A demo or test copy may be wiped before its end date.
-                return store.expire_tenant(tenant_id, reason=reason, actor=actor, force=True)
-            return store.expire_tenant(tenant_id, reason=reason, actor=actor)
-        finally:
-            store.close()
+        from cashflow.web import sandbox
+
+        data_root = os.environ.get("QAFLOOR_TENANT_DATA_DIR")
+        return sandbox.wipe_tenant_data(
+            tenant_id,
+            reason=reason,
+            actor=actor,
+            is_demo=is_demo,
+            store=_tenant_store(),
+            data_root=data_root,
+        )
 
     def _read_json_body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)

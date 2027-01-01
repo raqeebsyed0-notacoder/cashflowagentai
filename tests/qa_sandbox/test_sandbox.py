@@ -20,6 +20,7 @@ from cashflow.web.sandbox import (
     SandboxCapacityError,
     SandboxManager,
     SandboxRecord,
+    wipe_tenant_data,
     TemplateError,
     WipeRefused,
     ProfileSpec,
@@ -381,3 +382,53 @@ def test_record_serialises_for_state() -> None:
     )
     assert record.birth_seconds == 1.5
     assert record.state == "ready"
+
+class _FakeTenantStore:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, str, bool]] = []
+
+    def expire_tenant(self, tenant_id, *, reason, actor, force):
+        self.calls.append((tenant_id, reason, actor, force))
+        return {"receipt_id": "receipt-1", "tenant_id": tenant_id}
+
+    def close(self):
+        pass
+
+
+def test_wipe_data_removes_tenant_files_and_expires(tmp_path) -> None:
+    data_root = tmp_path / "tenants"
+    tenant_dir = data_root / "t1"
+    tenant_dir.mkdir(parents=True)
+    (tenant_dir / "credentials.json").write_text('{"model_key": "secret"}')
+    (tenant_dir / "memory.sqlite3").write_bytes(b"x")
+    store = _FakeTenantStore()
+    receipt = wipe_tenant_data(
+        "t1", reason="hire_expired", actor="director", is_demo=False,
+        store=store, data_root=data_root,
+    )
+    assert not tenant_dir.exists()
+    assert "t1/credentials.json" in receipt["files_removed"]
+    assert receipt["receipt_id"] == "receipt-1"
+    assert store.calls == [("t1", "hire_expired", "director", False)]
+
+
+def test_wipe_data_forces_a_demo_copy(tmp_path) -> None:
+    data_root = tmp_path / "tenants"
+    tenant_dir = data_root / "demo1"
+    tenant_dir.mkdir(parents=True)
+    (tenant_dir / "files.txt").write_text("x")
+    store = _FakeTenantStore()
+    wipe_tenant_data(
+        "demo1", reason="test_copy", actor="director", is_demo=True,
+        store=store, data_root=data_root,
+    )
+    assert not tenant_dir.exists()
+    assert store.calls == [("demo1", "test_copy", "director", True)]
+
+
+def test_wipe_data_without_store_reports_skipped(tmp_path) -> None:
+    receipt = wipe_tenant_data(
+        "t1", reason="hire_expired", actor="director", is_demo=False,
+        store=None, data_root=tmp_path / "tenants",
+    )
+    assert receipt["skipped"] == "no tenant store"

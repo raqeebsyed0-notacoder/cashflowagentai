@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 import uuid
@@ -211,6 +212,24 @@ class NorthflankClient(Protocol):
     def delete_volume(self, project: str, volume_id: str) -> None: ...
 
 
+def _first(data: object, key: str, status: int, body: object) -> dict:
+    """Northflank answers a single-resource GET with a list under data.
+
+    Unwrap it so the readiness and wipe polls see the service or volume itself.
+    An empty list is gone: raise 404 so the wipe poll stops instead of looping.
+    """
+    if isinstance(data, Mapping) and isinstance(data.get(key), list):
+        items = data[key]
+        if not items:
+            raise NorthflankError(404, body)
+        return items[0]
+    if isinstance(data, Mapping) and isinstance(data.get(key), dict):
+        return data[key]
+    if isinstance(data, Mapping):
+        return data
+    raise NorthflankError(status, body)
+
+
 def _collection(body: Mapping, key: str) -> list[dict]:
     data = body.get("data")
     if isinstance(data, Mapping):
@@ -326,13 +345,13 @@ class HttpNorthflankClient:
         status, body = self._request("GET", f"/projects/{project}/services/{service_id}")
         if status != 200:
             raise NorthflankError(status, body)
-        return body["data"]
+        return _first(body.get("data"), "services", status, body)
 
     def get_volume(self, project: str, volume_id: str) -> dict:
         status, body = self._request("GET", f"/projects/{project}/volumes/{volume_id}")
         if status != 200:
             raise NorthflankError(status, body)
-        return body["data"]
+        return _first(body.get("data"), "volumes", status, body)
 
     def pause_service(self, project: str, service_id: str) -> dict:
         status, body = self._request("POST", f"/projects/{project}/services/{service_id}/pause")
@@ -785,6 +804,36 @@ def load_template(repo_root: str | Path) -> TemplateManifest:
         profiles=profiles,
         agents_md_sha256=digest,
     ).validate()
+
+
+def wipe_tenant_data(tenant_id: str, *, reason: str, actor: str, is_demo: bool,
+                     store=None, data_root: str | Path | None = None) -> dict:
+    """Delete tenant-scoped files and call the tenant store's expiry.
+
+    The store is the one that writes the deletion receipt and removes the
+    tenant rows, chat and packs. This function also removes the tenant data
+    directory (model key, bot token and any local files) so a wipe leaves
+    nothing on disk. A demo or test copy is forced before its end date.
+    """
+    root = Path(data_root or os.path.expanduser("~/.config/qafloor/tenants"))
+    tenant_dir = root / tenant_id
+    removed: list[str] = []
+    if tenant_dir.exists():
+        for path in sorted(tenant_dir.rglob("*")):
+            if path.is_file():
+                removed.append(str(path.relative_to(root)))
+        shutil.rmtree(tenant_dir, ignore_errors=True)
+    if store is None:
+        return {"skipped": "no tenant store", "files_removed": removed}
+    receipt = store.expire_tenant(
+        tenant_id, reason=reason, actor=actor, force=is_demo
+    )
+    if isinstance(receipt, dict):
+        receipt = dict(receipt)
+        receipt["files_removed"] = removed
+    else:
+        receipt = {"receipt": receipt, "files_removed": removed}
+    return receipt
 
 
 def record_dict(record: SandboxRecord) -> dict:
