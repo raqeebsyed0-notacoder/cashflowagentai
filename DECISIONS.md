@@ -15,6 +15,9 @@ Base: `qf-finish-20270101` at `1ed0636`, cut from the app repo main line plus th
 4. The shared rules file is `qa-sandbox-template/SANDBOX-RULES.md`. `AGENTS.md` is a protected founder instruction file and was not written by a worker. Lane A must either have the founder write it in a live turn or point `build_team.py` at `SANDBOX-RULES.md`. Until then the template build refuses rather than invent a file.
 5. The evidence run uses `sleep infinity` as the container command, the shape the spike proved reaches ready. The template travels in the manager record and the create options. The real team boot inside the sandbox is lane A/F; this card proves the lifecycle, the isolation and the wipe, not the agent boot.
 
+## Measured by the real run (2027-01-01T19:18Z)
+Create A birth 24.868 s (wall 25.195), B 19.928 s (20.225), pause 0.686 s, resume 8.235 s, list 2/2, wipe A receipt rcpt_606c4393beb84fd1 with service and volume 404, wipe B receipt rcpt_57f464d564b74e96 with 404/404, after wipe 0/0. Two test copies only; no customer hire. 1 GB reached ready and completed the cycle twice, so 1 GB is the choice for the lifecycle; 2 GB was not used. The agent team boot inside the sandbox is lane A/F and is not proven by this run. Raw output and the wipe proof are in work/ops/qafloor-finish-2027-01-01/evidence/lane-b/.
+
 ## Not done here
 - The judge login flow and the 24-hour reaper are in the manager (`reserve`, `reap`) but the website screen that calls them is lane F.
 - No push, no deploy, no Northflank change outside `qafloor-sandboxes`.
