@@ -95,6 +95,9 @@ class TelegramStatus:
     last_error: str
     webhook: str
     steps: tuple[str, ...]
+    polling: bool = True
+    last_update_at: str | None = None
+    pairing_waiting: bool = False
     read_error: bool = False
 
     def unavailable(self, reason: str) -> "TelegramStatus":
@@ -110,6 +113,9 @@ class TelegramStatus:
             last_error="",
             webhook="Not set",
             steps=SETUP_STEPS,
+            polling=False,
+            last_update_at=None,
+            pairing_waiting=False,
             read_error=True,
         )
 
@@ -155,6 +161,34 @@ def _init_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    conn.commit()
+    _ensure_columns(conn)
+
+
+#: Columns added by lane G on top of the panel table. SQLite cannot add a
+#: column to a table that already has it, so each is checked first.
+_EXTRA_COLUMNS = (
+    ("poll_offset", "INTEGER NOT NULL DEFAULT 0"),
+    ("polling", "INTEGER NOT NULL DEFAULT 1"),
+    ("last_update_at", "TEXT"),
+    ("pairing_id", "TEXT"),
+    ("pairing_poll_token", "TEXT"),
+    ("pairing_expires_at", "TEXT"),
+    ("pairing_qr", "TEXT"),
+    ("pairing_link", "TEXT"),
+)
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """Add the lane G columns to a table created before them.
+
+    Existing installs keep their rows; a missing column is filled with its
+    default and never rewritten.
+    """
+    existing = {row[1] for row in conn.execute(f"PRAGMA table_info({TABLE})")}
+    for name, ddl in _EXTRA_COLUMNS:
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {TABLE} ADD COLUMN {name} {ddl}")
     conn.commit()
 
 
@@ -351,6 +385,9 @@ def status(tenant_id: str) -> TelegramStatus:
             last_error=row["last_error"] or "",
             webhook="Not set",
             steps=SETUP_STEPS,
+            polling=bool(row["polling"]),
+            last_update_at=row["last_update_at"],
+            pairing_waiting=bool(row["pairing_id"]),
         )
     finally:
         conn.close()
@@ -498,6 +535,60 @@ def send_message(
     chat_id = _stored_chat_id(tenant_id)
     if not chat_id:
         return {"ok": False, "reason": "chat_id_missing"}
+    return _send_chat_id(tenant_id, chat_id, text, opener=opener, timeout=timeout)
+
+
+def send_to_user(
+    tenant_id: str,
+    user_id: object,
+    text: str,
+    *,
+    opener: Opener | None = None,
+    timeout: float = 20.0,
+    demo: bool = False,
+) -> dict[str, Any]:
+    """Send one message as the tenant's bot to one Telegram user.
+
+    For a private conversation the user id is the chat id, so this answers
+    the person who wrote to it. A group uses send_to_chat with the group id.
+    """
+    if demo:
+        return {"ok": False, "reason": "demo_read_only"}
+    candidate = str(user_id or "").strip()
+    if not ID_RE.match(candidate):
+        return {"ok": False, "reason": "bad_user_id"}
+    return _send_chat_id(tenant_id, candidate, text, opener=opener, timeout=timeout)
+
+
+def send_to_chat(
+    tenant_id: str,
+    chat_id: object,
+    text: str,
+    *,
+    opener: Opener | None = None,
+    timeout: float = 20.0,
+    demo: bool = False,
+) -> dict[str, Any]:
+    """Send one message as the tenant's bot to one chat (user or group)."""
+    if demo:
+        return {"ok": False, "reason": "demo_read_only"}
+    candidate = str(chat_id or "").strip()
+    if not ID_RE.match(candidate):
+        return {"ok": False, "reason": "bad_chat_id"}
+    return _send_chat_id(tenant_id, candidate, text, opener=opener, timeout=timeout)
+
+
+def _send_chat_id(
+    tenant_id: str,
+    chat_id: str,
+    text: str,
+    *,
+    opener: Opener | None = None,
+    timeout: float = 20.0,
+) -> dict[str, Any]:
+    token = active_token(tenant_id)
+    if not token:
+        return {"ok": False, "reason": "not_configured"}
     body = " ".join(str(text or "").split())[:MAX_TEXT_CHARS]
     if not body:
         return {"ok": False, "reason": "empty_message"}
@@ -517,3 +608,272 @@ def send_message(
 def disabled_for_demo() -> str:
     """The reason a demo tenant sees when it asks to send."""
     return "The demo tenant is read only. No message can be sent from it."
+
+
+# -- lane G: the bot side ------------------------------------------------ #
+
+#: Long-poll wait in seconds. The poller thread owns this, not a request.
+DEFAULT_POLL_TIMEOUT = 25
+MAX_UPDATES_PER_CALL = 100
+
+
+def list_configured() -> list[dict[str, object]]:
+    """Every tenant row with a bot token, for the poller. Read-only.
+
+    The token is never selected: a poller only needs to know a bot exists
+    and whether it is allowed to poll.
+    """
+    with threading.Lock():
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            rows = conn.execute(
+                f"SELECT tenant_id, polling, token_blob, pairing_id "
+                f"FROM {TABLE}"
+            ).fetchall()
+        finally:
+            conn.close()
+    return [
+        {
+            "tenant_id": row["tenant_id"],
+            "polling": bool(row["polling"]),
+            "configured": bool(row["token_blob"]),
+            "pairing_waiting": bool(row["pairing_id"]),
+        }
+        for row in rows
+    ]
+
+
+def set_polling(tenant_id: str, enabled: bool) -> None:
+    """Stop or start polling for one tenant. Sends nothing."""
+    with threading.Lock():
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            conn.execute(
+                f"UPDATE {TABLE} SET polling = ?, updated_at = ? WHERE tenant_id = ?",
+                (1 if enabled else 0, _now(), tenant_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def get_pairing(tenant_id: str) -> tuple[str, str, str | None] | None:
+    """The stored bot-creation pairing, if one is waiting. Never logs the token."""
+    conn = _connect()
+    try:
+        _init_schema(conn)
+        row = _row(conn, tenant_id)
+        if row is None or not row["pairing_id"]:
+            return None
+        return (
+            row["pairing_id"],
+            row["pairing_poll_token"] or "",
+            row["pairing_expires_at"],
+        )
+    finally:
+        conn.close()
+
+
+def pairing_view(tenant_id: str) -> dict[str, Any]:
+    """What the customer's page can show while a bot is being created.
+
+    The QR and the link are not secrets: they are the deep link that opens
+    the bot creation flow. The poll token is never returned.
+    """
+    conn = _connect()
+    try:
+        _init_schema(conn)
+        row = _row(conn, tenant_id)
+        if row is None or not row["pairing_id"]:
+            return {"waiting": False, "qr": "", "link": "", "expires_at": None}
+        return {
+            "waiting": True,
+            "qr": row["pairing_qr"] or "",
+            "link": row["pairing_link"] or row["pairing_qr"] or "",
+            "expires_at": row["pairing_expires_at"],
+        }
+    finally:
+        conn.close()
+
+
+def save_pairing(
+    tenant_id: str,
+    pairing_id: str,
+    poll_token: str,
+    expires_at: str | None,
+    qr: str = "",
+    link: str = "",
+) -> None:
+    """Remember a bot-creation pairing so the next page can poll it.
+
+    Upsert: the tenant row may not exist yet, and a pairing must survive
+    before the bot token is saved.
+    """
+    with threading.Lock():
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            conn.execute(
+                f"INSERT INTO {TABLE} "
+                f"(tenant_id, masked_token, allowed_users, updated_at, "
+                f"pairing_id, pairing_poll_token, pairing_expires_at, pairing_qr, pairing_link) "
+                f"VALUES (?, '', '', ?, ?, ?, ?, ?, ?) "
+                f"ON CONFLICT(tenant_id) DO UPDATE SET "
+                f"pairing_id = excluded.pairing_id, "
+                f"pairing_poll_token = excluded.pairing_poll_token, "
+                f"pairing_expires_at = excluded.pairing_expires_at, "
+                f"pairing_qr = excluded.pairing_qr, "
+                f"pairing_link = excluded.pairing_link, "
+                f"updated_at = excluded.updated_at",
+                (tenant_id, _now(), pairing_id, poll_token, expires_at, qr, link),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def clear_pairing(tenant_id: str) -> None:
+    """Forget a bot-creation pairing. Keeps the bot token and the allowed ids."""
+    with threading.Lock():
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            conn.execute(
+                f"UPDATE {TABLE} SET pairing_id = NULL, pairing_poll_token = NULL, "
+                f"pairing_expires_at = NULL, pairing_qr = NULL, pairing_link = NULL, "
+                f"updated_at = ? WHERE tenant_id = ?",
+                (_now(), tenant_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def get_updates(
+    tenant_id: str,
+    *,
+    offset: int | None = None,
+    timeout: float = DEFAULT_POLL_TIMEOUT,
+    opener: Opener | None = None,
+) -> dict[str, Any]:
+    """One long-poll for one tenant's bot.
+
+    Returns the new updates and the offset to store next. A failed call is a
+    reason, never an exception, so one bad bot cannot stop the poller.
+    """
+    token = active_token(tenant_id)
+    if not token:
+        return {"ok": False, "reason": "not_configured"}
+    if offset is None:
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            row = _row(conn, tenant_id)
+            offset = int(row["poll_offset"] or 0) if row is not None else 0
+        finally:
+            conn.close()
+    status_code, payload = _api(
+        token,
+        "getUpdates",
+        payload={
+            "offset": offset,
+            "timeout": int(timeout),
+            "allowed_updates": ["message"],
+            "limit": MAX_UPDATES_PER_CALL,
+        },
+        opener=opener,
+        timeout=timeout + 5.0,
+    )
+    if status_code != 200 or not payload.get("ok"):
+        return {"ok": False, "reason": _safe_reason(payload, token, status_code)}
+    updates = [u for u in (payload.get("result") or []) if isinstance(u, dict)]
+    next_offset = offset
+    if updates:
+        next_offset = max(int(u.get("update_id") or 0) for u in updates) + 1
+    return {"ok": True, "updates": updates, "next_offset": next_offset}
+
+
+def refresh_identity(tenant_id: str, *, opener: Opener | None = None,
+                    timeout: float = 20.0) -> dict[str, Any]:
+    """Read the bot's own identity with getMe and store it.
+
+    A successful getMe proves the stored token works, so it also records the
+    last test as ok. It sends no message.
+    """
+    token = active_token(tenant_id)
+    if not token:
+        return {"ok": False, "reason": "not_configured"}
+    status_code, payload = _api(token, "getMe", payload={}, opener=opener,
+                               timeout=timeout)
+    if status_code != 200 or not payload.get("ok"):
+        return {"ok": False, "reason": _safe_reason(payload, token, status_code)}
+    result = payload.get("result") or {}
+    username = result.get("username")
+    name = result.get("first_name")
+    with threading.Lock():
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            conn.execute(
+                f"UPDATE {TABLE} SET bot_username = ?, bot_name = ?, "
+                f"last_test_at = ?, last_test_ok = 1, last_error = NULL, "
+                f"updated_at = ? WHERE tenant_id = ?",
+                (username, name, _now(), _now(), tenant_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    return {"ok": True, "bot_username": username}
+
+
+def save_offset(tenant_id: str, offset: int) -> None:
+    """Store the poll offset and the time of the last update seen."""
+    with threading.Lock():
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            conn.execute(
+                f"UPDATE {TABLE} SET poll_offset = ?, last_update_at = ?, "
+                f"updated_at = ? WHERE tenant_id = ?",
+                (int(offset), _now(), _now(), tenant_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def download_file(
+    tenant_id: str,
+    file_id: str,
+    *,
+    opener: Opener | None = None,
+    timeout: float = 30.0,
+) -> dict[str, Any]:
+    """Download a Telegram file (a voice note) by file id.
+
+    getFile then the file URL. The token is used only inside this call and
+    never returned, logged or stored in the result.
+    """
+    token = active_token(tenant_id)
+    if not token:
+        return {"ok": False, "reason": "not_configured"}
+    status_code, payload = _api(
+        token, "getFile", payload={"file_id": file_id}, opener=opener, timeout=timeout
+    )
+    if status_code != 200 or not payload.get("ok"):
+        return {"ok": False, "reason": _safe_reason(payload, token, status_code)}
+    path = (payload.get("result") or {}).get("file_path")
+    if not isinstance(path, str) or not path:
+        return {"ok": False, "reason": "file_path_missing"}
+    url = f"{API_BASE}/file/bot{token}/{path}"
+    try:
+        request = urllib.request.Request(url, method="GET")
+        with (opener or urllib.request.urlopen)(request, timeout=timeout) as response:
+            data = response.read()
+    except Exception:
+        return {"ok": False, "reason": "download_failed"}
+    if not data:
+        return {"ok": False, "reason": "empty_file"}
+    return {"ok": True, "data": data}
