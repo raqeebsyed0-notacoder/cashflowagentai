@@ -315,6 +315,47 @@ def telegram_has_credential(tenant_id: str) -> bool:
     return active_token(tenant_id) is not None
 
 
+def count_for_tenant(tenant_id: str) -> int:
+    """How many credential rows exist for one tenant. 0 when the store has none.
+
+    The wipe uses this before deleting, so it can report the count in the
+    receipt and skip the delete when there was nothing to remove.
+    """
+    path = db_path()
+    if not path.exists():
+        return 0
+    conn = _connect()
+    try:
+        _init_schema(conn)
+        return conn.execute(
+            f"SELECT COUNT(*) FROM {TABLE} WHERE tenant_id = ?",
+            (tenant_id,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def remove_config(tenant_id: str) -> bool:
+    """Delete one tenant's Telegram credentials. True when a row was removed.
+
+    Used by the deletion wipe: the bot token, the allowed users and the chat
+    id must not survive the hire ending. Removing the row is the whole
+    deletion on our side; Bot API has no revoke call, so the customer should
+    regenerate the token in BotFather before reusing the bot.
+    """
+    if not db_path().exists():
+        return False
+    with threading.Lock():
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            cur = conn.execute(
+                f"DELETE FROM {TABLE} WHERE tenant_id = ?", (tenant_id,))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
 def status(tenant_id: str) -> TelegramStatus:
     """Stored state for one tenant. The token is never included."""
     conn = _connect()

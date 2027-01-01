@@ -502,6 +502,26 @@ def check(tenant_id: str, *, opener: Opener | None = None, timeout: float = 15.0
     )
 
 
+def count_for_tenant(tenant_id: str) -> int:
+    """How many brain rows exist for one tenant. 0 when the store has none.
+
+    The wipe uses this before deleting, so it can report the count in the
+    receipt and skip the delete when there was nothing to remove.
+    """
+    path = db_path()
+    if not path.exists():
+        return 0
+    with threading.Lock():
+        conn = _connect()
+        try:
+            _init_schema(conn)
+            return conn.execute(
+                "SELECT COUNT(*) FROM brains WHERE tenant_id = ?",
+                (tenant_id,)).fetchone()[0]
+        finally:
+            conn.close()
+
+
 def disconnect(tenant_id: str) -> bool:
     """Delete the stored key and all check metadata for a tenant."""
     with threading.Lock():
