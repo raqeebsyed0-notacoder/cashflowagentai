@@ -457,6 +457,13 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/verification-recompute.json
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/routing.json
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/run.json
+├── src/cashflow/chain_contract.py
+├── src/cashflow/chain_demo.py
+├── src/cashflow/web/chain_demo.py
+├── src/cashflow/web/static/qafloor-dashboard/chain-demo.css
+├── src/cashflow/web/static/qafloor-dashboard/chain-demo.js
+├── src/cashflow/web/templates/chain_demo.html
+├── tests/qa_dashboard/test_dashboard.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

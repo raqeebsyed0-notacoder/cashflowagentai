@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qafloor: the team chain</title>
+<link rel="stylesheet" href="/static/qafloor-dashboard/fonts.css">
+<link rel="stylesheet" href="/static/qafloor-dashboard/chain-demo.css">
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <img src="/static/euphoria-logo.svg" alt="Euphoria">
+    <strong>Qafloor</strong>
+    <span class="pill">Demo account {{TENANT}}</span>
+    <span class="pill plain">Sample data</span>
+    <span class="pill plain">No agent can approve</span>
+    <span class="spacer"></span>
+    <span class="pill plain">Run {{RUN_ID}}</span>
+  </header>
+
+  <div class="stack">
+    <section class="card" aria-labelledby="chat-h">
+      <h2 id="chat-h">Ask the team</h2>
+      <p class="muted tight">One question, one run. The chain works and the Controller checks every figure.</p>
+      <div class="chat-log" id="chat-log" aria-live="polite"></div>
+      <form class="ask" id="ask-form" method="post" action="/demo/chain/run" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{CSRF}}">
+        <textarea name="question" id="question" placeholder="Ask a cash, invoice or forecast question" required>{{DEFAULT_QUESTION}}</textarea>
+        <div class="fileline">
+          <label class="small" for="file">Attach a file (CSV or JSON, up to 20 MB)</label>
+          <input type="file" id="file" name="file">
+        </div>
+        <div class="row">
+          <button class="btn" type="submit">Ask the team</button>
+          <span class="small muted" id="upload-state">No file attached</span>
+        </div>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="chain-h">
+      <h2 id="chain-h">The team, drawn as a chain</h2>
+      <p class="muted tight">Lead, then Cash, Invoices and Forecast side by side, then Controller, then Lead back. Every line is an event from the run.</p>
+      <div class="chain" id="chain">
+        <div class="node lead" data-agent="lead">
+          <div class="nhead"><span class="who">CFO Lead</span><span class="role">plans, gives work, brings one answer</span><span class="status" id="st-lead">waiting</span></div>
+          <ul data-events="lead"></ul>
+        </div>
+        <div class="arrow" aria-hidden="true">&#9660;</div>
+        <div class="specs" id="specs">
+          <div class="node" data-agent="cash">
+            <div class="nhead"><span class="who">Cash</span><span class="role">money we have</span><span class="status" id="st-cash">waiting</span></div>
+            <ul data-events="cash"></ul>
+          </div>
+          <div class="node" data-agent="invoices">
+            <div class="nhead"><span class="who">Invoices</span><span class="role">who owes us</span><span class="status" id="st-invoices">waiting</span></div>
+            <ul data-events="invoices"></ul>
+          </div>
+          <div class="node" data-agent="forecast">
+            <div class="nhead"><span class="who">Forecast</span><span class="role">what happens next</span><span class="status" id="st-forecast">waiting</span></div>
+            <ul data-events="forecast"></ul>
+          </div>
+        </div>
+        <div class="arrow" aria-hidden="true">&#9660;</div>
+        <div class="node controller" data-agent="controller">
+          <div class="nhead"><span class="who">Controller</span><span class="role">checks, then carries out</span><span class="status" id="st-controller">waiting</span></div>
+          <ul data-events="controller"></ul>
+        </div>
+        <div class="arrow" aria-hidden="true">&#9654;</div>
+        <div class="node lead" data-agent="lead-return">
+          <div class="nhead"><span class="who">CFO Lead</span><span class="role">receives the pass and composes</span><span class="status" id="st-lead-return">waiting</span></div>
+          <ul data-events="lead-return"></ul>
+        </div>
+      </div>
+      <div class="timeline">
+        <h3>Every event, in order</h3>
+        <ol id="timeline"></ol>
+      </div>
+    </section>
+
+    <div class="stack">
+      <section class="card" aria-labelledby="answer-h">
+        <h2 id="answer-h">Answer and Approve</h2>
+        <div id="answer-box">
+          <p class="muted" id="answer-empty">The answer arrives when the run finishes. The Controller must pass first.</p>
+          <div id="answer-body" hidden>
+            <div class="answer" id="answer-text"></div>
+            <ol class="choices" id="choices"></ol>
+            <div class="advice" id="advice"></div>
+            <div class="sources" id="sources"></div>
+            <form method="post" action="/demo/chain/run/{{RUN_ID}}/approve" id="approve-form">
+              <input type="hidden" name="csrf_token" value="{{CSRF}}">
+              <button class="btn" type="submit" id="approve-btn">Approve this run</button>
+            </form>
+            <p class="small muted tight3" id="approve-note">Approve works once. Nobody can approve through chat, voice, Telegram or a file.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="memory-h">
+        <h2 id="memory-h">What I remember about your company</h2>
+        <div class="mem">
+          <dl>{{MEMORY_FACTS}}</dl>
+          <ul id="memory-notes">{{MEMORY_NOTES}}</ul>
+        </div>
+        <p class="small muted tight3">The Lead holds this memory. A new session for the same account still finds it.</p>
+      </section>
+
+      <section class="card" aria-labelledby="hire-h">
+        <h2 id="hire-h">The hire</h2>
+        <div class="hire">
+          <div class="days">{{HIRE_LEFT}}<span>days left</span></div>
+          <div class="note">Hire end {{HIRE_END}}. {{HIRE_NOTE}}</div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="call-h">
+        <h2 id="call-h">Call</h2>
+        <div class="callpanel">
+          <div class="big">Voice call</div>
+          <p class="muted tight2">The Call lane is not live yet. When it is, this button records your question, runs the same chain and reads the answer aloud with no voice model inventing a number.</p>
+          <p class="small muted tight2">Status: not connected. No audio is kept.</p>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="tg-h">
+        <h2 id="tg-h">Telegram</h2>
+        <div class="telegram">
+          <div class="row align-start">
+            <div class="qr" aria-hidden="true">QR<br>create bot</div>
+            <div class="grow">
+              <p class="tight4"><b>Your own bot, as in Hermes Desktop.</b></p>
+              <p class="small muted">Create with QR or paste a token, then the allowed user IDs. The Lead answers there with the same memory. Approval is a link to this portal. The Telegram lane is not live yet.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="souls-h">
+        <h2 id="souls-h">Souls and rules to read</h2>
+        <details open>
+          <summary>The five souls</summary>
+          <div class="body">
+            {{SOULS}}
+          </div>
+        </details>
+        <details>
+          <summary>The rules of the chain</summary>
+          <div class="body">
+            <ol class="rule-list">{{RULES}}</ol>
+          </div>
+        </details>
+        <details>
+          <summary>What this screen does not do yet</summary>
+          <div class="body">
+            <ul class="plain-list">
+              <li>The live call: the Call lane is not built yet.</li>
+              <li>The Telegram bot: the Telegram lane is not built yet.</li>
+              <li>PDF, Word, Excel and photo reading: the file lane is not merged here. This screen reads CSV and JSON and refuses the rest plainly.</li>
+              <li>No real money moves. Approve runs the simulated work once.</li>
+            </ul>
+          </div>
+        </details>
+      </section>
+    </div>
+
+    <p class="foot">Qafloor demo screen. Every number comes from Qafloor's code over the sample ledger or the file you attach. No number comes from a model. No agent can approve.</p>
+  </div>
+</div>
+
+<script type="application/json" id="run-data">{{RUN_JSON}}</script>
+<script src="/static/qafloor-dashboard/chain-demo.js"></script>
+</body>
+</html>
