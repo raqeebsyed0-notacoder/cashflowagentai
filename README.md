@@ -457,6 +457,21 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/verification-recompute.json
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/routing.json
 ├── fleet/tests/fixtures/expansion-20261217T0544Z/run.json
+├── DECISIONS.md
+├── qa-sandbox-template/SANDBOX-RULES.md
+├── qa-sandbox-template/build_team.py
+├── qa-sandbox-template/chain.py
+├── qa-sandbox-template/stub_model.py
+├── qa-sandbox-template/team_spec.py
+├── qa-sandbox-template/tools/fake_model_stub.py
+├── qa-sandbox-template/tools/patch_role_text.py
+├── qa-sandbox-template/tools/patch_skills.py
+├── qa-sandbox-template/tools/patch_skills2.py
+├── qa-sandbox-template/tools/spike_one.py
+├── qa-sandbox-template/tools/spike_verbose.py
+├── scripts/qf_sandbox_evidence.py
+├── src/cashflow/web/sandbox.py
+├── tests/qa_sandbox/test_sandbox.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

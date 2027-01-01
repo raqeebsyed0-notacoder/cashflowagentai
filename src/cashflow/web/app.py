@@ -946,6 +946,10 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_settings_remove()
         elif path == "/login":
             self.handle_login_post()
+        elif path == "/api/sandbox/create":
+            self.handle_sandbox_create()
+        elif path == "/api/sandbox/wipe":
+            self.handle_sandbox_wipe()
         elif path == "/logout":
             self.handle_logout_post()
         elif path in ("/terms", "/privacy"):
@@ -1206,6 +1210,117 @@ class Handler(BaseHTTPRequestHandler):
             self._send_401("Sign in to continue.")
             return False
         return True
+
+    # -- sandbox lifecycle (lane B) -----------------------------------------
+    def _sandbox_manager(self):
+        """The real manager: pinned project, pinned image, lane A template."""
+        from cashflow.web import sandbox
+
+        token = os.environ.get("QAFLOOR_NORTHFLANK_TOKEN") or sandbox.read_demo_env(
+            "QAFLOOR_NORTHFLANK_TOKEN"
+        )
+        if not token:
+            raise RuntimeError("Northflank token is not set")
+        repo_root = Path(__file__).resolve().parents[3]
+        template = sandbox.load_template(repo_root)
+        client = sandbox.HttpNorthflankClient(token)
+        state_path = os.environ.get("QAFLOOR_SANDBOX_STATE") or None
+        return sandbox.SandboxManager(
+            client,
+            project=os.environ.get("QAFLOOR_SANDBOX_PROJECT", sandbox.PROJECT),
+            template=template,
+            state_path=state_path,
+            data_wiper=self._sandbox_data_wiper,
+        )
+
+    def _sandbox_data_wiper(self, tenant_id, *, reason, actor, is_demo):
+        """Delete the tenant's app data and write its deletion receipt."""
+        store = _tenant_store()
+        if store is None:
+            return {"skipped": "tenant store not configured"}
+        try:
+            if is_demo:
+                # A demo or test copy may be wiped before its end date.
+                return store.expire_tenant(tenant_id, reason=reason, actor=actor, force=True)
+            return store.expire_tenant(tenant_id, reason=reason, actor=actor)
+        finally:
+            store.close()
+
+    def _read_json_body(self) -> dict:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(length).decode() or "{}"
+        return json.loads(raw)
+
+    def handle_sandbox_status(self) -> None:
+        if not self._director_authenticated():
+            return
+        try:
+            from cashflow.web import sandbox
+
+            manager = self._sandbox_manager()
+            self._send_json(
+                200,
+                {
+                    "project": manager.project,
+                    "live": manager.live_count(),
+                    "max_alive": manager.max_alive,
+                    "judge_ready": manager.judge_ready,
+                    "sandboxes": [sandbox.record_dict(r) for r in manager.list()],
+                },
+            )
+        except Exception as exc:
+            self._send_json(503, {"error": str(exc)})
+
+    def handle_sandbox_create(self) -> None:
+        if not self._director_authenticated():
+            return
+        try:
+            from cashflow.web import sandbox
+
+            body = self._read_json_body()
+            manager = self._sandbox_manager()
+            record = manager.create(
+                customer_id=body["customer_id"],
+                hire_id=body.get("hire_id"),
+                demo=bool(body.get("demo")),
+                plan=body.get("plan", sandbox.PLAN_1GB),
+            )
+            self._send_json(201, sandbox.record_dict(record))
+        except KeyError as exc:
+            self._send_json(400, {"error": f"missing field {exc}"})
+        except sandbox.SandboxCapacityError as exc:
+            self._send_json(409, {"error": str(exc)})
+        except Exception as exc:
+            self._send_json(502, {"error": str(exc)})
+
+    def handle_sandbox_wipe(self) -> None:
+        if not self._director_authenticated():
+            return
+        try:
+            from cashflow.web import sandbox
+
+            body = self._read_json_body()
+            manager = self._sandbox_manager()
+            hire_ends_at = body.get("hire_ends_at")
+            if isinstance(hire_ends_at, str):
+                hire_ends_at = sandbox._parse_iso(hire_ends_at)
+            receipt = manager.wipe(
+                body["tenant_id"],
+                reason=body.get("reason", "hire_expired"),
+                hire_ends_at=hire_ends_at,
+                is_demo=bool(body.get("is_demo")),
+                actor=body.get("actor", "director"),
+                sandbox_id=body.get("sandbox_id"),
+            )
+            self._send_json(200, receipt)
+        except KeyError as exc:
+            self._send_json(400, {"error": f"missing field {exc}"})
+        except sandbox.WipeRefused as exc:
+            self._send_json(403, {"error": str(exc)})
+        except Exception as exc:
+            self._send_json(502, {"error": str(exc)})
 
     # -- /agent/status authorization ------------------------------------------ #
     def _agent_status_auth(self) -> tuple[str, dict | None, str | None] | None:
