@@ -464,7 +464,7 @@ def _answer_tenant_text(tenant_id: str, text: str) -> str:
     brain = tenant_brain.summary(tenant_id)
     try:
         reply = qa_chat.answer(text, session_key=session_key, brain=brain,
-                              tenant_id=tenant_id)
+                              tenant_id=tenant_id, memory=record.get("memory"))
     except Exception:
         logger.exception("telegram answer failed for tenant %s", tenant_id)
         return "Qa could not produce an answer. Nothing was approved, rejected or sent."
@@ -1916,6 +1916,7 @@ class Handler(BaseHTTPRequestHandler):
             files=files,
             file_report=file_report,
             file_basis=file_basis,
+            memory=record.get("memory") if record else None,
         )
         self._send(status, render_template("chat.html", CHAT_BODY=body))
 
@@ -2112,6 +2113,7 @@ class Handler(BaseHTTPRequestHandler):
                 session_key=session_key,
                 brain=brain,
                 tenant_id=principal["tenant_id"],
+                memory=record.get("memory"),
             )
             # The answer names the file and figures it used, so the owner can
             # see the basis and the numbers are never invented from chat text.

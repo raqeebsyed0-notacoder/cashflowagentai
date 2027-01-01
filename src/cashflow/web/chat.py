@@ -255,7 +255,8 @@ def chat_page(messages: list[dict], csrf_token: str,
               brain_status: dict | None = None, basis: dict | None = None,
               report: dict | None = None, kept_previous: bool = False,
               files: list | None = None, file_report: dict | None = None,
-              file_basis: dict | None = None) -> str:
+              file_basis: dict | None = None,
+              memory: dict | None = None) -> str:
     """The chat page body: transcript, pre-flight card and composer.
 
     ``basis`` is the saved file for this thread, or None. ``report`` is the
@@ -312,6 +313,24 @@ def chat_page(messages: list[dict], csrf_token: str,
                  "<p class='chat-text'>No messages yet. Bring the minimum set, "
                  "check your file, then ask Qa about the cash forecast, the "
                  "actions inside the director cap, or ask Qa to prepare a pack.</p></li>")
+
+    facts = memory.get("facts") if isinstance(memory, dict) else None
+    facts = facts if isinstance(facts, dict) else {}
+    labels = {"payroll_day": "Payroll day", "plan_days": "Plan length"}
+    memory_rows = "".join(
+        f"<li><strong>{_esc(labels.get(key, key))}</strong>: {_esc(value)}</li>"
+        for key, value in sorted(facts.items())
+    )
+    memory_block = (
+        "<section class='card card--memory' aria-labelledby='memory-h'>"
+        "<p class='eyebrow' id='memory-h'>What I remember about your company</p>"
+        "<h2>Notes I keep for this tenant</h2>"
+        f"<ul class='memory-list'>{memory_rows}</ul>"
+        "<p class='helper'>Kept for this tenant only. It is not visible to any "
+        "other tenant.</p>"
+        "</section>"
+        if memory_rows else ""
+    )
 
     if ready:
         if file_ready:
@@ -388,7 +407,7 @@ def chat_page(messages: list[dict], csrf_token: str,
         + _report_block(report, kept_previous) +
         basis_status +
         "</section>"
-        f"<ul class='chat-transcript'>{items}</ul>"
+        f"{memory_block}<ul class='chat-transcript'>{items}</ul>"
         "<form method=\"post\" action=\"/chat\" class=\"chat-form\">"
         f"<input type=\"hidden\" name=\"csrf_token\" value=\"{_esc(csrf_token)}\">"
         "<label for=\"chat-message\">Your question</label>"

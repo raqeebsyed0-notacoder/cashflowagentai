@@ -240,6 +240,103 @@ def csrf_for_session(session_token: str) -> str:
     ).hexdigest()[:43]
 
 
+# Facts the chat remembers for one tenant. They live in the tenant's thread
+# record, so a new session for the same tenant reads them and another tenant
+# cannot. The extractor is deliberately small and explicit: it captures the
+# payroll day and the plan length when a customer states them, keeps every
+# message as a note, and never invents a value.
+_MEMORY_FACT_WORDS = {
+    "payroll_day": "payroll",
+    "plan_days": "plan",
+}
+_MEMORY_QUESTION_WORDS = (
+    "when", "what", "which", "remember", "tell me", "do you", "know",
+)
+_FACT_PATTERNS = (
+    ("payroll_day", re.compile(
+        r"payroll[^.\n]{0,80}?\bon\b\s+(?:the\s+)?(\d{1,2})(st|nd|rd|th)?\b",
+        re.IGNORECASE,
+    )),
+    ("plan_days", re.compile(
+        r"(\d{1,2})\s*(?:day|days)\s*(?:plan|contract)", re.IGNORECASE
+    )),
+)
+
+
+def _extract_fact(text: str) -> tuple[str, str] | None:
+    """One stated fact, or None. No model, no inference beyond the two patterns."""
+    for key, pattern in _FACT_PATTERNS:
+        match = pattern.search(text)
+        if not match:
+            continue
+        if key == "payroll_day":
+            number = int(match.group(1))
+            suffix = match.group(2) or ""
+            if not suffix:
+                suffix = "th"
+            return key, f"the {number}{suffix}"
+        return key, f"{int(match.group(1))} days"
+    return None
+
+
+def _memory(record: dict) -> dict:
+    """The tenant's memory block, created on first write."""
+    memory = record.get("memory")
+    if not isinstance(memory, dict):
+        memory = {}
+    facts = memory.get("facts")
+    if not isinstance(facts, dict):
+        facts = {}
+    notes = memory.get("notes")
+    if not isinstance(notes, list):
+        notes = []
+    memory["facts"] = facts
+    memory["notes"] = notes[-200:]
+    record["memory"] = memory
+    return memory
+
+
+def _remember_memory(record: dict, text: str) -> dict:
+    """Store what this message says, then return the memory block."""
+    memory = _memory(record)
+    fact = _extract_fact(text)
+    if fact is not None:
+        memory["facts"][fact[0]] = fact[1]
+    if text not in memory["notes"]:
+        memory["notes"].append(text)
+    memory["notes"] = memory["notes"][-200:]
+    memory["updated_at"] = _now()
+    record["memory"] = memory
+    return memory
+
+
+_LOW_DATA_WORDS = (
+    "lowest balance", "cash", "invoice", "balance", "forecast",
+    "receivable", "payable", "margin", "risk",
+)
+
+
+def _memory_reply(text: str, memory: dict | None) -> str | None:
+    """A stated fact is acknowledged; a follow-up about it is answered from it."""
+    lowered = text.lower()
+    question = any(word in lowered for word in _MEMORY_QUESTION_WORDS)
+    fact = _extract_fact(text)
+    if (fact is not None and not question
+            and not any(word in lowered for word in _LOW_DATA_WORDS)):
+        key, value = fact
+        label = "payroll" if key == "payroll_day" else "plan"
+        return f"Noted: your {label} is {value}. I keep it for this tenant."
+    facts = memory.get("facts") if isinstance(memory, dict) else None
+    if not isinstance(facts, dict) or not facts:
+        return None
+    for key, value in facts.items():
+        word = _MEMORY_FACT_WORDS.get(key)
+        if word and word in lowered:
+            label = "payroll" if key == "payroll_day" else "plan"
+            return f"Your {label} is {value}. You told me that, so I keep it for this tenant."
+    return None
+
+
 def append_messages(session_key: str, user_text: str, reply: ChatReply) -> dict:
     """Store the user message and the Qa reply, and return the record."""
     record = load_conversation(session_key)
@@ -248,6 +345,7 @@ def append_messages(session_key: str, user_text: str, reply: ChatReply) -> dict:
     tenant_id = tenant_id_from_session(session_key)
     if tenant_id:
         record["tenant_id"] = tenant_id
+    _remember_memory(record, user_text)
     messages = record["messages"]
     messages.append({"at": _now(), "role": "tenant", "text": user_text,
                      "tenant_id": tenant_id})
@@ -585,7 +683,8 @@ def _brain_reply(prose: str, brain, checks: FleetChecks | None, figures: dict,
 
 
 def answer(message: str, *, session_key: str, brain=None,
-           tenant_id: str | None = None, opener=None) -> ChatReply:
+           tenant_id: str | None = None, opener=None,
+           memory: dict | None = None) -> ChatReply:
     """Answer one tenant message.
 
     With a verified brain and a tenant id, the wording may come from that
@@ -593,10 +692,16 @@ def answer(message: str, *, session_key: str, brain=None,
     deterministic when there is no verified brain, when the model output is
     refused, or for a prepare, whose draft must stay exactly as the tool wrote
     it. Every figure in either path comes from a tool call or a recompute.
+    A stated fact is acknowledged and a follow-up about it is answered from
+    the tenant's memory, without a tool and without a model.
     """
     text = " ".join(str(message).split())[:MAX_MESSAGE_CHARS]
     if not text:
         raise ValueError("message must not be empty")
+    memory_reply = _memory_reply(text, memory)
+    if memory_reply is not None:
+        return _with_checks(memory_reply, qa_fleet.specialist_checks(),
+                           figures={}, tools=[])
     kind = classify(text)
     if kind == "refuse":
         return ChatReply(

@@ -690,3 +690,166 @@ def test_ignored_group_update_does_not_send(env, attach_fake):
 # --------------------------------------------------------------------------- #
 # helpers used by the tests
 # --------------------------------------------------------------------------- #
+
+
+def test_memory_is_answered_in_a_new_session_and_on_telegram(env, attach_fake):
+    """A stated fact is remembered for the tenant, not for the session or tenant."""
+    port, cookie, tenant = signed_in(env, 0)
+    _, beta_cookie, _beta = signed_in(env, 1)
+    onboard(port, cookie)
+    onboard(port, beta_cookie)
+    agent_page = get_page(port, cookie)
+    csrf = csrf_from(agent_page)
+    save_bot(port, cookie, csrf, token=TOKEN, allowed="111", chat_id="111")
+
+    # Portal: state the fact.
+    page = call(port, "GET", "/chat", headers={"Cookie": cookie})[1]
+    chat_csrf = csrf_from(page)
+    status, payload, _, _ = chat_json(port, cookie, "Our payroll is on the 25th", chat_csrf)
+    assert status == 200, payload
+    assert "payroll" in json.loads(payload)["reply"].lower()
+
+    # New session for the same tenant: the fact is remembered and answered.
+    store = TenantStore(env["tmp"] / "tenants.db")
+    try:
+        invite = store.invite_user(tenant["tenant_id"], "second@example.com", "viewer")
+    finally:
+        store.close()
+    _, _, cookie2 = accept_invite(port, "second@example.com", invite["token"])
+    page2 = call(port, "GET", "/chat", headers={"Cookie": cookie2})[1]
+    assert "Payroll day" in page2 and "the 25th" in page2
+    status, payload2, _, _ = chat_json(port, cookie2, "When is payroll?", csrf_from(page2))
+    reply2 = json.loads(payload2)["reply"]
+    assert "25th" in reply2, reply2
+    assert json.loads(payload2)["tools"] == []
+
+    # The same fact on the tenant's Telegram bot, asked again from the bot.
+    fake = attach_fake
+    fake.enqueue(update(701, 111, "Our payroll is on the 25th"))
+    post_form(port, cookie, "/agent/telegram/check", csrf)
+    assert any("25th" in text for text in fake.sent_texts(TOKEN))
+    fake.enqueue(update(702, 111, "When is payroll?"))
+    post_form(port, cookie, "/agent/telegram/check", csrf)
+    sent = fake.sent_texts(TOKEN)
+    assert any("Your payroll is the 25th" in text for text in sent[-2:]), sent[-2:]
+
+    # Another customer never sees the fact, on the page or in an answer.
+    beta_page = call(port, "GET", "/chat", headers={"Cookie": beta_cookie})[1]
+    assert "Payroll day" not in beta_page
+    status, beta_payload, _, _ = chat_json(port, beta_cookie, "When is payroll?",
+                                          csrf_from(beta_page))
+    beta_reply = json.loads(beta_payload)["reply"]
+    assert "25th" not in beta_reply
+
+
+def test_unanswerable_file_gets_the_refusal_and_what_is_missing(env, attach_fake):
+    """A file with no cash data is refused plainly, with what is missing."""
+    from preflight_helpers import multipart
+
+    port, cookie, _ = signed_in(env, 0)
+    onboard(port, cookie)
+    page = call(port, "GET", "/chat", headers={"Cookie": cookie})[1]
+    csrf = csrf_from(page)
+    body, headers = multipart(
+        {"csrf_token": csrf},
+        "names.csv",
+        "name,note\nAlice,hello\nBob,world\n",
+    )
+    headers["Cookie"] = cookie
+    status, page, _, _ = call(port, "POST", "/files/upload", body,
+                             headers=headers, form=False)
+    assert status == 200, page[:800]
+    match = re.search(r"name=['\"]file_id['\"] value=['\"]([A-Za-z0-9_-]+)['\"]",
+                      page)
+    assert match, page[:1200]
+    file_id = match.group(1)
+    status, page, _, _ = post_form(port, cookie, "/files/confirm", csrf,
+                                  file_id=file_id)
+    assert status == 200, page[:800]
+
+    status, payload, _, _ = chat_json(port, cookie,
+                                     "what is our cash balance?", csrf_from(page))
+    assert status == 200, payload
+    reply = json.loads(payload)["reply"]
+    assert reply.startswith("I do not have that"), reply[:400]
+    assert "missing" not in reply.lower()
+    assert "count rows" in reply.lower() or "a column named" in reply.lower()
+    assert json.loads(payload)["refused"] is True
+    assert json.loads(payload)["missing"]
+
+
+
+def test_day_six_warning_and_pay_continues_the_same_team_memory_and_end_date(
+        env, attach_fake):
+    """Day 6 warns, and continuing keeps the team, the memory and the end date."""
+    port, cookie, tenant = signed_in(env, 0)
+    tenant_id = tenant["tenant_id"]
+
+    # An owner can start and continue a hire; the signed-in viewer cannot.
+    store = TenantStore(env["tmp"] / "tenants.db")
+    owner_invite = store.invite_user(tenant_id, "owner@example.com", "owner")
+    _, _, owner_cookie = accept_invite(port, "owner@example.com",
+                                      owner_invite["token"])
+    status, _, _, _ = call(
+        port, "POST", "/hire",
+        {"action": "start", "days": "7"},
+        headers={"Cookie": owner_cookie}, form=True,
+    )
+    assert status == 302, status
+    onboard(port, owner_cookie)
+
+    # State the memory before the hire moves.
+    page = call(port, "GET", "/chat", headers={"Cookie": owner_cookie})[1]
+    csrf = csrf_from(page)
+    status, payload, _, _ = chat_json(port, owner_cookie,
+                                     "Our payroll is on the 25th", csrf)
+    assert status == 200, payload
+    assert "25th" in json.loads(payload)["reply"]
+
+    # Move the hire to its last day (day 6 of 7).
+    now = time.time()
+    with sqlite3.connect(env["tmp"] / "tenants.db") as conn:
+        conn.execute("UPDATE hires SET expires_at = ? WHERE tenant_id = ?",
+                     (now + 86400, tenant_id))
+        conn.execute("UPDATE tenants SET expires_at = ? WHERE id = ?",
+                     (now + 86400, tenant_id))
+
+    page = call(port, "GET", "/hire", headers={"Cookie": owner_cookie})[1]
+    text = page
+    assert "Your hire is ending" in text
+    assert "day 6 of 7" in text
+
+    # Pay: continue the hire by seven days. Capture the same hire first.
+    before = store.hire_status(tenant_id)
+    status, _, _, _ = call(
+        port, "POST", "/hire",
+        {"action": "renew", "days": "7"},
+        headers={"Cookie": owner_cookie}, form=True,
+    )
+    assert status == 302, status
+
+    page = call(port, "GET", "/hire", headers={"Cookie": owner_cookie})[1]
+    text = page
+    assert "14 days" in text
+    assert "Days left" in text
+
+    # The same hire, extended: same start, same team, end date moved by seven
+    # days, and the memory still in the thread.
+    after = store.hire_status(tenant_id)
+    assert after["started_at"] == before["started_at"]
+    assert after["hire_days"] == before["hire_days"] + 7
+    assert after["expires_at_epoch"] == before["expires_at_epoch"] + 7 * 86400
+    from cashflow import qa_chat
+    record = qa_chat.load_conversation(f"tenant-{tenant_id}")
+    assert record is not None
+    assert record["memory"]["facts"]["payroll_day"] == "the 25th"
+    invite = store.invite_user(tenant_id, "again@example.com", "viewer")
+    store.close()
+    _, _, cookie2 = accept_invite(port, "again@example.com", invite["token"])
+    page2 = call(port, "GET", "/chat", headers={"Cookie": cookie2})[1]
+    assert "Payroll day" in page2 and "the 25th" in page2
+    status, payload2, _, _ = chat_json(port, cookie2, "When is payroll?",
+                                      csrf_from(page2))
+    reply2 = json.loads(payload2)["reply"]
+    assert "25th" in reply2, reply2
+    assert json.loads(payload2)["tools"] == []
