@@ -843,3 +843,14 @@ def test_template_reads_the_delegation_from_the_lead_profile_config() -> None:
     }
     spec.pop("delegation")
     assert template_from_spec(spec).delegation_profiles == AGENTS
+
+
+def test_startup_command_passes_the_check_and_reaches_the_start(tmp_path) -> None:
+    agents = tmp_path / "AGENTS.md"
+    agents.write_text("the shared rules\n", encoding="utf-8")
+    digest = hashlib.sha256(agents.read_bytes()).hexdigest()
+    command = template_startup_command(digest, start_command="true")
+    env = {**os.environ, "QF_AGENTS_MD": str(agents)}
+    result = subprocess.run(["/bin/sh", "-c", command], env=env,
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
