@@ -225,6 +225,9 @@ def test_non_loopback_bind_is_allowed_with_opt_in(monkeypatch: pytest.MonkeyPatc
 # --------------------------------------------------------------------------- #
 def test_main_starts_and_stops_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
     started: dict[str, object] = {}
+    # The server refuses to start without a pinned CSRF secret; this test is
+    # about the start/stop path, so it supplies one.
+    monkeypatch.setenv("CASHFLOW_CSRF_SECRET", "s" * 32)
 
     class FakeServer:
         def __init__(self, runner: type, addr: str, port: int) -> None:
