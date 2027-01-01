@@ -470,7 +470,14 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── qa-sandbox-template/tools/spike_one.py
 ├── qa-sandbox-template/tools/spike_verbose.py
 ├── scripts/qf_sandbox_evidence.py
+├── src/cashflow/chain_contract.py
+├── src/cashflow/chain_demo.py
+├── src/cashflow/web/chain_demo.py
 ├── src/cashflow/web/sandbox.py
+├── src/cashflow/web/static/qafloor-dashboard/chain-demo.css
+├── src/cashflow/web/static/qafloor-dashboard/chain-demo.js
+├── src/cashflow/web/templates/chain_demo.html
+├── tests/qa_dashboard/test_dashboard.py
 ├── tests/qa_sandbox/test_sandbox.py
 ```
 
