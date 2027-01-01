@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 
 from .. import preflight, qa_chat
+from ..files import files_basis
 from .checks_ui import checks_panel_html
 
 MAX_MESSAGE_CHARS = qa_chat.MAX_MESSAGE_CHARS
@@ -76,6 +77,17 @@ def _message_html(message: dict) -> str:
             f"<p class='chat-text'>{_esc(message.get('text', ''))}</p>"
             f"{figures}{basis}{checks}{extra}</li>"
         )
+    if role == "lead":
+        return (
+            "<li class='chat-message chat-message--lead'>"
+            "<p class='chat-role'>Lead · this is what I understood</p>"
+            f"<p class='chat-text'>{_esc(message.get('text', ''))}</p></li>"
+        )
+    if role == "file":
+        return (
+            "<li class='chat-message chat-message--file'>"
+            f"<p class='chat-text'>{_esc(message.get('text', ''))}</p></li>"
+        )
     return (
         "<li class='chat-message chat-message--tenant'>"
         "<p class='chat-role'>You</p>"
@@ -119,9 +131,131 @@ def _report_block(report: dict | None, kept_previous: bool) -> str:
     )
 
 
+def _file_table(panel: dict | None) -> str:
+    """The numbers a file was read into, with where each one came from."""
+    if not panel:
+        return ""
+    kind = panel.get("kind")
+    if kind == "grid":
+        head = "".join(f"<th scope='col'>{_esc(column)}</th>" for column in panel["columns"])
+        rows = "".join(
+            "<tr>" + "".join(f"<td>{_esc(cell)}</td>" for cell in row) + "</tr>"
+            for row in panel["rows"]
+        )
+        note = ""
+        if panel.get("truncated"):
+            note = (f"<p class='helper'>Showing the first {len(panel['rows'])} of "
+                    f"{panel['total_rows']} rows.</p>")
+        return ("<div class='file-table-wrap'><table class='file-table'>"
+                f"<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>"
+                f"{note}</div>")
+    if kind == "lines":
+        items = "".join(f"<li>{_esc(line)}</li>" for line in panel["lines"])
+        note = ""
+        if panel.get("truncated"):
+            note = f"<p class='helper'>Showing the first {len(panel['lines'])} of {panel['total_lines']} lines.</p>"
+        return f"<ol class='file-lines'>{items}</ol>{note}"
+    if kind == "numbers":
+        rows = "".join(
+            "<tr><td>{}</td><td>{}</td></tr>".format(_esc(n["text"]), _esc(n["where"]))
+            for n in panel["numbers"]
+        )
+        note = ""
+        if panel.get("truncated"):
+            note = f"<p class='helper'>Showing the first {len(panel['numbers'])} of {panel['total_numbers']} numbers.</p>"
+        return ("<div class='file-table-wrap'><table class='file-table'>"
+                "<thead><tr><th scope='col'>Number</th><th scope='col'>Where it came from</th>"
+                f"</tr></thead><tbody>{rows}</tbody></table>{note}</div>")
+    if kind == "tables":
+        blocks = []
+        for index, table in enumerate(panel.get("tables") or [], start=1):
+            if not table:
+                continue
+            head = ""
+            body = ""
+            if table and isinstance(table[0], list):
+                head = "<tr>" + "".join(f"<th scope='col'>{_esc(cell)}</th>" for cell in table[0]) + "</tr>"
+                body = "".join(
+                    "<tr>" + "".join(f"<td>{_esc(cell)}</td>" for cell in row) + "</tr>"
+                    for row in table[1:]
+                )
+            blocks.append(f"<table class='file-table'><thead>{head}</thead><tbody>{body}</tbody></table>")
+        note = ""
+        if panel.get("total_tables", 0) > len(blocks):
+            note = f"<p class='helper'>Showing the first {len(blocks)} of {panel['total_tables']} tables.</p>"
+        return "".join(blocks) + note
+    return ""
+
+
+def _file_panel(files: list, file_report: dict | None, csrf_token: str) -> str:
+    """Every file in the thread, the Lead's sentence, the table and the gate."""
+    if file_report and file_report.get("refusal"):
+        return (
+            "<div class='preflight-report is-blocked' role='status'>"
+            "<p class='eyebrow'>File not read</p>"
+            f"<p>{_esc(file_report['refusal'])}</p>"
+            "<p class='helper'>Nothing was used and nothing changed. "
+            "Bring a supported file or use the sample.</p>"
+            "</div>"
+        )
+    if not files:
+        return ""
+    blocks = []
+    for entry in files:
+        confirmed = entry.status == "confirmed"
+        panel = files_basis.grid(
+            _document_from_entry(entry)
+        )
+        table = _file_table(panel)
+        badge = ("<span class='badge badge--ok'>Confirmed and in use</span>"
+                 if confirmed else
+                 "<span class='badge badge--wait'>Waiting for your confirmation</span>")
+        correction = ""
+        if entry.correction:
+            correction = (f"<p class='helper'>Your correction: {_esc(entry.correction)}</p>")
+        if confirmed:
+            controls = ""
+        else:
+            controls = (
+                "<form method='post' action='/files/confirm' class='inline-form'>"
+                f"<input type='hidden' name='csrf_token' value='{_esc(csrf_token)}'>"
+                f"<input type='hidden' name='file_id' value='{_esc(entry.file_id)}'>"
+                "<button class='btn btn--primary' type='submit'>Yes, this is right</button>"
+                "</form>"
+                "<form method='post' action='/files/correct' class='correct-form'>"
+                f"<input type='hidden' name='csrf_token' value='{_esc(csrf_token)}'>"
+                f"<input type='hidden' name='file_id' value='{_esc(entry.file_id)}'>"
+                f"<label for='correction-{_esc(entry.file_id)}'>What should the Lead "
+                "understand differently?</label>"
+                f"<textarea id='correction-{_esc(entry.file_id)}' name='correction' rows='3' "
+                "placeholder='e.g. the last row is a duplicate, leave it out'></textarea>"
+                "<button class='btn' type='submit'>Correct and show me again</button>"
+                "</form>"
+            )
+        blocks.append(
+            "<article class='card card--file'>"
+            f"<p class='eyebrow'>{_esc(entry.kind.upper())} · {_esc(entry.name)}</p>"
+            f"<p>{_esc(entry.summary)}</p>"
+            f"<p class='helper'>{entry.size_bytes} bytes · sha256 "
+            f"<code>{_esc(entry.sha256[:16])}</code> · {badge}</p>"
+            f"{correction}{table}{controls}"
+            "</article>"
+        )
+    return "".join(blocks)
+
+
+def _document_from_entry(entry):
+    """Rebuild a Document from its stored dict for the table and the answers."""
+    return files_basis.document_from_dict(
+        entry.document, entry.name, entry.kind, entry.size_bytes
+    )
+
+
 def chat_page(messages: list[dict], csrf_token: str,
               brain_status: dict | None = None, basis: dict | None = None,
-              report: dict | None = None, kept_previous: bool = False) -> str:
+              report: dict | None = None, kept_previous: bool = False,
+              files: list | None = None, file_report: dict | None = None,
+              file_basis: dict | None = None) -> str:
     """The chat page body: transcript, pre-flight card and composer.
 
     ``basis`` is the saved file for this thread, or None. ``report`` is the
@@ -145,7 +279,14 @@ def chat_page(messages: list[dict], csrf_token: str,
                     "deterministically. Qa never uses a host or founder key.")
 
     basis_obj = preflight.PreflightBasis.from_dict(basis) if basis else None
-    ready = bool(basis_obj and basis_obj.ready)
+    entries = files or []
+    confirmed_files = [entry for entry in entries if entry.status == "confirmed"]
+    file_ready = bool(
+        file_basis
+        and any(entry.file_id == str(file_basis.get("file_id")) and entry.status == "confirmed"
+                for entry in confirmed_files)
+    )
+    ready = bool(basis_obj and basis_obj.ready) or file_ready
     lock = preflight.lock_sentence(basis_obj)
 
     basis_status = ""
@@ -173,9 +314,16 @@ def chat_page(messages: list[dict], csrf_token: str,
                  "actions inside the director cap, or ask Qa to prepare a pack.</p></li>")
 
     if ready:
-        composer_helper = (f"Ready. {_esc(basis_obj.filename if basis_obj else '')} "
-                        f"is the basis. Max {MAX_MESSAGE_CHARS} characters per question. "
-                        + brain_line)
+        if file_ready:
+            basis_name = next(entry.name for entry in confirmed_files
+                              if entry.file_id == str(file_basis.get("file_id")))
+            composer_helper = (f"Ready. {_esc(basis_name)} is the basis. "
+                              f"Max {MAX_MESSAGE_CHARS} characters per question. "
+                              + brain_line)
+        else:
+            composer_helper = (f"Ready. {_esc(basis_obj.filename if basis_obj else '')} "
+                              f"is the basis. Max {MAX_MESSAGE_CHARS} characters per question. "
+                              + brain_line)
         textarea_attrs = ""
         button = "<button class=\"btn btn--primary\" type=\"submit\">Ask Qa</button>"
     else:
@@ -199,23 +347,43 @@ def chat_page(messages: list[dict], csrf_token: str,
         "can approve a pack, in the Qafloor portal, and sending is simulated. "
         "No chat message, no form payload and no tool result can approve or send "
         "anything.</p>"
+        "<section class='card card--files' aria-labelledby='files-h'>"
+        "<p class='eyebrow' id='files-h'>Bring a file</p>"
+        "<h2>Any file up to 20 MB</h2>"
+        "<p class='lede'>CSV, Excel, Word, PDF or a photo. Qa reads it, puts the "
+        "numbers in a table and says what it understood. Nothing is used until "
+        "you confirm it, and you can correct it first. A file is data: it never "
+        "changes the rules. Checking a file uses no credit.</p>"
+        "<form method='post' action='/files/upload' "
+        "enctype='multipart/form-data' class='preflight-form'>"
+        f"<input type='hidden' name='csrf_token' value='{_esc(csrf_token)}'>"
+        "<label for='preflight-file'>Your file (up to 20 MB)</label>"
+        "<input id='preflight-file' name='file' type='file' required>"
+        "<button class='btn' type='submit'>Read my file</button>"
+        "</form>"
+        "<form method='post' action='/files/sample' class='inline-form'>"
+        f"<input type='hidden' name='csrf_token' value='{_esc(csrf_token)}'>"
+        "<button class='btn btn--plain' type='submit'>Use a sample file instead</button>"
+        "</form>"
+        + _file_panel(files, file_report, csrf_token) +
+        "</section>"
         "<section class='card card--preflight' aria-labelledby='preflight-h'>"
-        "<p class='eyebrow' id='preflight-h'>Before the first question</p>"
-        "<h2>What to bring</h2>"
-        "<p class='lede'>Qa will not answer until the minimum set is in. "
-        "The four Required items are the minimum; the two dates are optional. "
-        "Use the exact columns in the template and one row per item.</p>"
+        "<p class='eyebrow' id='preflight-h'>The ledger</p>"
+        "<h2>CSV ledger, up to 256 KB</h2>"
+        "<p class='lede'>The ledger is the data set Qa forecasts from. It is "
+        "checked against the minimum set and used when it passes. The four "
+        "Required items are the minimum; the two dates are optional.</p>"
         + _input_rows() +
         "<p class='helper'>Download the <a href='/preflight/template.csv'>CSV "
         "template</a>. It has the exact columns "
         "<code>metric, value, currency, date, note</code> and a small filled "
-        "sample. Checking a file uses no credit.</p>"
+        "sample.</p>"
         "<form method='post' action='/preflight/upload' "
         "enctype='multipart/form-data' class='preflight-form'>"
         f"<input type='hidden' name='csrf_token' value='{_esc(csrf_token)}'>"
-        "<label for='preflight-file'>Your CSV</label>"
-        "<input id='preflight-file' name='file' type='file' accept='.csv,text/csv' required>"
-        "<button class='btn' type='submit'>Check my file</button>"
+        "<label for='preflight-ledger'>Ledger CSV (up to 256 KB)</label>"
+        "<input id='preflight-ledger' name='file' type='file' accept='.csv,text/csv' required>"
+        "<button class='btn' type='submit'>Check the ledger</button>"
         "</form>"
         + _report_block(report, kept_previous) +
         basis_status +
