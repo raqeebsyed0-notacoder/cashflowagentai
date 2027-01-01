@@ -56,6 +56,16 @@ def count(body: object, key: str) -> int:
     return len(items)
 
 
+def get_body(client, path: str) -> tuple[int, object]:
+    """GET that treats a 404 as a result instead of an exception."""
+    try:
+        return client._request("GET", path)
+    except sb.NorthflankError as exc:
+        if exc.status == 404:
+            return 404, {"gone": True, "error": str(exc)}
+        raise
+
+
 def wait_state(client: sb.HttpNorthflankClient, service_id: str, *, paused: bool,
                timeout: int = 180) -> dict:
     deadline = time.monotonic() + timeout
@@ -174,10 +184,10 @@ def main() -> int:
         )
         raw.save("10-wipe-a-receipt", 200, receipt_a)
         time.sleep(1)
-        status_a, gone_a = client._request(
-            "GET", f"/projects/{sb.PROJECT}/services/{created[0].service_id}")
-        status_v, gone_v = client._request(
-            "GET", f"/projects/{sb.PROJECT}/volumes/{created[0].volume_id}")
+        status_a, gone_a = get_body(
+            client, f"/projects/{sb.PROJECT}/services/{created[0].service_id}")
+        status_v, gone_v = get_body(
+            client, f"/projects/{sb.PROJECT}/volumes/{created[0].volume_id}")
         raw.save("11-wipe-a-service-gone", status_a, gone_a)
         raw.save("12-wipe-a-volume-gone", status_v, gone_v)
         result["wipe_a"] = {"receipt_id": receipt_a["receipt_id"],
@@ -190,10 +200,10 @@ def main() -> int:
         )
         raw.save("13-wipe-b-receipt", 200, receipt_b)
         time.sleep(1)
-        status_b, gone_b = client._request(
-            "GET", f"/projects/{sb.PROJECT}/services/{created[1].service_id}")
-        status_vb, gone_vb = client._request(
-            "GET", f"/projects/{sb.PROJECT}/volumes/{created[1].volume_id}")
+        status_b, gone_b = get_body(
+            client, f"/projects/{sb.PROJECT}/services/{created[1].service_id}")
+        status_vb, gone_vb = get_body(
+            client, f"/projects/{sb.PROJECT}/volumes/{created[1].volume_id}")
         raw.save("14-wipe-b-service-gone", status_b, gone_b)
         raw.save("15-wipe-b-volume-gone", status_vb, gone_vb)
         result["wipe_b"] = {"receipt_id": receipt_b["receipt_id"],
