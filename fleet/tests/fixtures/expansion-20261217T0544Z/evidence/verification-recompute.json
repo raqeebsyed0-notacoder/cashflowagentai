@@ -1,0 +1,45 @@
+{
+  "node": "verification-recompute",
+  "checked": [
+    {
+      "node": "cash-flow-analyst",
+      "area": "cash_position",
+      "match": true,
+      "mismatched_keys": []
+    },
+    {
+      "node": "receivables",
+      "area": "receivables",
+      "match": true,
+      "mismatched_keys": []
+    },
+    {
+      "node": "payables",
+      "area": "payables",
+      "match": true,
+      "mismatched_keys": []
+    },
+    {
+      "node": "financial-analyst",
+      "area": "margin",
+      "match": true,
+      "mismatched_keys": []
+    },
+    {
+      "node": "risk-analyst",
+      "area": "risk",
+      "match": true,
+      "mismatched_keys": []
+    },
+    {
+      "node": "forecasting",
+      "area": "forecast",
+      "match": true,
+      "mismatched_keys": []
+    }
+  ],
+  "mismatches": [],
+  "verdict": "accepted",
+  "command": "PYTHONPATH=src python3 fleet/nodes/dump.py <area>",
+  "notes": "Ran the deterministic dump script from repo root for each of the six areas (<area> = cash_position, receivables, payables, margin, risk, forecast); every invocation exited 0. Compared each full figures object of the specialist outbox file against the parsed dump stdout with deep recursive equality over the union of keys (missing keys and list lengths reported as differences): 0 differing leaf paths in all six, so key sets and every value match exactly. Reran each dump twice: stdout byte-identical and identical to the cached parse, i.e. deterministic. Non-blocking observation: forecasting.json also carries a top-level 'closing_cash' key (a list of the three scenario names) outside its figures object; it was not part of the compared figures object and was not treated as a mismatch. Scope limited to the figures objects; interpretation and sample blocks were not compared."
+}

@@ -30,7 +30,10 @@ jobs:
           PYTHONPATH=src python3 eval/score.py --self-test
 
       - name: Run the test suite
-        run: PYTHONPATH=src python -m pytest tests -q
+        # Both folders: the application tests and the fleet run verifier tests.
+        # The fleet folder carries the recorded expansion run under
+        # fleet/tests/fixtures so a clean checkout has its data.
+        run: PYTHONPATH=src python -m pytest tests fleet/tests -q
 
   security:
     runs-on: ubuntu-latest

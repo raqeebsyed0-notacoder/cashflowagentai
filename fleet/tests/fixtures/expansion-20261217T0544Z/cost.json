@@ -1,0 +1,464 @@
+{
+  "schema_version": "cashflow_fleet_cost/v1",
+  "run_id": "expansion-20261217T0544Z",
+  "available": true,
+  "source": "state.db session_model_usage",
+  "nodes": [
+    {
+      "node": "financial-analyst",
+      "child_session_id": "20261217_083536_4322be",
+      "models": [
+        {
+          "model": "nvidia/nemotron-3.5-lightning:free",
+          "billing_provider": "openrouter",
+          "api_call_count": 15,
+          "input_tokens": 39992,
+          "output_tokens": 9961,
+          "cache_read_tokens": 371712,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 6373,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "unknown",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 15,
+        "input_tokens": 39992,
+        "output_tokens": 9961,
+        "cache_read_tokens": 371712,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 6373,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "nvidia/nemotron-3.5-lightning:free"
+        ]
+      }
+    },
+    {
+      "node": "cash-flow-analyst",
+      "child_session_id": "20261217_083536_090e22",
+      "models": [
+        {
+          "model": "nvidia/nemotron-3.5-lightning:free",
+          "billing_provider": "openrouter",
+          "api_call_count": 7,
+          "input_tokens": 30944,
+          "output_tokens": 4207,
+          "cache_read_tokens": 126720,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 1939,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "unknown",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 7,
+        "input_tokens": 30944,
+        "output_tokens": 4207,
+        "cache_read_tokens": 126720,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 1939,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "nvidia/nemotron-3.5-lightning:free"
+        ]
+      }
+    },
+    {
+      "node": "receivables",
+      "child_session_id": "20261217_083747_fd0424",
+      "models": [
+        {
+          "model": "nvidia/nemotron-3.5-lightning:free",
+          "billing_provider": "openrouter",
+          "api_call_count": 12,
+          "input_tokens": 36272,
+          "output_tokens": 6583,
+          "cache_read_tokens": 251328,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 3175,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "unknown",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 12,
+        "input_tokens": 36272,
+        "output_tokens": 6583,
+        "cache_read_tokens": 251328,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 3175,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "nvidia/nemotron-3.5-lightning:free"
+        ]
+      }
+    },
+    {
+      "node": "payables",
+      "child_session_id": "20261217_083747_c6dfee",
+      "models": [
+        {
+          "model": "nvidia/nemotron-3.5-lightning:free",
+          "billing_provider": "openrouter",
+          "api_call_count": 14,
+          "input_tokens": 40843,
+          "output_tokens": 11000,
+          "cache_read_tokens": 363264,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 7447,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "unknown",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 14,
+        "input_tokens": 40843,
+        "output_tokens": 11000,
+        "cache_read_tokens": 363264,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 7447,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "nvidia/nemotron-3.5-lightning:free"
+        ]
+      }
+    },
+    {
+      "node": "risk-analyst",
+      "child_session_id": "20261217_083933_456da8",
+      "models": [
+        {
+          "model": "nvidia/nemotron-3.5-lightning:free",
+          "billing_provider": "openrouter",
+          "api_call_count": 3,
+          "input_tokens": 10068,
+          "output_tokens": 1642,
+          "cache_read_tokens": 48576,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 813,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "unknown",
+          "cost_source": "provider_models_api"
+        },
+        {
+          "model": "upstage/solar-mini-4-5:free",
+          "billing_provider": "nous",
+          "api_call_count": 6,
+          "input_tokens": 44591,
+          "output_tokens": 2553,
+          "cache_read_tokens": 97280,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 304,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "estimated",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 9,
+        "input_tokens": 54659,
+        "output_tokens": 4195,
+        "cache_read_tokens": 145856,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 1117,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "nvidia/nemotron-3.5-lightning:free",
+          "upstage/solar-mini-4-5:free"
+        ]
+      }
+    },
+    {
+      "node": "forecasting",
+      "child_session_id": "20261217_083933_9190ba",
+      "models": [
+        {
+          "model": "nvidia/nemotron-3.5-lightning:free",
+          "billing_provider": "openrouter",
+          "api_call_count": 3,
+          "input_tokens": 14696,
+          "output_tokens": 5903,
+          "cache_read_tokens": 48576,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 3617,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "unknown",
+          "cost_source": "provider_models_api"
+        },
+        {
+          "model": "upstage/solar-mini-4-5:free",
+          "billing_provider": "nous",
+          "api_call_count": 6,
+          "input_tokens": 61239,
+          "output_tokens": 2706,
+          "cache_read_tokens": 125184,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 913,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "estimated",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 9,
+        "input_tokens": 75935,
+        "output_tokens": 8609,
+        "cache_read_tokens": 173760,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 4530,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "nvidia/nemotron-3.5-lightning:free",
+          "upstage/solar-mini-4-5:free"
+        ]
+      }
+    },
+    {
+      "node": "financial-strategy",
+      "child_session_id": "20261217_084055_3c5d92",
+      "models": [
+        {
+          "model": "upstage/solar-mini-4-5:free",
+          "billing_provider": "nous",
+          "api_call_count": 7,
+          "input_tokens": 26133,
+          "output_tokens": 14868,
+          "cache_read_tokens": 167936,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 10398,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "estimated",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 7,
+        "input_tokens": 26133,
+        "output_tokens": 14868,
+        "cache_read_tokens": 167936,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 10398,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "upstage/solar-mini-4-5:free"
+        ]
+      }
+    },
+    {
+      "node": "verification-recompute",
+      "child_session_id": "20261217_084055_09cfd3",
+      "models": [
+        {
+          "model": "upstage/solar-mini-4-5:free",
+          "billing_provider": "nous",
+          "api_call_count": 12,
+          "input_tokens": 43763,
+          "output_tokens": 5742,
+          "cache_read_tokens": 244224,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 1722,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "estimated",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 12,
+        "input_tokens": 43763,
+        "output_tokens": 5742,
+        "cache_read_tokens": 244224,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 1722,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "upstage/solar-mini-4-5:free"
+        ]
+      }
+    },
+    {
+      "node": "verification-gate",
+      "child_session_id": "20261217_084213_b69d83",
+      "models": [
+        {
+          "model": "upstage/solar-mini-4-5:free",
+          "billing_provider": "nous",
+          "api_call_count": 9,
+          "input_tokens": 14181,
+          "output_tokens": 4755,
+          "cache_read_tokens": 155648,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 2029,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "estimated",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 9,
+        "input_tokens": 14181,
+        "output_tokens": 4755,
+        "cache_read_tokens": 155648,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 2029,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "upstage/solar-mini-4-5:free"
+        ]
+      }
+    },
+    {
+      "node": "operations-plan",
+      "child_session_id": "20261217_084302_3672f9",
+      "models": [
+        {
+          "model": "upstage/solar-mini-4-5:free",
+          "billing_provider": "nous",
+          "api_call_count": 6,
+          "input_tokens": 11427,
+          "output_tokens": 5147,
+          "cache_read_tokens": 99840,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 3244,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "estimated",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 6,
+        "input_tokens": 11427,
+        "output_tokens": 5147,
+        "cache_read_tokens": 99840,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 3244,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "upstage/solar-mini-4-5:free"
+        ]
+      }
+    },
+    {
+      "node": "run-verification",
+      "child_session_id": "20261217_085633_32fd8d",
+      "models": [
+        {
+          "model": "upstage/solar-mini-4-5:free",
+          "billing_provider": "nous",
+          "api_call_count": 18,
+          "input_tokens": 81562,
+          "output_tokens": 15928,
+          "cache_read_tokens": 472064,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 7818,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": "estimated",
+          "cost_source": "provider_models_api"
+        }
+      ],
+      "totals": {
+        "api_call_count": 18,
+        "input_tokens": 81562,
+        "output_tokens": 15928,
+        "cache_read_tokens": 472064,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 7818,
+        "estimated_cost_usd": 0.0,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "upstage/solar-mini-4-5:free"
+        ]
+      }
+    }
+  ],
+  "lead": [
+    {
+      "session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "models": [
+        {
+          "model": "deepseek/deepseek-v4.1-flash",
+          "billing_provider": "nous",
+          "api_call_count": 195,
+          "input_tokens": 833143,
+          "output_tokens": 102106,
+          "cache_read_tokens": 37859328,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 37194,
+          "estimated_cost_usd": 0.292130848,
+          "actual_cost_usd": 0.0,
+          "cost_status": "estimated",
+          "cost_source": "provider_models_api"
+        },
+        {
+          "model": "deepseek/deepseek-v4.1-flash",
+          "billing_provider": "",
+          "api_call_count": 1,
+          "input_tokens": 1536,
+          "output_tokens": 164,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 83,
+          "estimated_cost_usd": 0.0,
+          "actual_cost_usd": 0.0,
+          "cost_status": null,
+          "cost_source": null
+        }
+      ],
+      "totals": {
+        "api_call_count": 196,
+        "input_tokens": 834679,
+        "output_tokens": 102270,
+        "cache_read_tokens": 37859328,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 37277,
+        "estimated_cost_usd": 0.292131,
+        "actual_cost_usd": 0.0,
+        "models": [
+          "deepseek/deepseek-v4.1-flash"
+        ]
+      }
+    }
+  ],
+  "totals": {
+    "api_call_count": 314,
+    "input_tokens": 1290390,
+    "output_tokens": 193265,
+    "cache_read_tokens": 40431680,
+    "cache_write_tokens": 0,
+    "reasoning_tokens": 87069,
+    "estimated_cost_usd": 0.292131,
+    "actual_cost_usd": 0.0,
+    "models": [
+      "deepseek/deepseek-v4.1-flash",
+      "nvidia/nemotron-3.5-lightning:free",
+      "upstage/solar-mini-4-5:free"
+    ]
+  }
+}

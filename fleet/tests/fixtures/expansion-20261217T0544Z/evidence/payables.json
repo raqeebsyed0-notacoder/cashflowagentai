@@ -1,0 +1,81 @@
+{
+  "node": "payables",
+  "area": "payables",
+  "figures": {
+    "area": "payables",
+    "dataset_label": "SAMPLE - Euphoria Trading Co. (invented sample business, not a real company)",
+    "lines": [
+      {
+        "amount": "45000.00",
+        "base_score": 3,
+        "category": "rent",
+        "category_weight": 2,
+        "cumulative_amount": "45000.00",
+        "days_until_due": -14,
+        "due_date": "2026-10-01",
+        "id": "AP-001",
+        "level": "CRITICAL",
+        "score": 5,
+        "supplier": "National Rent"
+      },
+      {
+        "amount": "15000.00",
+        "base_score": 2,
+        "category": "utilities",
+        "category_weight": 1,
+        "cumulative_amount": "60000.00",
+        "days_until_due": 3,
+        "due_date": "2026-10-18",
+        "id": "AP-004",
+        "level": "HIGH",
+        "score": 3,
+        "supplier": "Utilities Co"
+      },
+      {
+        "amount": "120000.00",
+        "base_score": 1,
+        "category": "payroll",
+        "category_weight": 2,
+        "cumulative_amount": "180000.00",
+        "days_until_due": 13,
+        "due_date": "2026-10-28",
+        "id": "AP-002",
+        "level": "HIGH",
+        "score": 3,
+        "supplier": "Staff Payroll"
+      },
+      {
+        "amount": "75000.00",
+        "base_score": 1,
+        "category": "supplier",
+        "category_weight": 0,
+        "cumulative_amount": "255000.00",
+        "days_until_due": 21,
+        "due_date": "2026-11-05",
+        "id": "AP-003",
+        "level": "MEDIUM",
+        "score": 1,
+        "supplier": "Prime Materials"
+      },
+      {
+        "amount": "30000.00",
+        "base_score": 0,
+        "category": "supplier",
+        "category_weight": 0,
+        "cumulative_amount": "285000.00",
+        "days_until_due": 66,
+        "due_date": "2026-12-20",
+        "id": "AP-005",
+        "level": "LOW",
+        "score": 0,
+        "supplier": "Logistics Partner"
+      }
+    ]
+  },
+  "interpretation": [
+    "- The schedule is fixed at five sample obligations totaling 285000.00, ordered by priority then due date: National Rent 45000.00 CRITICAL, Utilities Co 15000.00 HIGH, Staff Payroll 120000.00 HIGH, Prime Materials 75000.00 MEDIUM, Logistics Partner 30000.00 LOW.",
+    "- Settlement timing: rent is past due (2026-10-01); utilities fall due in 3 days (2026-10-18) and payroll in 13 days (2026-10-28), so the first three obligations cluster inside the first month; Prime Materials is 21 days out (2026-11-05) and Logistics Partner 66 days out (2026-12-20).",
+    "- Cash impact: the schedule is a net outflow of 285000.00 across the window, separate from the cash account balance; cumulative payables reach 180000.00 by payroll and 255000.00 by Prime Materials, making payroll the largest single exposure at 120000.00, with the two later supplier lines (75000.00 and 30000.00) lower priority."
+  ],
+  "sample": true
+}

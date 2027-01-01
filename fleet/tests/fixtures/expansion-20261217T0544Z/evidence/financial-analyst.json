@@ -1,0 +1,25 @@
+{
+  "node": "financial-analyst",
+  "area": "margin",
+  "figures": {
+    "area": "margin",
+    "break_even_revenue": "212500.00",
+    "cost_of_sales": "180000.00",
+    "cost_of_sales_share_pct": "67.92",
+    "currency": "SAR",
+    "dataset_label": "SAMPLE - Euphoria Trading Co. (invented sample business, not a real company)",
+    "gross_margin": "120000.00",
+    "gross_margin_pct": "40.00",
+    "monthly_revenue": "300000.00",
+    "operating_expenses": "85000.00",
+    "operating_expenses_share_pct": "32.08",
+    "operating_margin_pct": "11.67",
+    "operating_profit": "35000.00"
+  },
+  "interpretation": [
+    "- Gross margin is 40.00% on monthly revenue of 300000.00 SAR, giving 120000.00 SAR.",
+    "- Operating profit is 35000.00 SAR, an operating margin of 11.67%, after operating expenses of 85000.00 SAR.",
+    "- Cost of sales is 180000.00 SAR, 67.92% of total cost, and operating expenses are 85000.00 SAR, 32.08% of total cost; break-even revenue is 212500.00 SAR."
+  ],
+  "sample": true
+}

@@ -1,0 +1,68 @@
+{
+  "node": "risk-analyst",
+  "area": "risk",
+  "figures": {
+    "area": "risk",
+    "dataset_label": "SAMPLE - Euphoria Trading Co. (invented sample business, not a real company)",
+    "highest_code": "overdue_receivables",
+    "max_severity": 3,
+    "signals": [
+      {
+        "code": "overdue_receivables",
+        "evidence_ids": [
+          "AR-001",
+          "AR-002"
+        ],
+        "measure": "0.6667",
+        "note": "",
+        "severity": 3
+      },
+      {
+        "code": "overdue_payables",
+        "evidence_ids": [
+          "AP-001"
+        ],
+        "measure": "0.1125",
+        "note": "",
+        "severity": 3
+      },
+      {
+        "code": "customer_concentration",
+        "evidence_ids": [
+          "AR-001"
+        ],
+        "measure": "0.4000",
+        "note": "",
+        "severity": 2
+      },
+      {
+        "code": "cash_coverage",
+        "evidence_ids": [
+          "AP-001",
+          "AP-002",
+          "AP-003",
+          "AP-004"
+        ],
+        "measure": "3.0980",
+        "note": "",
+        "severity": 0
+      },
+      {
+        "code": "gross_margin",
+        "evidence_ids": [
+          "costs"
+        ],
+        "measure": "40.0000",
+        "note": "",
+        "severity": 0
+      }
+    ],
+    "total_severity": 8
+  },
+  "interpretation": [
+    "- overdue_receivables: severity 3 (measure 0.6667) - overdue receivables exceed 50% of total",
+    "- overdue_payables: severity 3 (measure 0.1125) - overdue payables are 11.25% of available cash",
+    "- customer_concentration: severity 2 (measure 0.4000) - largest receivable client controls 40% of receivables"
+  ],
+  "sample": true
+}

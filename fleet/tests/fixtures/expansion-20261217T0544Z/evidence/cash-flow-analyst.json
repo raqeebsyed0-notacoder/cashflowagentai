@@ -1,0 +1,24 @@
+{
+  "node": "cash-flow-analyst",
+  "area": "cash_position",
+  "figures": {
+    "area": "cash_position",
+    "as_of": "2026-10-15",
+    "available_cash": "400000.00",
+    "coverage_ratio": "3.0980",
+    "currency": "SAR",
+    "dataset_label": "SAMPLE - Euphoria Trading Co. (invented sample business, not a real company)",
+    "due_outflows": "255000.00",
+    "expected_inflows": "390000.00",
+    "horizon_days": 30,
+    "monthly_operating_outflow": "265000.00",
+    "months_covered": "1.5094",
+    "net_position": "535000.00"
+  },
+  "interpretation": [
+    "- Available cash of SAR 400000.00 covers due outflows of SAR 255000.00 over the 30-day horizon, a coverage_ratio of 3.0980",
+    "- Expected inflows of SAR 390000.00 exceed due outflows, leaving a net_position of SAR 535000.00",
+    "- Against a monthly_operating_outflow of SAR 265000.00, months_covered is 1.5094"
+  ],
+  "sample": true
+}

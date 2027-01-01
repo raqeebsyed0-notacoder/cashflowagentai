@@ -1,0 +1,105 @@
+{
+  "schema_version": "cashflow_fleet_evidence/v1",
+  "source": "declared node output copied from the repository",
+  "files": [
+    {
+      "node": "financial-analyst",
+      "role": "build",
+      "source": "fleet/outbox/financial-analyst.json",
+      "stored": "evidence/financial-analyst.json",
+      "present": true,
+      "sha256": "2f26675f69b15305ab9add8c521198a4faa32bb2963ea7e19956bbdbcf3cac04",
+      "bytes": 1003
+    },
+    {
+      "node": "cash-flow-analyst",
+      "role": "build",
+      "source": "fleet/outbox/cash-flow-analyst.json",
+      "stored": "evidence/cash-flow-analyst.json",
+      "present": true,
+      "sha256": "b15c68d0efb058915f450abfca2ebd2a36a79816be03852aba7c9407cefefa78",
+      "bytes": 898
+    },
+    {
+      "node": "receivables",
+      "role": "build",
+      "source": "fleet/outbox/receivables.json",
+      "stored": "evidence/receivables.json",
+      "present": true,
+      "sha256": "d2b4fa27aaa710764f5e5e0bacafd1bf2e6fb34a58459e79b154b9dfb47c138c",
+      "bytes": 2294
+    },
+    {
+      "node": "payables",
+      "role": "build",
+      "source": "fleet/outbox/payables.json",
+      "stored": "evidence/payables.json",
+      "present": true,
+      "sha256": "2c444dd08dd6f813edbb4800285ecda0e99376d1a76617935f5c4e4791c2053d",
+      "bytes": 2884
+    },
+    {
+      "node": "risk-analyst",
+      "role": "build",
+      "source": "fleet/outbox/risk-analyst.json",
+      "stored": "evidence/risk-analyst.json",
+      "present": true,
+      "sha256": "0a73a1c0a49745ae505f5c8eb84b50f67732d8e1e3c032385bc3875dca5001de",
+      "bytes": 1646
+    },
+    {
+      "node": "forecasting",
+      "role": "build",
+      "source": "fleet/outbox/forecasting.json",
+      "stored": "evidence/forecasting.json",
+      "present": true,
+      "sha256": "4a35928201020d90de9b331792a35f9c04d86e769136e93a97847cab5bd2c68b",
+      "bytes": 4215
+    },
+    {
+      "node": "financial-strategy",
+      "role": "build",
+      "source": "fleet/outbox/financial-strategy.json",
+      "stored": "evidence/financial-strategy.json",
+      "present": true,
+      "sha256": "af3695c91bb201bc887b5fe02bacb29da591e9aa902bda2ae771e2e23125599b",
+      "bytes": 3533
+    },
+    {
+      "node": "verification-recompute",
+      "role": "verify",
+      "source": "fleet/outbox/verification-recompute.json",
+      "stored": "evidence/verification-recompute.json",
+      "present": true,
+      "sha256": "e9814d313cbda1567e7fc142726958f0f42e401b0faa3b234e718c337aab8dfc",
+      "bytes": 1778
+    },
+    {
+      "node": "verification-gate",
+      "role": "verify",
+      "source": "fleet/outbox/verification-gate.json",
+      "stored": "evidence/verification-gate.json",
+      "present": true,
+      "sha256": "d1cfdc84a65fbc83e1417e85fa96e5f35b34bbc7619a6f26ea72c279d00122e4",
+      "bytes": 727
+    },
+    {
+      "node": "operations-plan",
+      "role": "build",
+      "source": "fleet/outbox/operations-plan.json",
+      "stored": "evidence/operations-plan.json",
+      "present": true,
+      "sha256": "ce1c39eb99190f9a91d9b281c36d2b019e6b8fc5ed9b887e3104d87059cbc506",
+      "bytes": 1970
+    },
+    {
+      "node": "run-verification",
+      "role": "verify",
+      "source": "fleet/outbox/verification-run.json",
+      "stored": "evidence/run-verification.json",
+      "present": true,
+      "sha256": "82aa5cf98acb42eb014e5125c7dde3ac3702942a32c200d316fdec0c9d56ff9e",
+      "bytes": 5315
+    }
+  ]
+}

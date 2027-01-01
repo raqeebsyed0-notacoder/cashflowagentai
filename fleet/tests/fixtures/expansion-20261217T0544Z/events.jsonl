@@ -1,0 +1,33 @@
+{"event": "child_dispatched", "node": "financial-analyst", "child_session_id": "20261217_083536_4322be", "ts": "2026-12-17T05:35:36Z"}
+{"event": "child_tool_calls", "node": "financial-analyst", "tools": {"patch": 2, "read_file": 5, "terminal": 7, "write_file": 2}, "total": 16}
+{"event": "child_finished", "node": "financial-analyst", "exit_reason": null}
+{"event": "child_dispatched", "node": "cash-flow-analyst", "child_session_id": "20261217_083536_090e22", "ts": "2026-12-17T05:35:36Z"}
+{"event": "child_tool_calls", "node": "cash-flow-analyst", "tools": {"execute_code": 3, "read_file": 3, "terminal": 1, "write_file": 1}, "total": 8}
+{"event": "child_finished", "node": "cash-flow-analyst", "exit_reason": null}
+{"event": "child_dispatched", "node": "receivables", "child_session_id": "20261217_083747_fd0424", "ts": "2026-12-17T05:37:48Z"}
+{"event": "child_tool_calls", "node": "receivables", "tools": {"read_file": 3, "terminal": 6, "write_file": 3}, "total": 12}
+{"event": "child_finished", "node": "receivables", "exit_reason": null}
+{"event": "child_dispatched", "node": "payables", "child_session_id": "20261217_083747_c6dfee", "ts": "2026-12-17T05:37:47Z"}
+{"event": "child_tool_calls", "node": "payables", "tools": {"read_file": 5, "terminal": 8, "write_file": 2}, "total": 15}
+{"event": "child_finished", "node": "payables", "exit_reason": null}
+{"event": "child_dispatched", "node": "risk-analyst", "child_session_id": "20261217_083933_456da8", "ts": "2026-12-17T05:39:33Z"}
+{"event": "child_tool_calls", "node": "risk-analyst", "tools": {"execute_code": 2, "read_file": 4, "terminal": 1, "write_file": 3}, "total": 10}
+{"event": "child_finished", "node": "risk-analyst", "exit_reason": null}
+{"event": "child_dispatched", "node": "forecasting", "child_session_id": "20261217_083933_9190ba", "ts": "2026-12-17T05:39:33Z"}
+{"event": "child_tool_calls", "node": "forecasting", "tools": {"execute_code": 1, "read_file": 5, "terminal": 5, "write_file": 1}, "total": 12}
+{"event": "child_finished", "node": "forecasting", "exit_reason": null}
+{"event": "child_dispatched", "node": "financial-strategy", "child_session_id": "20261217_084055_3c5d92", "ts": "2026-12-17T05:40:55Z"}
+{"event": "child_tool_calls", "node": "financial-strategy", "tools": {"read_file": 5, "terminal": 4, "write_file": 2}, "total": 11}
+{"event": "child_finished", "node": "financial-strategy", "exit_reason": null}
+{"event": "child_dispatched", "node": "verification-recompute", "child_session_id": "20261217_084055_09cfd3", "ts": "2026-12-17T05:40:55Z"}
+{"event": "child_tool_calls", "node": "verification-recompute", "tools": {"execute_code": 8, "read_file": 2, "terminal": 2, "write_file": 1}, "total": 13}
+{"event": "child_finished", "node": "verification-recompute", "exit_reason": null}
+{"event": "child_dispatched", "node": "verification-gate", "child_session_id": "20261217_084213_b69d83", "ts": "2026-12-17T05:42:13Z"}
+{"event": "child_tool_calls", "node": "verification-gate", "tools": {"patch": 1, "read_file": 2, "terminal": 5, "write_file": 2}, "total": 10}
+{"event": "child_finished", "node": "verification-gate", "exit_reason": null}
+{"event": "child_dispatched", "node": "operations-plan", "child_session_id": "20261217_084302_3672f9", "ts": "2026-12-17T05:43:02Z"}
+{"event": "child_tool_calls", "node": "operations-plan", "tools": {"read_file": 2, "terminal": 4, "write_file": 2}, "total": 8}
+{"event": "child_finished", "node": "operations-plan", "exit_reason": null}
+{"event": "child_dispatched", "node": "run-verification", "child_session_id": "20261217_085633_32fd8d", "ts": "2026-12-17T05:56:33Z"}
+{"event": "child_tool_calls", "node": "run-verification", "tools": {"execute_code": 1, "read_file": 3, "terminal": 16, "write_file": 3}, "total": 23}
+{"event": "child_finished", "node": "run-verification", "exit_reason": null}

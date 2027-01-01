@@ -440,6 +440,23 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/static/fonts/Sora-Variable.ttf
 ├── src/cashflow/web/templates/401.html
 ├── src/cashflow/web/templates/_footer.html
+├── fleet/tests/fixtures/expansion-20261217T0544Z/cost.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/delegation.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/events.jsonl
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/cash-flow-analyst.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/financial-analyst.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/financial-strategy.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/forecasting.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/index.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/operations-plan.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/payables.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/receivables.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/risk-analyst.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/run-verification.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/verification-gate.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/evidence/verification-recompute.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/routing.json
+├── fleet/tests/fixtures/expansion-20261217T0544Z/run.json
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

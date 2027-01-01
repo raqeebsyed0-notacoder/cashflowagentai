@@ -1,0 +1,241 @@
+{
+  "schema_version": "cashflow_fleet_routing/v1",
+  "run_id": "expansion-20261217T0544Z",
+  "lead_sessions": [
+    "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91"
+  ],
+  "nodes": [
+    {
+      "node": "financial-analyst",
+      "child_session_id": "20261217_083536_4322be",
+      "role": "build",
+      "category": "deep",
+      "layer": null,
+      "depends_on": [],
+      "output": "fleet/outbox/financial-analyst.json",
+      "route": {
+        "label": "sub3",
+        "model": "nvidia/nemotron-3.5-lightning:free",
+        "provider": "openrouter",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    },
+    {
+      "node": "cash-flow-analyst",
+      "child_session_id": "20261217_083536_090e22",
+      "role": "build",
+      "category": "deep",
+      "layer": null,
+      "depends_on": [],
+      "output": "fleet/outbox/cash-flow-analyst.json",
+      "route": {
+        "label": "sub3",
+        "model": "nvidia/nemotron-3.5-lightning:free",
+        "provider": "openrouter",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    },
+    {
+      "node": "receivables",
+      "child_session_id": "20261217_083747_fd0424",
+      "role": "build",
+      "category": "unspecified-high",
+      "layer": null,
+      "depends_on": [],
+      "output": "fleet/outbox/receivables.json",
+      "route": {
+        "label": "sub3",
+        "model": "nvidia/nemotron-3.5-lightning:free",
+        "provider": "openrouter",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    },
+    {
+      "node": "payables",
+      "child_session_id": "20261217_083747_c6dfee",
+      "role": "build",
+      "category": "unspecified-high",
+      "layer": null,
+      "depends_on": [],
+      "output": "fleet/outbox/payables.json",
+      "route": {
+        "label": "sub3",
+        "model": "nvidia/nemotron-3.5-lightning:free",
+        "provider": "openrouter",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    },
+    {
+      "node": "risk-analyst",
+      "child_session_id": "20261217_083933_456da8",
+      "role": "build",
+      "category": "deep",
+      "layer": null,
+      "depends_on": [
+        "cash-flow-analyst"
+      ],
+      "output": "fleet/outbox/risk-analyst.json",
+      "route": {
+        "label": "sub3",
+        "model": "upstage/solar-mini-4-5:free",
+        "provider": "nous",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    },
+    {
+      "node": "forecasting",
+      "child_session_id": "20261217_083933_9190ba",
+      "role": "build",
+      "category": "deep",
+      "layer": null,
+      "depends_on": [
+        "cash-flow-analyst",
+        "payables"
+      ],
+      "output": "fleet/outbox/forecasting.json",
+      "route": {
+        "label": "sub3",
+        "model": "upstage/solar-mini-4-5:free",
+        "provider": "nous",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    },
+    {
+      "node": "financial-strategy",
+      "child_session_id": "20261217_084055_3c5d92",
+      "role": "build",
+      "category": "ultrabrain",
+      "layer": null,
+      "depends_on": [
+        "financial-analyst",
+        "cash-flow-analyst",
+        "risk-analyst",
+        "forecasting"
+      ],
+      "output": "fleet/outbox/financial-strategy.json",
+      "route": {
+        "label": "sub3",
+        "model": "upstage/solar-mini-4-5:free",
+        "provider": "nous",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    },
+    {
+      "node": "verification-recompute",
+      "child_session_id": "20261217_084055_09cfd3",
+      "role": "verify",
+      "category": "forensics",
+      "layer": null,
+      "depends_on": [
+        "financial-analyst",
+        "cash-flow-analyst",
+        "receivables",
+        "payables",
+        "risk-analyst",
+        "forecasting"
+      ],
+      "output": "fleet/outbox/verification-recompute.json",
+      "route": {
+        "label": "sub3",
+        "model": "upstage/solar-mini-4-5:free",
+        "provider": "nous",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    },
+    {
+      "node": "verification-gate",
+      "child_session_id": "20261217_084213_b69d83",
+      "role": "verify",
+      "category": "review-deep",
+      "layer": null,
+      "depends_on": [
+        "financial-strategy",
+        "verification-recompute"
+      ],
+      "output": "fleet/outbox/verification-gate.json",
+      "route": {
+        "label": "sub3",
+        "model": "upstage/solar-mini-4-5:free",
+        "provider": "nous",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    },
+    {
+      "node": "operations-plan",
+      "child_session_id": "20261217_084302_3672f9",
+      "role": "build",
+      "category": "capable",
+      "layer": null,
+      "depends_on": [
+        "verification-gate"
+      ],
+      "output": "fleet/outbox/operations-plan.json",
+      "route": {
+        "label": "sub3",
+        "model": "upstage/solar-mini-4-5:free",
+        "provider": "nous",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    },
+    {
+      "node": "run-verification",
+      "child_session_id": "20261217_085633_32fd8d",
+      "role": "verify",
+      "category": "review-deep",
+      "layer": null,
+      "depends_on": [
+        "financial-analyst",
+        "cash-flow-analyst",
+        "receivables",
+        "payables",
+        "risk-analyst",
+        "forecasting",
+        "financial-strategy",
+        "verification-recompute",
+        "verification-gate",
+        "operations-plan"
+      ],
+      "output": "fleet/outbox/verification-run.json",
+      "route": {
+        "label": "sub3",
+        "model": "upstage/solar-mini-4-5:free",
+        "provider": "nous",
+        "reasoning_effort": "high",
+        "service_tier": "normal",
+        "backend": "model_map"
+      },
+      "route_source": "ledger.observed_route"
+    }
+  ],
+  "source": "ledger children observed_route"
+}

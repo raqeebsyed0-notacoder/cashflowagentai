@@ -8,11 +8,14 @@ against that one. The verifier therefore takes the graph from run.json when no
 
 The fixture loads the recorded run directory (run.json, delegation.json and
 events.jsonl) into a temporary repository, with run.json pointing at the copy
-of the L14 graph in that repository, then the verifier must accept it. The
-archived delegation ledger was rotated away, so the run cannot be re-collected
-here; the recorded files are the evidence. Four tampered copies must each be
-rejected: a deleted dispatch record, a duplicated dispatch record, a spawn
-depth of two, and an emptied events.jsonl.
+of the L14 graph in that repository, then the verifier must accept it. That
+recorded run ships in the repository under
+fleet/tests/fixtures/expansion-20261217T0544Z, so a clean checkout carries it
+and the test never depends on a path outside the clone. The archived delegation
+ledger was rotated away, so the run cannot be re-collected here; the recorded
+files are the evidence. Four tampered copies must each be rejected: a deleted
+dispatch record, a duplicated dispatch record, a spawn depth of two, and an
+emptied events.jsonl.
 """
 
 import json
@@ -27,9 +30,8 @@ REPO = Path(__file__).resolve().parents[2]
 VERIFIER = REPO / "fleet" / "verify_run.py"
 GRAPH = REPO / "fleet" / "expansion-dag-l14.json"
 CURRENT_GRAPH = REPO / "fleet" / "expansion-dag.json"
-ARCHIVED_RUN = Path(
-    "/home/euphoria/euphoria-v2/work/cashflowagentai/.omh/runtime/runs/expansion-20261217T0544Z"
-)
+# The recorded run ships in the repository so a clean checkout has it.
+FIXTURE_RUN = REPO / "fleet" / "tests" / "fixtures" / "expansion-20261217T0544Z"
 RUN_ID = "test-expansion-20261217T0000Z"
 
 CHECK_NAMES = (
@@ -55,7 +57,7 @@ def verifier_command(run_dir, graph=None):
 def load_archived_run(repo, run_graph_name):
     """Copy the recorded run into repo and point its run.json at that repository's graph."""
     run_dir = repo / ".omh" / "runtime" / "runs" / RUN_ID
-    shutil.copytree(ARCHIVED_RUN, run_dir)
+    shutil.copytree(FIXTURE_RUN, run_dir)
     run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     run["dag_file"] = str(repo / "fleet" / run_graph_name)
     (run_dir / "run.json").write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")

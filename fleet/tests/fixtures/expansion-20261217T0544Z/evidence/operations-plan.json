@@ -1,0 +1,69 @@
+{
+  "node": "operations-plan",
+  "recommendation": "revenue-expansion",
+  "verified": true,
+  "executed": false,
+  "status_sentence": "Nothing has run: these three workflows are only planned and permitted after Director approval, and no workflow has been executed.",
+  "workflows": [
+    {
+      "id": "wf-01-revenue-expansion-scenario",
+      "label": "Re-run the revenue-expansion scenario forecast (monthly revenue, gross margin, break-even)",
+      "approval_required": true,
+      "audit_fields": {
+        "written": [
+          "node",
+          "workflow_id",
+          "recommendation",
+          "verified",
+          "executed",
+          "approved_by",
+          "approved_at",
+          "generated_at",
+          "inputs_digest",
+          "output"
+        ],
+        "record": "fleet/outbox/forecast.json"
+      }
+    },
+    {
+      "id": "wf-02-revenue-expansion-risk-check",
+      "label": "Re-run the risk assessment for overdue receivables and customer concentration under the growth scenario",
+      "approval_required": true,
+      "audit_fields": {
+        "written": [
+          "node",
+          "workflow_id",
+          "recommendation",
+          "verified",
+          "executed",
+          "approved_by",
+          "approved_at",
+          "generated_at",
+          "inputs_digest",
+          "output"
+        ],
+        "record": "fleet/outbox/risk-analyst.json"
+      }
+    },
+    {
+      "id": "wf-03-revenue-expansion-verification",
+      "label": "Re-run verification recompute and the verification-gate assertion for revenue-expansion",
+      "approval_required": true,
+      "audit_fields": {
+        "written": [
+          "node",
+          "workflow_id",
+          "recommendation",
+          "verified",
+          "executed",
+          "approved_by",
+          "approved_at",
+          "generated_at",
+          "inputs_digest",
+          "output"
+        ],
+        "record": "fleet/outbox/verification-gate.json"
+      }
+    }
+  ]
+}

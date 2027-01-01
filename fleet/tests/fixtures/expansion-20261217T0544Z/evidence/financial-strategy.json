@@ -1,0 +1,56 @@
+{
+  "node": "financial-strategy",
+  "options": [
+    {
+      "id": "revenue-expansion",
+      "label": "Grow monthly revenue while maintaining gross margin",
+      "figures_it_depends_on": {
+        "monthly_revenue": "300000.00 from financial-analyst",
+        "break_even_revenue": "212500.00 from financial-analyst",
+        "gross_margin_pct": "40.00 from financial-analyst",
+        "operating_margin_pct": "11.67 from financial-analyst",
+        "conservative_closing_cash": "817450.00 from forecasting"
+      },
+      "risk": "overdue_receivables severity 3 (measure 0.6667) and customer_concentration severity 2 (measure 0.4000) from risk-analyst; growth depends on collections from a concentrated receivable base."
+    },
+    {
+      "id": "efficiency-expansion",
+      "label": "Reduce operating expenses to improve operating margin",
+      "figures_it_depends_on": {
+        "operating_expenses": "85000.00 from financial-analyst",
+        "operating_expenses_share_pct": "32.08 from financial-analyst",
+        "monthly_operating_outflow": "265000.00 from cash-flow-analyst",
+        "coverage_ratio": "3.0980 from cash-flow-analyst"
+      },
+      "risk": "overdue_payables severity 3 (measure 0.1125) from risk-analyst; cost reductions can pressure supplier terms and add to overdue payables."
+    },
+    {
+      "id": "cash-expansion",
+      "label": "Build cash reserves to extend operational runway",
+      "figures_it_depends_on": {
+        "available_cash": "400000.00 from cash-flow-analyst",
+        "months_covered": "1.5094 from cash-flow-analyst",
+        "net_position": "535000.00 from cash-flow-analyst",
+        "minimum_cash": "400000.00 from forecasting"
+      },
+      "risk": "Thin buffer: months_covered 1.5094 against monthly_operating_outflow 265000.00 from cash-flow-analyst, so building reserves draws down the only cushion; risk-analyst records cash_coverage measure 3.0980 at severity 0, so no coverage breach is flagged."
+    }
+  ],
+  "recommendation": "revenue-expansion",
+  "judging_number": "3.0980 from cash-flow-analyst",
+  "assumptions": [
+    "Gross margin of 40.00% is maintained while revenue grows (financial-analyst: gross_margin_pct 40.00).",
+    "Break-even revenue of 212500.00 SAR stays stable as volumes and prices move (financial-analyst: break_even_revenue).",
+    "Operating expenses of 85000.00 SAR per month stay within the 32.08% cost share (financial-analyst: operating_expenses, operating_expenses_share_pct).",
+    "The 3.0980 coverage ratio holds through the expansion window and leaves headroom over 30-day due outflows of 255000.00 (cash-flow-analyst: coverage_ratio, due_outflows).",
+    "Runway of 1.5094 months at monthly operating outflow of 265000.00 is not eroded because monthly net cash flow is positive in every forecast scenario (forecasting: expected.monthly.net_cash_flow 170000.00 and conservative.monthly.net_cash_flow 140000.00).",
+    "Overdue receivables (0.6667, severity 3) and customer concentration (0.4000, severity 2) are managed without stalling collections, and even the 70% collection conservative case closes at 817450.00 with minimum cash at 400000.00 (risk-analyst: overdue_receivables, customer_concentration; forecasting: conservative.closing_cash, conservative.minimum_cash).",
+    "All figures describe the invented sample business SAMPLE - Euphoria Trading Co., not a real company (financial-analyst: dataset_label)."
+  ],
+  "sources": [
+    "financial-analyst",
+    "cash-flow-analyst",
+    "risk-analyst",
+    "forecasting"
+  ]
+}

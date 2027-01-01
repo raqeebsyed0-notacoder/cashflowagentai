@@ -1,0 +1,221 @@
+{
+  "schema_version": "cashflow_fleet_delegation/v1",
+  "run": "expansion",
+  "run_id": "expansion-20261217T0544Z",
+  "nodes": [
+    {
+      "node": "financial-analyst",
+      "goal": "Financial analyst: margin and cost position [dag:expansion/financial-analyst]",
+      "call_id": "call_01a2827fa970725393cbeaff",
+      "task_index": 1,
+      "child_session_id": "20261217_083536_4322be",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "patch": 2,
+        "read_file": 5,
+        "terminal": 7,
+        "write_file": 2
+      },
+      "tool_call_total": 16,
+      "started_at": 1797485736.3961074
+    },
+    {
+      "node": "cash-flow-analyst",
+      "goal": "Cash flow analyst: position and coverage [dag:expansion/cash-flow-analyst]",
+      "call_id": "call_01a2827fa970725393cbeaff",
+      "task_index": 0,
+      "child_session_id": "20261217_083536_090e22",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "execute_code": 3,
+        "read_file": 3,
+        "terminal": 1,
+        "write_file": 1
+      },
+      "tool_call_total": 8,
+      "started_at": 1797485736.2493086
+    },
+    {
+      "node": "receivables",
+      "goal": "Receivables: aging and collection exposure [dag:expansion/receivables]",
+      "call_id": "call_01a28281ac77729397db9ed4",
+      "task_index": 1,
+      "child_session_id": "20261217_083747_fd0424",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "read_file": 3,
+        "terminal": 6,
+        "write_file": 3
+      },
+      "tool_call_total": 12,
+      "started_at": 1797485868.0176883
+    },
+    {
+      "node": "payables",
+      "goal": "Payables: due dates and priority [dag:expansion/payables]",
+      "call_id": "call_01a28281ac77729397db9ed4",
+      "task_index": 0,
+      "child_session_id": "20261217_083747_c6dfee",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "read_file": 5,
+        "terminal": 8,
+        "write_file": 2
+      },
+      "tool_call_total": 15,
+      "started_at": 1797485867.8848202
+    },
+    {
+      "node": "risk-analyst",
+      "goal": "Risk analyst: pressure points [dag:expansion/risk-analyst]",
+      "call_id": "call_01a2828346287883a8c215ff",
+      "task_index": 0,
+      "child_session_id": "20261217_083933_456da8",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "execute_code": 2,
+        "read_file": 4,
+        "terminal": 1,
+        "write_file": 3
+      },
+      "tool_call_total": 10,
+      "started_at": 1797485973.1494021
+    },
+    {
+      "node": "forecasting",
+      "goal": "Forecasting: conservative, expected and optimistic [dag:expansion/forecasting]",
+      "call_id": "call_01a2828346287883a8c215ff",
+      "task_index": 1,
+      "child_session_id": "20261217_083933_9190ba",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "execute_code": 1,
+        "read_file": 5,
+        "terminal": 5,
+        "write_file": 1
+      },
+      "tool_call_total": 12,
+      "started_at": 1797485973.320461
+    },
+    {
+      "node": "financial-strategy",
+      "goal": "Financial strategy: expansion options [dag:expansion/financial-strategy]",
+      "call_id": "call_01a2828488bb75a1b0241760",
+      "task_index": 0,
+      "child_session_id": "20261217_084055_3c5d92",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "read_file": 5,
+        "terminal": 4,
+        "write_file": 2
+      },
+      "tool_call_total": 11,
+      "started_at": 1797486055.6548166
+    },
+    {
+      "node": "verification-recompute",
+      "goal": "Verification: independent recomputation [dag:expansion/verification-recompute]",
+      "call_id": "call_01a2828488bb75a1b0241760",
+      "task_index": 1,
+      "child_session_id": "20261217_084055_09cfd3",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "execute_code": 8,
+        "read_file": 2,
+        "terminal": 2,
+        "write_file": 1
+      },
+      "tool_call_total": 13,
+      "started_at": 1797486055.7815783
+    },
+    {
+      "node": "verification-gate",
+      "goal": "Verification: gate before the Director [dag:expansion/verification-gate]",
+      "call_id": "call_01a28285ba0073e3ad4270e4",
+      "task_index": 0,
+      "child_session_id": "20261217_084213_b69d83",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "patch": 1,
+        "read_file": 2,
+        "terminal": 5,
+        "write_file": 2
+      },
+      "tool_call_total": 10,
+      "started_at": 1797486133.1534326
+    },
+    {
+      "node": "operations-plan",
+      "goal": "Operations: permitted workflows after approval [dag:expansion/operations-plan]",
+      "call_id": "call_01a28286792b7231a0606aae",
+      "task_index": 0,
+      "child_session_id": "20261217_084302_3672f9",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "read_file": 2,
+        "terminal": 4,
+        "write_file": 2
+      },
+      "tool_call_total": 8,
+      "started_at": 1797486182.276895
+    },
+    {
+      "node": "run-verification",
+      "goal": "Verification: whole run check [dag:expansion/run-verification]",
+      "call_id": "call_01a28292da4879f2af9b7eaf",
+      "task_index": 0,
+      "child_session_id": "20261217_085633_32fd8d",
+      "parent_session_id": "local-66e1e11cb0fde7f30acdfdcdbc685cf75598f18e7cd47d389c7cb5343ab0fa91",
+      "role": "leaf",
+      "spawn_depth": 1,
+      "exit_reason": null,
+      "tool_calls": {
+        "execute_code": 1,
+        "read_file": 3,
+        "terminal": 16,
+        "write_file": 3
+      },
+      "tool_call_total": 23,
+      "started_at": 1797486993.969565
+    }
+  ],
+  "checks": {
+    "one_dispatch_per_specialist": true,
+    "max_spawn_depth": 1,
+    "unknown_nodes": [],
+    "missing_nodes": [],
+    "repair_nodes": [],
+    "repair_cycles": 0,
+    "undeclared_repeat_nodes": []
+  }
+}
