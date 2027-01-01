@@ -581,3 +581,76 @@ def test_verify_command_passes_on_fresh_build(tmp_path):
     assert verified["tenant_id"] == "tenant-verify"
     assert len(verified["skills"]) == 10
     assert set(verified["patched_skills"]) == set(verified["skills"])
+
+
+# =====================================================================
+# Lane A fixes part 1: tenant fixed at build, figure-only answers, no lead_text
+# hook, specialists cannot delegate and share one AGENTS.md
+# =====================================================================
+
+
+@pytest.fixture()
+def built(tmp_path):
+    homes = {}
+    for name, tenant in (("home-a", "tenant-a"), ("home-b", "tenant-b")):
+        home = tmp_path / name
+        build_home(home, tenant)
+        homes[name] = (home, tenant)
+    return homes
+
+
+def test_tenant_id_is_fixed_at_build_time(built):
+    home, tenant = built["home-a"]
+    manifest = json.loads((home / "team-manifest.json").read_text(encoding="utf-8"))
+    assert manifest["tenant_id"] == tenant
+    assert manifest["patched_skills"] == manifest["skills"]
+    for name in ("lead", "cash", "invoices", "forecast", "controller"):
+        cfg = json.loads((home / "profiles" / name / "config.yaml").read_text(encoding="utf-8"))
+        assert cfg["agent"]["tenant_id"] == tenant
+        assert cfg["agent"]["sandbox_home"] == str(home.resolve())
+    env = (home / "sandbox.env").read_text(encoding="utf-8")
+    assert f"QAFLOOR_TENANT_ID={tenant}" in env
+    assert f"QAFLOOR_SANDBOX_HOME={home.resolve()}" in env
+
+
+def test_answer_uses_the_figures_not_the_specialist_summary():
+    agents = _agents(
+        "Cash closes at AED 100,000.",
+        lambda name: {"closing_fils": 5_000_000} if name == "cash"
+        else {"receivables_fils": 2_000_000},
+    )
+    answer = chain.run("what is closing cash?", agents, lambda work: dict(work.figures))
+    assert answer.status == "delivered"
+    assert "AED 50,000" in answer.text
+    assert "AED 100,000" not in answer.text
+
+
+def test_small_question_answer_uses_the_figures_not_the_summary():
+    agents = _agents("AED 100,000", {"closing_fils": 5_000_000})
+    answer = chain.small_question_answer("q", agents, lambda work: dict(work.figures))
+    assert answer.status == "delivered"
+    assert "AED 50,000" in answer.text
+    assert "AED 100,000" not in answer.text
+
+
+def test_the_lead_text_hook_is_gone():
+    agents = _agents("ignored", {"closing_fils": 5_000_000})
+    with pytest.raises(TypeError):
+        chain.run("q", agents, lambda work: dict(work.figures),
+                  lead_text=lambda question, work: "AED 100,000")
+    with pytest.raises(TypeError):
+        chain.small_question_answer("q", agents, lambda work: dict(work.figures),
+                                   lead_text=lambda question, work: "AED 100,000")
+
+
+def test_specialists_cannot_delegate_and_share_one_agents_md(built):
+    home, _ = built["home-a"]
+    assert (home / "AGENTS.md").is_file()
+    for name in ("cash", "invoices", "forecast", "controller"):
+        cfg = json.loads((home / "profiles" / name / "config.yaml").read_text(encoding="utf-8"))
+        assert cfg["agent"]["tools"] == list(SPECIALIST_TOOLS)
+        assert "delegate_task" not in cfg["agent"]["tools"]
+        assert "delegation" in cfg["agent"]["disabled_toolsets"]
+    lead_cfg = json.loads((home / "profiles" / "lead" / "config.yaml").read_text(encoding="utf-8"))
+    assert lead_cfg["delegation"]["backend"] == "profile_routes"
+    assert set(AGENTS) == {"cash", "invoices", "forecast", "controller"}
