@@ -1,8 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import qafloorLogoLight from "../assets/qafloor-logo-light.svg";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+
+import HeroBackdrop from "./HeroBackdrop";
+import { BakeRecorder } from "./BakeRecorder";
 
 const SplineScene = lazy(async () => {
   const module = await import("./SplineScene");
@@ -20,28 +23,47 @@ const NAV_LINKS = [
 const HERO_PILL = "AI FINANCE CONTROL";
 
 /**
- * The 3D layer is loaded after first paint so the hero and both CTAs are
- * never waiting on a third-party canvas. When it cannot load, the #0a0a0a
- * base with the grid and vignette remains the background.
+ * The hero backdrop: a poster on first paint, then the live scene on a
+ * fine-pointer device or a baked video loop on coarse pointer and reduced
+ * motion. It mounts after first paint, only while the hero is in view, and
+ * pauses when the hero leaves the viewport or the tab is hidden.
  */
-function DeferredSplineLayer() {
-  const [mounted, setMounted] = useState(false);
+function HeroBackdropLayer() {
+  return <HeroBackdrop posterSrc="/hero-poster.webp" className="pointer-events-none" />;
+}
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setMounted(true), 900);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  if (!mounted) return null;
-
+/**
+ * Capture aid used while baking the mobile video: renders only the scene, full
+ * bleed, with no copy and no overlays, so the recorded loop is the raw scene.
+ * Reached only with ?bake=1 and linked from nowhere.
+ */
+function BakeScene() {
   return (
-    <Suspense fallback={null}>
-      <SplineScene />
-    </Suspense>
+    <div style={{ position: "fixed", inset: 0, background: "#000" }}>
+      <Suspense fallback={null}>
+        <SplineScene posterSrc="/hero-poster.webp" />
+      </Suspense>
+    </div>
   );
 }
 
 export default function Landing({ withSpline = false }: { withSpline?: boolean }) {
+  const [capture, setCapture] = useState<"page" | "bake" | "record">("page");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("bake=record")) setCapture("record");
+    else if (params.has("bake")) setCapture("bake");
+  }, []);
+
+  if (capture === "record") {
+    return <BakeRecorder />;
+  }
+
+  if (capture === "bake") {
+    return <BakeScene />;
+  }
+
   return (
     <div className="relative min-h-screen bg-[#0a0a0a] font-sans text-white antialiased">
       <a
@@ -89,7 +111,7 @@ export default function Landing({ withSpline = false }: { withSpline?: boolean }
 
       <main id="main">
         <section className="relative flex min-h-[100svh] w-full flex-col overflow-hidden bg-[hsl(var(--hero-bg))]">
-          {withSpline ? <DeferredSplineLayer /> : null}
+          {withSpline ? <HeroBackdropLayer /> : null}
 
           {/* Grid overlay */}
           <div

@@ -19,10 +19,10 @@ async function main() {
     format: "cjs",
     platform: "node",
     jsx: "automatic",
-    // The logo is an asset URL, not inline markup: esbuild emits the SVG
-    // into dist/assets and the SSR HTML references /assets/<file>.svg, which
+    // The logo and the poster are asset URLs, not inline markup: esbuild emits
+    // them into dist/assets and the SSR HTML references /assets/<file>, which
     // the app serves from frontend/dist/assets.
-    loader: { ".svg": "file" },
+    loader: { ".svg": "file", ".webp": "file" },
     assetNames: "assets/[name]-[hash]",
     publicPath: "/",
   });

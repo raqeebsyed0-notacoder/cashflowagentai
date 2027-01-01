@@ -473,6 +473,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/dist/assets/chunk-opentype.js
 ├── frontend/dist/assets/chunk-physics.js
 ├── frontend/dist/assets/chunk-process.js
+├── frontend/dist/assets/chunk-SplineScene.js
 ├── frontend/dist/assets/chunk-runtime-Perfs-KMJFDYHU.js
 ├── frontend/dist/assets/chunk-runtime-aiAssistant-E2BYM6QC.js
 ├── frontend/dist/assets/chunk-runtime-apiServices-VP26AH25.js
@@ -572,6 +573,9 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/dist/apple-touch-icon.svg
 ├── frontend/dist/favicon.svg
 ├── frontend/dist/index.html
+├── frontend/dist/hero-loop.mp4
+├── frontend/dist/hero-poster.webp
+├── frontend/dist/scene.splinecode
 ├── frontend/index.html
 ├── frontend/package-lock.json
 ├── frontend/package.json
@@ -579,10 +583,15 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/public/apple-touch-icon.png
 ├── frontend/public/apple-touch-icon.svg
 ├── frontend/public/favicon.svg
+├── frontend/public/hero-loop.mp4
+├── frontend/public/hero-poster.webp
+├── frontend/public/scene.splinecode
 ├── frontend/scripts/prerender.mjs
 ├── frontend/src/App.tsx
 ├── frontend/src/assets/qafloor-logo-black.svg
 ├── frontend/src/assets/qafloor-logo-light.svg
+├── frontend/src/components/BakeRecorder.tsx
+├── frontend/src/components/HeroBackdrop.tsx
 ├── frontend/src/components/Landing.tsx
 ├── frontend/src/components/SplineScene.tsx
 ├── frontend/src/components/ui/badge.tsx
