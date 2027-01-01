@@ -27,6 +27,7 @@ from team_spec import (  # noqa: E402
     PROFILES,
     QAFLOOR_TOOLS,
     ROLE_SKILLS,
+    SPECIALIST_TOOLS,
     profile_config,
 )
 
@@ -95,6 +96,7 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
             "toolsets": list(profile.toolsets),
             "delegates": profile.delegates,
             "disabled_toolsets": list(profile.disabled_toolsets),
+            "tools": list(profile.tools),
             "qafloor_tools": list(QAFLOOR_TOOLS),
             "soul_sha256": sha256(pdir / "SOUL.md"),
             "agents_md": str(agents),
@@ -118,6 +120,7 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
             "lead": ["delegation", "memory", "session_search", "skills", "qafloor"],
             "specialists": ["session_search", "skills", "qafloor"],
             "forbidden": ["terminal", "web", "browser", "code", "execute_code"],
+            "specialist_tools": list(SPECIALIST_TOOLS),
         },
         "qafloor_tools": list(QAFLOOR_TOOLS),
         "chain": {
@@ -166,6 +169,8 @@ def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         problems.append("lead delegation max_spawn_depth != 1")
     if lead_cfg.get("plugins", {}).get("enabled") != ["advanced-delegation"]:
         problems.append("lead plugins.enabled != [advanced-delegation]")
+    if manifest.get("tool_allowlist", {}).get("specialist_tools") != list(SPECIALIST_TOOLS):
+        problems.append("manifest specialist_tools != SPECIALIST_TOOLS")
     if lead_cfg.get("gateway", {}).get("multiplex_profiles") is not True:
         problems.append("lead gateway.multiplex_profiles != true")
     for name in AGENTS:
@@ -175,6 +180,11 @@ def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         disabled = cfg.get("agent", {}).get("disabled_toolsets", [])
         if "delegation" not in disabled:
             problems.append(f"{name}: delegation not disabled")
+        allowed = cfg.get("agent", {}).get("tools")
+        if allowed != list(SPECIALIST_TOOLS):
+            problems.append(f"{name}: tool allowlist {allowed} != {list(SPECIALIST_TOOLS)}")
+        if "delegate_task" in (allowed or []):
+            problems.append(f"{name}: tool allowlist carries delegate_task")
     if problems:
         raise SystemExit("BUILD CHECK FAILED:\n" + "\n".join(problems))
     return manifest

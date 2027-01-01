@@ -101,6 +101,14 @@ You never approve. Only the human can. You never let an answer reach the screen
 without your pass.
 """
 
+# The tool names each non-lead agent gets. No delegation tool is in the list:
+# they report up to the Lead only and cannot spawn children. The Lead is not
+# in this list and keeps delegation. The runtime guard that enforces it is the
+# disabled toolset in the profile config, not this list. terminal is left out:
+# FORBIDDEN_TOOLS and the manifest's forbidden list already deny it.
+SPECIALIST_TOOLS = ("read_file", "write_file", "skill_view")
+
+
 @dataclass(frozen=True)
 class Profile:
     name: str
@@ -109,6 +117,7 @@ class Profile:
     toolsets: tuple[str, ...]
     delegates: bool = False
     disabled_toolsets: tuple[str, ...] = ()
+    tools: tuple[str, ...] = ()
     soul: str = ""
 
 
@@ -127,6 +136,7 @@ PROFILES = {
         skills=("cfo-cash-flow-analyst", "cfo-financial-analyst"),
         toolsets=("session_search", "skills", "qafloor"),
         disabled_toolsets=("delegation",),
+        tools=SPECIALIST_TOOLS,
         soul=CASH_SOUL,
     ),
     "invoices": Profile(
@@ -135,6 +145,7 @@ PROFILES = {
         skills=("cfo-receivables", "cfo-payables"),
         toolsets=("session_search", "skills", "qafloor"),
         disabled_toolsets=("delegation",),
+        tools=SPECIALIST_TOOLS,
         soul=INVOICES_SOUL,
     ),
     "forecast": Profile(
@@ -143,6 +154,7 @@ PROFILES = {
         skills=("cfo-forecasting", "cfo-risk-analyst"),
         toolsets=("session_search", "skills", "qafloor"),
         disabled_toolsets=("delegation",),
+        tools=SPECIALIST_TOOLS,
         soul=FORECAST_SOUL,
     ),
     "controller": Profile(
@@ -151,6 +163,7 @@ PROFILES = {
         skills=("cfo-verification", "cfo-operations"),
         toolsets=("session_search", "skills", "qafloor"),
         disabled_toolsets=("delegation",),
+        tools=SPECIALIST_TOOLS,
         soul=CONTROLLER_SOUL,
     ),
 }
@@ -193,8 +206,15 @@ def profile_config(name: str, base_url: str, model: str) -> dict:
         },
         "toolsets": list(profile.toolsets),
     }
-    if profile.disabled_toolsets:
-        config["agent"] = {"disabled_toolsets": list(profile.disabled_toolsets)}
+    if profile.tools or profile.disabled_toolsets:
+        config["agent"] = {}
+        if profile.tools:
+            # The declared tool allowlist. It carries no delegation tool, so a
+            # non-lead agent cannot spawn children; the Lead is not in this
+            # list and keeps delegation.
+            config["agent"]["tools"] = list(profile.tools)
+        if profile.disabled_toolsets:
+            config["agent"]["disabled_toolsets"] = list(profile.disabled_toolsets)
     if profile.delegates:
         config["plugins"] = {"enabled": ["advanced-delegation"]}
         config["gateway"] = {"multiplex_profiles": True}
