@@ -68,8 +68,8 @@ input[type=text],input[type=search]{width:100%;border:1px solid var(--line);bord
 .node .role{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .node .status{margin-left:auto;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef2fa;color:var(--muted)}
 .node .status.done{background:var(--cobalt-pale);color:var(--cobalt)}
-.node .status.failed{background:#fde8e8;color:#991b1b}
-.node .status.sent_back{background:#fef3c7;color:var(--warn)}
+.node .status.failed{background:#e8efff;color:#1e3a8a}
+.node .status.sent_back{background:#dbeafe;color:var(--cobalt)}
 .node ul{margin:8px 0 0;padding-left:16px;font-size:12px;display:flex;flex-direction:column;gap:4px}
 .node li .tool{color:var(--cobalt);font-weight:600}
 .node li .fig{color:var(--ink);font-weight:600}
@@ -105,8 +105,8 @@ details .body{font-size:13px;color:#24344a;margin-top:6px}
 .telegram .qr{width:96px;height:96px;border:1px solid var(--line);border-radius:8px;background:#fff;display:grid;place-items:center;font-size:10px;color:var(--muted);text-align:center;padding:6px}
 .callpanel{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fafcff;font-size:13px}
 .callpanel .big{font-size:22px;font-weight:800;color:var(--cobalt)}
-.banner{background:#fef3c7;border:1px solid #fcd9a8;color:#7c4a03;border-radius:10px;padding:8px 10px;font-size:13px}
-.banner.err{background:#fde8e8;border-color:#f5b5b5;color:#991b1b}
+.banner{background:var(--cobalt-pale);border:1px solid #c7d8ff;color:#1e3a8a;border-radius:10px;padding:8px 10px;font-size:13px}
+.banner.err{background:#dbeafe;border-color:var(--cobalt-soft);color:var(--cobalt)}
 .foot{grid-column:1/-1;font-size:11px;color:var(--muted);text-align:center;padding:4px 0 10px}
 @media (max-width:640px){
   .shell{padding:10px;gap:10px}
