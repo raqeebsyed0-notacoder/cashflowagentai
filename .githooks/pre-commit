@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Keep README.md's structure tree in step with the tracked files at commit time.
+#
+# The checker is read-only unless --fix is passed; this hook is the only caller
+# that passes --fix, and it stages the README update so a commit cannot land
+# with a red test_readme_paths_ok. If the tree still cannot be repaired the
+# commit is aborted.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+PYTHON="${PYTHON:-python3}"
+if ! "$PYTHON" tests/check_readme_paths.py --fix; then
+  echo "pre-commit: README.md structure tree is still out of date; commit aborted." >&2
+  exit 1
+fi
+if ! git diff --quiet -- README.md; then
+  git add README.md
+  echo "pre-commit: staged the README.md structure tree update."
+fi

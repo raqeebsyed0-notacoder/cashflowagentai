@@ -19,6 +19,11 @@ the drift check reads those lines only and ignores prose and shell examples.
 ``RUNTIME_EXCLUDES`` is the documented escape hatch for a tracked path that is
 deliberately kept out of the tree.
 
+Options
+-------
+--fix   add every tracked file missing from the README.md structure tree to the
+        end of that tree, then re-check. Read-only unless this flag is given.
+
 Exit status
 -----------
 0   every quoted path exists and every tracked file is in the README tree
@@ -26,6 +31,7 @@ Exit status
     README tree, or the tracked list cannot be read from git
 """
 
+import argparse
 import os
 import re
 import subprocess
@@ -188,17 +194,78 @@ def tracked_files(root):
         )
     return {path for path in completed.stdout.split("\0") if path}
 
-def main():
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    root = find_repo_root(script_dir)
+def tree_block_bounds(lines):
+    """Return (start, end) indexes of the first fenced block drawn with tree characters."""
+    in_fence = False
+    block = []
+    for index, raw in enumerate(lines):
+        if raw.strip().startswith("```"):
+            if not in_fence:
+                in_fence = True
+                block = []
+            else:
+                if any(DRAWING_LINE_RE.match(line) for line in block):
+                    return index - len(block) - 1, index
+                in_fence = False
+                block = []
+            continue
+        if in_fence:
+            block.append(raw)
+    return None
 
+
+def fix_readme_tree(root):
+    """Append tracked files missing from the README.md structure tree to that tree.
+
+    Returns True when the tree is complete afterwards (whether or not anything
+    was written), False when the tree cannot be repaired automatically.
+    """
+    readme = os.path.join(root, README_TREE_RELATIVE)
+    with open(readme, encoding="utf-8") as handle:
+        text = handle.read()
+    lines = text.splitlines(keepends=True)
+    bounds = tree_block_bounds(lines)
+    if bounds is None:
+        print("FAIL: no structure tree block found in README.md", file=sys.stderr)
+        return False
+    _start, end = bounds
+    declared = {
+        path
+        for path, _line_no, is_dir in quoted_paths_from(text, only_tree_drawn=True)
+        if not is_dir
+    }
+    try:
+        tracked = tracked_files(root)
+    except RuntimeError as exc:
+        print("FAIL: {}".format(exc), file=sys.stderr)
+        return False
+    missing = sorted(path for path in tracked - declared if path not in RUNTIME_EXCLUDES)
+    if not missing:
+        return True
+    additions = ["├── {}\n".format(path) for path in missing]
+    last = lines[end - 1] if end > 0 else ""
+    if last and not last.endswith("\n"):
+        additions[0] = "\n" + additions[0]
+    lines[end:end] = additions
+    with open(readme, "w", encoding="utf-8") as handle:
+        handle.writelines(lines)
+    print(
+        "FIX: added {} path(s) to README.md structure tree: {}".format(
+            len(missing), ", ".join(missing)
+        ),
+        file=sys.stderr,
+    )
+    return True
+
+
+def run_checks(root):
     missing = []
     total = 0
     for rel in README_RELATIVE:
         readme = os.path.join(root, rel)
         if not os.path.isfile(readme):
             print("FAIL: missing README '{}'".format(readme), file=sys.stderr)
-            return 1
+            return False
         with open(readme, encoding="utf-8") as handle:
             text = handle.read()
         for token, line_no, is_dir in quoted_paths_from(text):
@@ -219,7 +286,7 @@ def main():
         print("FAIL: {}/{} quoted paths do not exist:".format(len(missing), total))
         for rel, line_no, token in missing:
             print("  {}:{}: {}".format(rel, line_no, token))
-        return 1
+        return False
 
     # Drift direction: every tracked file must appear in the README tree.
     tree_readme = os.path.join(root, README_TREE_RELATIVE)
@@ -236,7 +303,7 @@ def main():
         tracked = tracked_files(root)
     except RuntimeError as exc:
         print("FAIL: {}".format(exc), file=sys.stderr)
-        return 1
+        return False
 
     drifted = sorted(
         path for path in tracked - declared if path not in RUNTIME_EXCLUDES
@@ -251,9 +318,10 @@ def main():
             print("  {}: {}".format(README_TREE_RELATIVE, path))
         print(
             "Add each path above to the structure tree, or list it in "
-            "RUNTIME_EXCLUDES with a reason (Convention C3)."
+            "RUNTIME_EXCLUDES with a reason (Convention C3). "
+            "Run with --fix to append them automatically."
         )
-        return 1
+        return False
 
     print("PASS: all {} quoted paths exist under {}".format(total, root))
     print(
@@ -261,7 +329,23 @@ def main():
             len(tracked), README_TREE_RELATIVE
         )
     )
-    return 0
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Check README structure trees against the tracked file list."
+    )
+    parser.add_argument(
+        "--fix",
+        action="store_true",
+        help="add missing tracked files to README.md's structure tree, then re-check",
+    )
+    args = parser.parse_args()
+    root = find_repo_root(os.path.dirname(os.path.abspath(__file__)))
+    if args.fix and not fix_readme_tree(root):
+        return 1
+    return 0 if run_checks(root) else 1
 
 
 if __name__ == "__main__":
