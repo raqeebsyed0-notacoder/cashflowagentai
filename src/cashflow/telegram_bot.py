@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import time
 from typing import Any, Callable
 
@@ -387,6 +388,31 @@ def poll_bot_creation(tenant_id: str) -> dict[str, Any]:
     return {"ok": True, "bot_username": identity.get("bot_username")}
 
 
+def _poll_tenant(
+    tenant_id: str,
+    *,
+    answer: Callable[[str, str], str],
+    send: Callable[..., dict[str, Any]] | None,
+    transcriber: Callable[[bytes], dict[str, Any]] | None,
+    timeout: float,
+) -> None:
+    """Poll one tenant. Runs in its own thread so a hang stays local.
+
+    Every exception is caught here: the loop's other tenants must not depend
+    on this tenant's response, and one bad tenant must not end the process.
+    """
+    try:
+        poll_once(
+            tenant_id,
+            answer=answer,
+            send=send,
+            transcriber=transcriber,
+            timeout=timeout,
+        )
+    except Exception:
+        log.exception("telegram: poll failed for tenant %s", tenant_id)
+
+
 def poll_loop(
     stop: "object",
     *,
@@ -399,28 +425,62 @@ def poll_loop(
 ) -> None:
     """Poll every tenant that has a bot, until `stop` is set.
 
-    One tenant failing never stops the loop: the error is logged and the next
-    tenant is tried. The loop is the owner of the offset, so a message is
-    answered once.
+    Each tenant polls in its own thread, so one tenant that never returns
+    cannot hold the others. A tenant that outlives its poll by twice the
+    timeout is logged once and left running; it is skipped next cycle rather
+    than blocking the loop.
     """
+    busy: dict[str, threading.Thread] = {}
+    started_at: dict[str, float] = {}
+    warned: set[str] = set()
+    hang_after = max(timeout * 2, 10.0)
     while True:
         stopped = stop.is_set() if hasattr(stop, "is_set") else False
         if stopped:
             return
         try:
-            for row in telegram_mod.list_configured():
-                if not row.get("configured") or not row.get("polling"):
-                    continue
+            rows = [
+                row for row in telegram_mod.list_configured()
+                if row.get("configured") and row.get("polling")
+                and not (is_demo is not None and is_demo(str(row["tenant_id"])))
+            ]
+            for row in rows:
                 tenant_id = str(row["tenant_id"])
-                if is_demo is not None and is_demo(tenant_id):
-                    continue
-                try:
-                    poll_once(tenant_id, answer=answer, send=send,
-                              transcriber=transcriber, timeout=timeout)
-                except Exception:
-                    log.exception("telegram: poll failed for tenant %s", tenant_id)
+                worker = busy.get(tenant_id)
+                if worker is not None:
+                    if worker.is_alive():
+                        continue
+                    busy.pop(tenant_id, None)
+                    started_at.pop(tenant_id, None)
+                    warned.discard(tenant_id)
+                busy[tenant_id] = threading.Thread(
+                    target=_poll_tenant,
+                    args=(tenant_id,),
+                    kwargs={
+                        "answer": answer,
+                        "send": send,
+                        "transcriber": transcriber,
+                        "timeout": timeout,
+                    },
+                    name=f"telegram-poll-{tenant_id}",
+                    daemon=True,
+                )
+                started_at[tenant_id] = time.monotonic()
+                busy[tenant_id].start()
         except Exception:
             log.exception("telegram: poll loop iteration failed")
+        for tenant_id, worker in list(busy.items()):
+            if not worker.is_alive():
+                busy.pop(tenant_id, None)
+                started_at.pop(tenant_id, None)
+                warned.discard(tenant_id)
+            elif tenant_id not in warned and time.monotonic() - started_at.get(tenant_id, 0) > hang_after:
+                warned.add(tenant_id)
+                log.warning(
+                    "telegram: tenant %s polling longer than %.0fs; it does not "
+                    "block the other tenants",
+                    tenant_id, hang_after,
+                )
         if hasattr(stop, "wait"):
             stop.wait(interval)
         else:

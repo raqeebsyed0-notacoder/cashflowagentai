@@ -42,7 +42,9 @@ REPO_TESTS = Path(__file__).resolve().parents[1]
 if str(REPO_TESTS) not in sys.path:
     sys.path.insert(0, str(REPO_TESTS))
 
-from cashflow import telegram, telegram_bot  # noqa: E402
+from cryptography.fernet import Fernet
+
+from cashflow import telegram, telegram_bot, tenant_brain  # noqa: E402
 from cashflow.web import app as web_app  # noqa: E402
 from cashflow.tenancy import TenantStore  # noqa: E402
 from invite_flow import accept_invite, tenant_cookies  # noqa: E402
@@ -690,3 +692,142 @@ def test_ignored_group_update_does_not_send(env, attach_fake):
 # --------------------------------------------------------------------------- #
 # helpers used by the tests
 # --------------------------------------------------------------------------- #
+
+# --------------------------------------------------------------------------- #
+# FX-2: DFWM findings G-2, G-5, G-8, G-13 and F-9
+# --------------------------------------------------------------------------- #
+
+def test_pairing_poll_token_is_encrypted_at_rest(env, attach_fake):
+    """G-2: the pairing poll token is Fernet at rest, not plaintext."""
+    tenant = env["tenants"][0]
+    telegram.save_pairing(tenant["tenant_id"], "pair-fx2", PAIRING_POLL_TOKEN,
+                          "2099-01-01T00:00:00+00:00", "QR-PAYLOAD",
+                          "https://t.me/qabot")
+    conn = sqlite3.connect(telegram.db_path())
+    try:
+        stored = conn.execute(
+            "SELECT pairing_poll_token FROM telegram_config WHERE tenant_id = ?",
+            (tenant["tenant_id"],),
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    raw = stored.encode() if isinstance(stored, str) else stored
+    assert PAIRING_POLL_TOKEN.encode() not in raw, "poll token stored in plaintext"
+    assert telegram.get_pairing(tenant["tenant_id"])[1] == PAIRING_POLL_TOKEN
+
+
+def test_pairing_is_tenant_scoped(env, attach_fake):
+    """G-2: a pairing belongs to one tenant; clear touches only that tenant."""
+    aurora = env["tenants"][0]
+    beta = env["tenants"][1]
+    telegram.save_pairing(beta["tenant_id"], "pair-beta", "beta-poll-token",
+                          "2099-01-01T00:00:00+00:00", "QR", "https://t.me/bot")
+    assert telegram.get_pairing(aurora["tenant_id"]) is None
+    telegram.clear_pairing(aurora["tenant_id"])
+    assert telegram.get_pairing(beta["tenant_id"]) is not None
+    telegram.save_pairing(aurora["tenant_id"], "pair-aurora", "aurora-poll-token",
+                          "2099-01-01T00:00:00+00:00", "QR", "https://t.me/bot")
+    assert telegram.get_pairing(beta["tenant_id"])[1] == "beta-poll-token"
+
+
+def test_allowed_users_reports_rejected_parts(env, attach_fake):
+    """G-13: '111, abc, 222' keeps the ids and names the rejected part."""
+    port, cookie, tenant = signed_in(env)
+    page = get_page(port, cookie)
+    csrf = csrf_from(page)
+    save_bot(port, cookie, csrf, token=TOKEN, allowed="111, abc, 222", chat_id="111")
+    status = telegram.status(tenant["tenant_id"])
+    assert status.allowed_users == ("111", "222")
+    assert status.allowed_users_rejected == ("abc",)
+    page = get_page(port, cookie)
+    assert "Ignored: abc" in page
+
+
+def test_telegram_create_accepts_csrf_header(env, attach_fake):
+    """G-8: the X-CSRF-Token header is accepted; no token at all is 403."""
+    port, cookie, _ = signed_in(env)
+    page = get_page(port, cookie)
+    csrf = csrf_from(page)
+    status, _, headers, _ = call(
+        port, "POST", "/agent/telegram/create", {},
+        headers={"Cookie": cookie, "X-CSRF-Token": csrf},
+    )
+    assert status == 303, headers.get("location")
+    status2, _, _, _ = call(port, "POST", "/agent/telegram/create", {},
+                            headers={"Cookie": cookie})
+    assert status2 == 403
+    status3, _, _, _ = call(
+        port, "POST", "/agent/telegram/create/poll", {},
+        headers={"Cookie": cookie, "X-CSRF-Token": csrf},
+    )
+    assert status3 == 303
+
+
+def test_poll_loop_isolates_a_hanging_tenant(env, attach_fake, monkeypatch):
+    """G-5: a tenant that never returns does not stop the loop."""
+    aurora = env["tenants"][0]
+    beta = env["tenants"][1]
+    for tenant, token in ((aurora, TOKEN), (beta, TOKEN_OTHER)):
+        telegram.save_config(tenant_id=tenant["tenant_id"], token=token,
+                             allowed_users="111", chat_id="111")
+        telegram.set_polling(tenant["tenant_id"], True)
+    fake = attach_fake
+    release = threading.Event()
+    real_get_updates = telegram.get_updates
+
+    def hanging(tenant_id, **kwargs):
+        if tenant_id == beta["tenant_id"]:
+            release.wait(20)
+            return {"ok": True, "updates": [], "next_offset": 0}
+        return real_get_updates(tenant_id, **kwargs)
+
+    monkeypatch.setattr(telegram, "get_updates", hanging)
+    fake.enqueue(update(901, 111, "what is my lowest balance"))
+    answered: list[str] = []
+    stop = threading.Event()
+    thread = threading.Thread(
+        target=telegram_bot.poll_loop,
+        args=(stop,),
+        kwargs={"answer": lambda text, tid: answered.append(tid) or "ok",
+                "interval": 0.2, "timeout": 1},
+        daemon=True,
+    )
+    thread.start()
+    deadline = time.time() + 10
+    while time.time() < deadline and not answered:
+        time.sleep(0.05)
+    assert answered, "the healthy tenant must be answered while another hangs"
+    assert thread.is_alive(), "the loop must still run with a hung tenant"
+    stop.set()
+    thread.join(5)
+    assert not thread.is_alive()
+    release.set()
+
+
+def test_encryption_domains_rotate_independently(tmp_path, monkeypatch):
+    """F-9: brain keys and Telegram keys are separate domains.
+
+    Rotate one and the other still decrypts; both decrypt again after the
+    domain that holds their data is re-keyed.
+    """
+    monkeypatch.setenv("QAFLOOR_BRAIN_DATA_DIR", str(tmp_path / "brain"))
+    brain_key = Fernet.generate_key().decode()
+    telegram_key = Fernet.generate_key().decode()
+    monkeypatch.setenv("QAFLOOR_BRAIN_MASTER_KEY", brain_key)
+    monkeypatch.delenv("QAFLOOR_TELEGRAM_MASTER_KEY", raising=False)
+    brain_blob = tenant_brain.encrypt_secret("brain-key")
+    telegram_blob = tenant_brain.encrypt_telegram_secret("bot-token")
+    assert brain_blob != telegram_blob
+
+    # Rotate the brain domain only. The token must still open.
+    monkeypatch.setenv("QAFLOOR_BRAIN_MASTER_KEY", Fernet.generate_key().decode())
+    with pytest.raises(tenant_brain.BrainError):
+        tenant_brain.decrypt_secret(brain_blob)
+    assert tenant_brain.decrypt_telegram_secret(telegram_blob) == "bot-token"
+
+    # Rotate the Telegram domain only. The brain secret must still open.
+    monkeypatch.setenv("QAFLOOR_BRAIN_MASTER_KEY", brain_key)
+    monkeypatch.setenv("QAFLOOR_TELEGRAM_MASTER_KEY", telegram_key)
+    with pytest.raises(tenant_brain.BrainError):
+        tenant_brain.decrypt_telegram_secret(telegram_blob)
+    assert tenant_brain.decrypt_secret(brain_blob) == "brain-key"

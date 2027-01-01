@@ -1496,6 +1496,24 @@ class Handler(BaseHTTPRequestHandler):
                 store.close()
         return None
 
+    def _csrf_token(self, form: dict[str, str]) -> str:
+        """The submitted token: the form field or the X-CSRF-Token header."""
+        return form.get("csrf_token", "") or self.headers.get("X-CSRF-Token", "")
+
+    def _csrf_matches(self, supplied: str) -> bool:
+        expected = self._csrf()
+        # The chat page carries the chat-scoped token (derived from the
+        # tenant session token), which is just as session-bound as this one.
+        # Accept either so a form posted from the chat page validates.
+        chat_expected = qa_chat.csrf_for_session(
+            self._cookies().get(TENANT_COOKIE, "")
+        )
+        if not supplied or not (expected or chat_expected):
+            return False
+        if expected and hmac.compare_digest(supplied, expected):
+            return True
+        return bool(chat_expected) and hmac.compare_digest(supplied, chat_expected)
+
     def _csrf_valid(self, form: dict[str, str]) -> bool:
         """True when the submitted token belongs to the session that owns this request.
 
@@ -1506,27 +1524,15 @@ class Handler(BaseHTTPRequestHandler):
         after the auth gate, so a cross-origin POST without the token never
         reaches a mutation.
         """
-        supplied = form.get("csrf_token", "")
-        expected = self._csrf()
-        # The chat page carries the chat-scoped token (derived from the
-        # tenant session token), which is just as session-bound as this one.
-        # Accept either so a form posted from the chat page validates.
-        chat_expected = qa_chat.csrf_for_session(
-            self._cookies().get(TENANT_COOKIE, "")
+        if self._csrf_matches(self._csrf_token(form)):
+            return True
+        self._send(
+            403,
+            '<html><body><h1>403 forbidden</h1>'
+            '<p>Missing or invalid CSRF token. Reload the page and try again.</p>'
+            '</body></html>',
         )
-        valid = bool(supplied) and (
-            (expected and hmac.compare_digest(supplied, expected))
-            or (chat_expected and hmac.compare_digest(supplied, chat_expected))
-        )
-        if not valid:
-            self._send(
-                403,
-                '<html><body><h1>403 forbidden</h1>'
-                '<p>Missing or invalid CSRF token. Reload the page and try again.</p>'
-                '</body></html>',
-            )
-            return False
-        return True
+        return False
 
     # -- approval GET ----------------------------------------------------- #
     def handle_approval_get(self, invoice_id: str) -> None:
@@ -3354,9 +3360,24 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, page, csp=AGENT_CSP)
 
     def _telegram_form_ok(self, form: dict[str, str]) -> bool:
-        expected = self._csrf()
-        supplied = form.get("csrf_token", "")
-        return bool(expected) and hmac.compare_digest(supplied, expected)
+        """The shared CSRF rule for the Telegram actions: form or header."""
+        return self._csrf_matches(self._csrf_token(form))
+
+    def _telegram_form(self) -> dict[str, str]:
+        """Form fields for a Telegram action: a form post or a JSON body.
+
+        The Agent page posts a form. A scripted caller sends JSON and the
+        token in the X-CSRF-Token header, so the body is parsed the same way.
+        """
+        content_type = (self.headers.get("Content-Type") or "").lower()
+        if "application/json" in content_type:
+            body = self._read_json_body()
+            return {
+                str(key): str(value)
+                for key, value in body.items()
+                if isinstance(value, (str, int, float, bool))
+            }
+        return self._read_form()
 
     def _telegram_csrf_fail(self) -> None:
         self._send(403, "<html><body><h1>403 forbidden</h1>"
@@ -3378,7 +3399,7 @@ class Handler(BaseHTTPRequestHandler):
         if principal is None:
             self._send_json(401, {"ok": False, "reason": "Sign in to set up Telegram."})
             return
-        form = self._read_form()
+        form = self._telegram_form()
         if not self._telegram_form_ok(form):
             self._telegram_csrf_fail()
             return
@@ -3414,7 +3435,7 @@ class Handler(BaseHTTPRequestHandler):
         if principal is None:
             self._send_json(401, {"ok": False, "reason": "Sign in to test your Telegram bot."})
             return
-        form = self._read_form()
+        form = self._telegram_form()
         if not self._telegram_form_ok(form):
             self._telegram_csrf_fail()
             return
@@ -3446,7 +3467,7 @@ class Handler(BaseHTTPRequestHandler):
         if principal is None:
             self._send_json(401, {"ok": False, "reason": "Sign in to send a Telegram test message."})
             return
-        form = self._read_form()
+        form = self._telegram_form()
         if not self._telegram_form_ok(form):
             self._telegram_csrf_fail()
             return
@@ -3483,7 +3504,7 @@ class Handler(BaseHTTPRequestHandler):
         if principal is None:
             self._send_json(401, {"ok": False, "reason": "Sign in to create your bot."})
             return
-        form = self._read_form()
+        form = self._telegram_form()
         if not self._telegram_form_ok(form):
             self._telegram_csrf_fail()
             return
@@ -3520,7 +3541,7 @@ class Handler(BaseHTTPRequestHandler):
         if principal is None:
             self._send_json(401, {"ok": False, "reason": "Sign in to check your bot."})
             return
-        form = self._read_form()
+        form = self._telegram_form()
         if not self._telegram_form_ok(form):
             self._telegram_csrf_fail()
             return
@@ -3563,7 +3584,7 @@ class Handler(BaseHTTPRequestHandler):
         if principal is None:
             self._send_json(401, {"ok": False, "reason": "Sign in to check your bot."})
             return
-        form = self._read_form()
+        form = self._telegram_form()
         if not self._telegram_form_ok(form):
             self._telegram_csrf_fail()
             return

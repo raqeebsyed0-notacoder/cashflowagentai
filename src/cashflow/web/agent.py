@@ -322,12 +322,14 @@ def _telegram_html(
     token_value = status.token_hint or "Not set"
     chat_value = status.chat_id or "Not set"
     allowed_value = ", ".join(status.allowed_users) if status.allowed_users else "Not set"
-    if configured and not status.allowed_users:
+    allowed_note = ""
+    if status.allowed_users_rejected:
         allowed_note = (
-            " Add the numeric id so only your team can talk to Qa."
+            "Ignored: " + ", ".join(status.allowed_users_rejected)
+            + ". Only numeric Telegram user ids are kept."
         )
-    else:
-        allowed_note = ""
+    if configured and not status.allowed_users:
+        allowed_note += " Add the numeric id so only your team can talk to Qa."
 
     polling_value = "On" if status.polling else "Off"
     last_update_value = status.last_update_at or "No message yet"
