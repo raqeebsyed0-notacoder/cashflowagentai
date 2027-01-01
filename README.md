@@ -427,6 +427,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_web_approval.py
 ├── tests/test_web_probe.py
 ├── tests/test_web_server_lifecycle.py
+├── .githooks/pre-commit
+├── scripts/install-git-hooks.sh
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

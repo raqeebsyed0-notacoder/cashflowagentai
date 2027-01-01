@@ -2,7 +2,6 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
 
 jobs:
@@ -107,4 +106,9 @@ jobs:
           python-version: "3.12"
 
       - name: Check doc facts against sources
-        run: python3 tools/doc-freshness/doc_freshness.py --root . --map tools/doc-freshness/doc-map.ci.json --check
+        run: |
+          if [ ! -f tools/doc-freshness/doc_freshness.py ]; then
+            echo "Doc freshness tooling is not on this branch; skipping."
+            exit 0
+          fi
+          python3 tools/doc-freshness/doc_freshness.py --root . --map tools/doc-freshness/doc-map.ci.json --check
