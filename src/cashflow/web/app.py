@@ -29,6 +29,7 @@ import html
 import json
 import logging
 import os
+import secrets
 import socket
 import sys
 import tempfile
@@ -216,9 +217,55 @@ def _prune_director_sessions() -> None:
 # NOT a multi-user identity system.
 CASHFLOW_DIRECTOR_TOKEN = os.environ.get("CASHFLOW_DIRECTOR_TOKEN", "")
 
-# Per-session CSRF tokens.  A new token is minted on every GET to the approval
-# page and required (via a hidden field) on POST.
-_CSRF_TOKENS: dict[str, str] = {}
+# CSRF tokens are derived, never stored: HMAC of the session that owns the
+# request with a per-process secret. The subject is the tenant session token,
+# the director session id or the anonymous visitor cookie, so the same secret
+# yields a different token for every session and a token never validates
+# against another session's cookies. All requests are served by one
+# ThreadingHTTPServer process (see Server), so one secret covers every thread.
+# A deployment can pin CASHFLOW_CSRF_SECRET (32+ chars) to keep tokens stable
+# across restarts; unset means a fresh random secret per process, which only
+# invalidates tokens already sitting in a page the visitor has open.
+def _load_csrf_secret() -> str:
+    """Read the pinned CSRF secret, or empty when it is not set/short."""
+    raw = os.environ.get("CASHFLOW_CSRF_SECRET", "")
+    return raw.strip() if raw.strip() else ""
+
+
+_CSRF_ENV_SECRET = _load_csrf_secret()
+if len(_CSRF_ENV_SECRET) < 32:
+    if _CSRF_ENV_SECRET:
+        logging.getLogger(__name__).warning(
+            "CASHFLOW_CSRF_SECRET is shorter than 32 characters; ignoring it "
+            "and using a per-process secret"
+        )
+    _CSRF_ENV_SECRET = ""
+_CSRF_SECRET = _CSRF_ENV_SECRET or os.urandom(32).hex()
+
+# Anonymous pre-session cookie: anchors the /login token to the visitor that
+# fetched the form, so a token read from one visitor's /login is not usable
+# with another visitor's cookies and cannot drive a login CSRF.
+VISITOR_COOKIE = "qafloor_visit"
+_VISITOR_COOKIE_SECONDS = 3600
+
+
+def _csrf_token_for_subject(subject: str) -> str:
+    """HMAC the session subject into that session's CSRF token."""
+    return hmac.new(
+        _CSRF_SECRET.encode("utf-8"),
+        b"qafloor-csrf-v1:" + subject.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def _visitor_set_cookie(visitor: str) -> str:
+    """Set-Cookie for the anonymous pre-session cookie."""
+    secure = "; Secure" if _cookie_secure() else ""
+    return (
+        f"{VISITOR_COOKIE}={visitor}; HttpOnly; SameSite=Strict; Path=/; "
+        f"Max-Age={_VISITOR_COOKIE_SECONDS}{secure}"
+    )
+
 
 DIRECTOR_COOKIE = "cashflow_director"
 _LOGIN_FAILS: dict[str, list[float]] = {}
@@ -501,10 +548,10 @@ class AppraisalSession:
         self._restore_saved_decision()
         self._decided = False
         self._lock = threading.Lock()
-        # A random token per session, never derived from the director
-        # credential: a restart must not reuse a previous token.
-        self._csrf_token = os.urandom(32).hex()
-        _CSRF_TOKENS[id(self)] = self._csrf_token  # register globally
+        # No token is stored here. The CSRF token for a request is derived
+        # from the session that owns it (see Handler._csrf_subject), so the
+        # process-wide token this class used to carry is gone: a token from
+        # one session cannot be accepted for another.
 
     # -- lifecycle ---------------------------------------------------------- #
     def _ensure_base_state(self) -> None:
@@ -641,12 +688,15 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- helpers ------------------------------------------------------------ #
     def _send(self, status: int, body: bytes | str, content_type: str = "text/html; charset=utf-8",
-              csp: str | None = None, headers: dict[str, str] | None = None) -> None:
+              csp: str | None = None, headers: dict[str, str] | None = None,
+              cookies: list[str] | None = None) -> None:
         if isinstance(body, str):
             body = body.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        for value in cookies or []:
+            self.send_header("Set-Cookie", value)
         for name, value in SECURITY_HEADERS.items():
             if name == "Content-Security-Policy" and csp is not None:
                 value = csp
@@ -1081,6 +1131,49 @@ class Handler(BaseHTTPRequestHandler):
     def _cookies(self) -> dict[str, str]:
         return parse_cookie_header(self.headers.get("Cookie", ""))
 
+    def _cookie(self, name: str) -> str:
+        """Read one cookie value by name."""
+        return self._cookies().get(name, "")
+
+    def _csrf_subject(self) -> str | None:
+        """The session that owns this request, as a CSRF subject string.
+
+        Precedence: a signed-in tenant (bound to their session token, which
+        rotates on every login), then a signed-in director (bound to their
+        session id), then the anonymous visitor cookie. The subject is what
+        the token is HMAC'd with, so a token minted for one session never
+        validates for another, and a page fetched by an anonymous visitor
+        carries only that visitor's token.
+        """
+        cookies = self._cookies()
+        tenant_token = self._cookie(TENANT_COOKIE)
+        tenant_id = cookies.get(TENANT_ID_COOKIE, "")
+        principal = self._tenant_principal
+        if principal is not None and tenant_token:
+            return "tenant:" + tenant_token
+        if tenant_token and tenant_id:
+            store = _tenant_store()
+            if store is not None:
+                try:
+                    if store.authorize(tenant_token, tenant_id, "viewer") is not None:
+                        return "tenant:" + tenant_token
+                except Exception:
+                    pass
+                finally:
+                    store.close()
+        director = self._cookie(DIRECTOR_COOKIE)
+        if director and director_session_valid(director):
+            return "director:" + director
+        visitor = self._cookie(VISITOR_COOKIE)
+        if visitor:
+            return "visit:" + visitor
+        return None
+
+    def _csrf(self) -> str:
+        """The CSRF token for the session that owns this request, or ''."""
+        subject = self._csrf_subject()
+        return _csrf_token_for_subject(subject) if subject else ""
+
     def _director_authenticated(self, required_role: str = "director") -> bool:
         """True when the request carries a Director session cookie that matches
         the configured credential digest.  Sends 401 and returns False when not.
@@ -1160,18 +1253,22 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def _csrf_valid(self, form: dict[str, str]) -> bool:
-        """True when the submitted CSRF token matches this session's token.
+        """True when the submitted token belongs to the session that owns this request.
 
-        Sends 403 and returns False otherwise.  Called only after the Director
-        gate, so a cross-origin POST without the token never reaches a mutation.
+        Sends 403 and returns False otherwise. The expected token is derived
+        from the current session (tenant session token, director session id
+        or visitor cookie), so a token read from another session's page --
+        including the anonymous /login page -- never validates. Called only
+        after the auth gate, so a cross-origin POST without the token never
+        reaches a mutation.
         """
         supplied = form.get("csrf_token", "")
-        expected = self.session._csrf_token
-        if not supplied or not hmac.compare_digest(supplied, expected):
+        expected = self._csrf()
+        if not supplied or not expected or not hmac.compare_digest(supplied, expected):
             self._send(
                 403,
                 '<html><body><h1>403 forbidden</h1>'
-                '<p>Missing or invalid CSRF token. Reload the approval page.</p>'
+                '<p>Missing or invalid CSRF token. Reload the page and try again.</p>'
                 '</body></html>',
             )
             return False
@@ -1221,7 +1318,7 @@ class Handler(BaseHTTPRequestHandler):
             "DECISION_AT": saved["at"] if saved else "—",
             "DECISION_BODY": (
                 DECISION_FORM_HTML.replace("@BY@", "manager-1")
-                .replace("@CSRF_TOKEN@", self.session._csrf_token)
+                .replace("@CSRF_TOKEN@", self._csrf())
                 if not saved
                 else (
                     '<p class="saved-note">Decision saved: <span class="badge badge--{}">'
@@ -1462,7 +1559,7 @@ class Handler(BaseHTTPRequestHandler):
                 ),
             )
             return
-        ctx = review_page_context(review, self.session._csrf_token)
+        ctx = review_page_context(review, self._csrf())
         body = render_template("review.html", **ctx).encode("utf-8")
         self._send(200, body)
 
@@ -2388,7 +2485,7 @@ class Handler(BaseHTTPRequestHandler):
         body = render_template(
             "room.html",
             ROOM_BODY=portal_room.room_body(
-                self.session._csrf_token, notice,
+                self._csrf(), notice,
                 session_key=self._room_session_key(),
                 chat_link=self._tenant_principal is not None,
                 can_act=can_act,
@@ -2408,7 +2505,19 @@ class Handler(BaseHTTPRequestHandler):
         action controls.
         """
         try:
-            page = qf_demo.render_demo_page(signed_in=signed_in, csrf=csrf)
+            parsed = urlparse(self.path)
+            params = parse_qs(parsed.query)
+            try:
+                period = int(params.get("period", ["7"])[0])
+            except ValueError:
+                period = 7
+            page = qf_demo.render_demo_page(
+                signed_in=signed_in,
+                csrf=csrf,
+                view=params.get("view", ["overview"])[0],
+                period=period,
+                state=params.get("state", ["ready"])[0],
+            )
         except Exception:
             # Generic text: the template or data error is logged, never shown.
             self._send(503, "<html><body><h1>503 sample dashboard unavailable</h1>"
@@ -2532,7 +2641,7 @@ class Handler(BaseHTTPRequestHandler):
             tenant = store.get_tenant(tenant_id)
             if bool(tenant.get("demo")):
                 self._serve_aurora_demo(
-                    signed_in=True, csrf=self.session._csrf_token
+                    signed_in=True, csrf=self._csrf()
                 )
                 return
             if not bool(tenant.get("demo")):
@@ -2554,7 +2663,7 @@ class Handler(BaseHTTPRequestHandler):
                     MESSAGE_COUNT=str(messages),
                     CREATED_AT=html.escape(str(tenant.get("created_at") or ""), quote=True),
                     EXPIRES_AT=html.escape(str(tenant.get("expires_at") or ""), quote=True),
-                    LOGOUT_CSRF=self.session._csrf_token,
+                    LOGOUT_CSRF=self._csrf(),
                     CSRF=csrf,
                     REAL_DISABLED="" if str(principal.get("role") or "") in (
                         "director", "owner") else " disabled",
@@ -2642,8 +2751,8 @@ class Handler(BaseHTTPRequestHandler):
                 brain_error=brain_error,
                 # One session token for the page and its buttons, so a
                 # GET writes nothing, not even a CSRF row.
-                csrf=self.session._csrf_token,
-                logout_csrf=self.session._csrf_token,
+                csrf=self._csrf(),
+                logout_csrf=self._csrf(),
                 notice=notice,
                 error=error,
                 tenant_id=tenant_id,
@@ -2658,7 +2767,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, page, csp=AGENT_CSP)
 
     def _telegram_form_ok(self, form: dict[str, str]) -> bool:
-        expected = self.session._csrf_token
+        expected = self._csrf()
         supplied = form.get("csrf_token", "")
         return bool(expected) and hmac.compare_digest(supplied, expected)
 
@@ -2790,12 +2899,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         tenant_id = principal["tenant_id"]
         form = self._read_form()
-        expected = self.session._csrf_token
-        supplied = form.get("csrf_token", "")
-        if not expected or not hmac.compare_digest(supplied, expected):
-            self._send(403, "<html><body><h1>403 forbidden</h1>"
-                           "<p>Missing or invalid CSRF token. Reload the Agent page.</p>"
-                           "</body></html>")
+        if not self._csrf_valid(form):
             return
         try:
             result = tenant_brain.check(tenant_id)
@@ -3029,7 +3133,7 @@ class Handler(BaseHTTPRequestHandler):
         """Expire the director and both tenant cookies on the same attributes
         they were set with, so the browser drops them immediately."""
         secure = "; Secure" if _cookie_secure() else ""
-        for name in (DIRECTOR_COOKIE, TENANT_COOKIE, TENANT_ID_COOKIE):
+        for name in (DIRECTOR_COOKIE, TENANT_COOKIE, TENANT_ID_COOKIE, VISITOR_COOKIE):
             self.send_header(
                 "Set-Cookie",
                 f"{name}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0{secure}",
@@ -3061,7 +3165,7 @@ class Handler(BaseHTTPRequestHandler):
             tenants=tenants,
             selected=selected,
             invites=invites,
-            csrf_token=self.session._csrf_token,
+            csrf_token=self._csrf(),
             new_link=new_link,
             new_email=new_email,
             new_expires_at=new_expires_at,
@@ -3079,14 +3183,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._require_operator_director():
             return
         form = self._read_form()
-        if not hmac.compare_digest(form.get("csrf_token", ""),
-                                   self.session._csrf_token):
-            self._send(
-                403,
-                "<html><body><h1>403 forbidden</h1>"
-                "<p>Missing or invalid CSRF token. Reload the page.</p>"
-                "</body></html>",
-            )
+        if not self._csrf_valid(form):
             return
         tenant_id = form.get("tenant_id", "")
         email = form.get("email", "").strip().lower()
@@ -3239,30 +3336,40 @@ class Handler(BaseHTTPRequestHandler):
         The page is read only here. The POST handles credential checks, the
         session cookie and the redirect to /room; a failed submit re-renders
         this page with a fixed sentence above the forms.
+
+        The form carries a token bound to this visitor's pre-session cookie,
+        which is issued on the first visit. A token from one visitor's /login
+        is therefore useless with another visitor's cookies, and the login
+        POST cannot be driven from another site.
         """
+        visitor = self._cookie(VISITOR_COOKIE)
+        set_cookie: list[str] = []
+        if not visitor and not self._csrf_subject():
+            visitor = secrets.token_urlsafe(32)
+            set_cookie.append(_visitor_set_cookie(visitor))
+        # The page carries whatever token its own POST would accept: the
+        # visitor's for an anonymous visitor, the signed-in session's when a
+        # session cookie is already present.
+        csrf = self._csrf() or _csrf_token_for_subject("visit:" + visitor)
         self._send(
             200,
             login_ui.render_login_page(
-                csrf=self.session._csrf_token,
+                csrf=csrf,
                 error=error,
             ),
             csp=AURORA_DEMO_CSP,
+            cookies=set_cookie or None,
         )
 
     # -- login POST ----------------------------------------------------- #
 
     def _require_csrf(self, form: dict[str, str]) -> bool:
-        """True when the form carries this session's CSRF token; else 403."""
-        supplied = form.get("csrf_token", "")
-        if not supplied or not hmac.compare_digest(supplied, self.session._csrf_token):
-            self._send(
-                403,
-                "<html><body><h1>403 forbidden</h1>"
-                "<p>Missing or invalid CSRF token. Reload the page and try again.</p>"
-                "</body></html>",
-            )
-            return False
-        return True
+        """True when the form carries this request's session token; else 403.
+
+        Used before authentication on /login, where the expected token is the
+        one bound to the visitor's pre-session cookie.
+        """
+        return self._csrf_valid(form)
 
     def handle_login_post(self) -> None:
         # CSRF is checked before the credential is verified: a cross-site

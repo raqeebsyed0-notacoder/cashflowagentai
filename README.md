@@ -433,6 +433,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── PRODUCT.md
 ├── verify_dashboard.py
 ├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/dashboard.js
+├── tests/test_csrf_session_binding.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

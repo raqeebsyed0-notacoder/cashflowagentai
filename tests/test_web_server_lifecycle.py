@@ -22,12 +22,12 @@ What is pinned:
   seven 409 refusals, one receipt record, one decision entry in the engine's
   audit trail, and a live invoice status equal to the status in the receipt.
 
-On reading the CSRF token from the session object: the token is minted per
-session and rendered only into the unsaved form. Once a decision is saved the
-form is replaced by the saved note, so a restarted page has no token to
-scrape. A POST carrying the previous server's token would be refused at the
-CSRF gate with 403 and never reach the decision gate that this test is about,
-so the restarted session's own token is supplied instead.
+On reading the CSRF token from a page: the token is derived per session and
+rendered only into the unsaved form. Once a decision is saved the form is
+replaced by the saved note, so a restarted page has no token to scrape for
+that invoice. The restarted test therefore scrapes a fresh token from the
+signed-in room page (same session) and posts it, which keeps the claim under
+test: the engine, not the CSRF gate, is what refuses the second decision.
 
 Isolation: each test gets its own receipt file under ``tmp_path``. The audit
 trail follows the suite-wide CASHFLOW_AUDIT_FILE fixture in ``conftest.py``,
@@ -62,6 +62,7 @@ class Response:
     status: int
     body: str
     headers: dict[str, str]
+    set_cookies: tuple[str, ...] = ()
 
 
 class Client:
@@ -70,6 +71,15 @@ class Client:
     def __init__(self, port: int, timeout: float = 10.0) -> None:
         self._port = port
         self._timeout = timeout
+        self.cookies: dict[str, str] = {}
+
+    def _cookie_header(self) -> str:
+        return "; ".join(f"{name}={value}" for name, value in self.cookies.items())
+
+    def _store_cookies(self, response: Response) -> None:
+        for raw in response.set_cookies:
+            name, _, value = raw.partition("=")
+            self.cookies[name.strip()] = value.split(";", 1)[0]
 
     def request(
         self,
@@ -78,16 +88,26 @@ class Client:
         body: bytes | None = None,
         headers: dict[str, str] | None = None,
     ) -> Response:
+        merged = dict(headers or {})
+        if "Cookie" not in merged:
+            cookie = self._cookie_header()
+            if cookie:
+                merged["Cookie"] = cookie
         connection = http.client.HTTPConnection("127.0.0.1", self._port, timeout=self._timeout)
         try:
-            connection.request(method, path, body=body, headers=headers or {})
+            connection.request(method, path, body=body, headers=merged)
             raw = connection.getresponse()
             text = raw.read().decode("utf-8", errors="replace")
-            return Response(
+            response = Response(
                 status=raw.status,
                 body=text,
                 headers={key.lower(): value for key, value in raw.getheaders()},
+                set_cookies=tuple(
+                    value for key, value in raw.getheaders() if key.lower() == "set-cookie"
+                ),
             )
+            self._store_cookies(response)
+            return response
         finally:
             connection.close()
 
@@ -105,7 +125,12 @@ class Client:
     # -- session helpers ---------------------------------------------------- #
 
     def login(self) -> str:
-        """Authenticate and return the ``Cookie`` header value."""
+        """Authenticate and return the ``Cookie`` header value.
+
+        The pre-session cookie from GET /login and the session cookie from
+        the POST are both kept, because the login POST is bound to the
+        visitor's pre-session cookie and later pages to the session.
+        """
         page = self.request("GET", "/login")
         assert page.status == 200, f"sign-in page unavailable: {page.status}"
         token = login_csrf(page.body)
@@ -116,7 +141,7 @@ class Client:
         assert response.status == 302, f"login failed: {response.status} {response.body[:120]}"
         set_cookie = response.headers.get("set-cookie", "")
         assert set_cookie.startswith(f"{web.DIRECTOR_COOKIE}="), f"login set no session cookie: {set_cookie!r}"
-        return set_cookie.split(";", 1)[0]
+        return self._cookie_header()
 
     def page(self, invoice_id: str, cookie: str) -> Response:
         return self.request("GET", f"/approval/{invoice_id}", headers={"Cookie": cookie})
@@ -234,8 +259,14 @@ def test_approval_survives_a_full_restart(tmp_path: Path) -> None:
         assert CSRF_MARKER not in shown.body, "a saved invoice must not offer the decision form again"
 
         before = receipt.read_text(encoding="utf-8")
+        # Scraped from the restarted server's own signed-in room page, not
+        # from the old process: the token is bound to the session that owns
+        # the request, and the old process's token must not work here.
+        room = client.request("GET", "/room", headers={"Cookie": cookie})
+        assert room.status == 200, f"the restarted server did not serve the room: {room.status}"
+        fresh = csrf_from(room.body)
         second_approve = client.decide(
-            invoice_id, cookie, again.session._csrf_token, "approve", OTHER_APPROVER
+            invoice_id, cookie, fresh, "approve", OTHER_APPROVER
         )
         assert second_approve.status == 409, (
             f"the restarted server re-approved an APPROVED invoice: {second_approve.status}"

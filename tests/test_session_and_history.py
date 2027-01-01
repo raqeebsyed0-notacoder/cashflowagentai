@@ -58,19 +58,35 @@ class Client:
     def __init__(self, port: int, timeout: float = 10.0) -> None:
         self._port = port
         self._timeout = timeout
+        self.cookies: dict[str, str] = {}
+
+    def _header(self) -> str:
+        return "; ".join(f"{name}={value}" for name, value in self.cookies.items())
+
+    def _store(self, response: Response) -> None:
+        for raw in response.cookies:
+            name, _, value = raw.partition("=")
+            self.cookies[name.strip()] = value.split(";", 1)[0]
 
     def request(self, method, path, body=None, headers=None) -> Response:
+        merged = dict(headers or {})
+        if "Cookie" not in merged:
+            cookie = self._header()
+            if cookie:
+                merged["Cookie"] = cookie
         connection = http.client.HTTPConnection("127.0.0.1", self._port, timeout=self._timeout)
         try:
-            connection.request(method, path, body=body, headers=headers or {})
+            connection.request(method, path, body=body, headers=merged)
             raw = connection.getresponse()
             raw_headers = [(key.lower(), value) for key, value in raw.getheaders()]
-            return Response(
+            response = Response(
                 status=raw.status,
                 body=raw.read().decode("utf-8", errors="replace"),
                 headers=dict(raw_headers),
                 cookies=[value for key, value in raw_headers if key == "set-cookie"],
             )
+            self._store(response)
+            return response
         finally:
             connection.close()
 
@@ -124,7 +140,7 @@ def login_director(port: int, token: str = DIRECTOR_TOKEN) -> str:
         {"director_token": token, "csrf_token": token_field},
     )
     assert response.status == 302, f"director login failed: {response.status}"
-    return response.cookies[0].split(";", 1)[0]
+    return client._header()
 
 
 def login_tenant(port: int, email: str, password: str) -> str:
@@ -138,7 +154,7 @@ def login_tenant(port: int, email: str, password: str) -> str:
     )
     assert response.status == 302, f"tenant login failed: {response.status}"
     # Two cookies are set (tenant id and session token); send both.
-    return "; ".join(cookie.split(";", 1)[0] for cookie in response.cookies)
+    return client._header()
 
 
 def make_tenant(env, email: str, password: str, role: str = "director"):
@@ -226,9 +242,14 @@ def test_login_throttle_is_per_account_not_per_ip(env) -> None:
     token_field = csrf_from(page.body)
 
     def attempt(value: str) -> int:
-        return client.form(
+        # A fresh visitor per attempt: the login POST is bound to the cookie
+        # of the /login that issued its token, exactly like a browser.
+        visitor = Client(env["port"])
+        page = visitor.request("GET", "/login")
+        assert page.status == 200, page.body[:120]
+        return visitor.form(
             "POST", "/login",
-            {"director_token": value, "csrf_token": token_field},
+            {"director_token": value, "csrf_token": csrf_from(page.body)},
         ).status
 
     # Ten wrong attempts for this credential, then the next one is throttled.

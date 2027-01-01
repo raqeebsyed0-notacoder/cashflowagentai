@@ -45,6 +45,7 @@ class Response:
     status: int
     body: str
     headers: dict[str, str]
+    set_cookies: tuple[str, ...] = ()
 
 
 class ProbeClient:
@@ -52,6 +53,15 @@ class ProbeClient:
 
     def __init__(self, port: int) -> None:
         self.port = port
+        self.cookies: dict[str, str] = {}
+
+    def _cookie_header(self) -> str:
+        return "; ".join(f"{name}={value}" for name, value in self.cookies.items())
+
+    def _store_cookies(self, response: Response) -> None:
+        for raw in response.set_cookies:
+            name, _, value = raw.partition("=")
+            self.cookies[name.strip()] = value.split(";", 1)[0]
 
     def request(
         self,
@@ -60,16 +70,26 @@ class ProbeClient:
         body: bytes | None = None,
         headers: dict[str, str] | None = None,
     ) -> Response:
+        merged = dict(headers or {})
+        if "Cookie" not in merged:
+            cookie = self._cookie_header()
+            if cookie:
+                merged["Cookie"] = cookie
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
-            conn.request(method, path, body=body, headers=headers or {})
+            conn.request(method, path, body=body, headers=merged)
             raw = conn.getresponse()
             text = raw.read().decode("utf-8", errors="replace")
-            return Response(
+            response = Response(
                 status=raw.status,
                 body=text,
                 headers={k.lower(): v for k, v in raw.getheaders()},
+                set_cookies=tuple(
+                    v for k, v in raw.getheaders() if k.lower() == "set-cookie"
+                ),
             )
+            self._store_cookies(response)
+            return response
         finally:
             conn.close()
 
@@ -107,7 +127,10 @@ class ProbeClient:
         assert response.status == 302, f"login failed: {response.status} {response.body[:120]}"
         set_cookie = response.headers.get("set-cookie", "")
         assert set_cookie, "login must set a session cookie"
-        return set_cookie.split(";", 1)[0]
+        # The pre-session cookie and the session cookie both travel with the
+        # client: the login POST is bound to the former, the pages to the
+        # latter.
+        return self._cookie_header()
 
     def csrf_token(self, cookie: str) -> str:
         page = self.request("GET", f"/approval/{web.sample_invoice().id}", headers={"Cookie": cookie})

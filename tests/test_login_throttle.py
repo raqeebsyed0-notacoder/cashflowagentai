@@ -78,11 +78,18 @@ def call(port, method, path, body=None, form=False, cookie=None):
 
 
 def login_csrf(port):
-    status, body, _ = call(port, "GET", "/login")
+    """GET /login and return (token, the visitor cookie it was issued to).
+
+    The login POST is bound to the visitor's pre-session cookie, so the
+    caller has to send that cookie with the token.
+    """
+    status, body, cookies = call(port, "GET", "/login")
     assert status == 200, status
     match = re.search(r'name="csrf_token" value="([^"]+)"', body)
     assert match, body
-    return match.group(1)
+    visitor = next((c for c in cookies if c.startswith("qafloor_visit=")), None)
+    assert visitor, "GET /login must issue the pre-session cookie"
+    return match.group(1), visitor
 
 
 def make_user(env, email, password):
@@ -98,10 +105,11 @@ def make_user(env, email, password):
 
 
 def login(port, email, password):
+    token, visitor = login_csrf(port)
     return call(
         port, "POST", "/login",
-        {"email": email, "password": password, "csrf_token": login_csrf(port)},
-        form=True,
+        {"email": email, "password": password, "csrf_token": token},
+        form=True, cookie=visitor,
     )
 
 
@@ -125,10 +133,11 @@ def test_login_throttle_is_per_account_not_per_shared_ip(env):
     assert cookies
 
     # And the director is not locked by tenant failures either.
+    token, visitor = login_csrf(port)
     status, _, cookies = call(
         port, "POST", "/login",
-        {"director_token": DIRECTOR_TOKEN, "csrf_token": login_csrf(port)},
-        form=True,
+        {"director_token": DIRECTOR_TOKEN, "csrf_token": token},
+        form=True, cookie=visitor,
     )
     assert status == 302, status
     assert cookies
@@ -174,11 +183,12 @@ def test_login_throttle_does_not_leak_between_director_and_tenant(env):
     # Hammer the director token with wrong guesses. Those are their own
     # buckets, so the real director credential is unaffected.
     for attempt in range(10):
+        token, visitor = login_csrf(port)
         status, _, _ = call(
             port, "POST", "/login",
             {"director_token": f"wrong-{attempt}",
-             "csrf_token": login_csrf(port)},
-            form=True,
+             "csrf_token": token},
+            form=True, cookie=visitor,
         )
         assert status == 401, status
 
@@ -189,10 +199,11 @@ def test_login_throttle_does_not_leak_between_director_and_tenant(env):
 
     # The real director credential still works; wrong guesses never touched
     # its bucket.
+    token, visitor = login_csrf(port)
     status, _, cookies = call(
         port, "POST", "/login",
-        {"director_token": DIRECTOR_TOKEN, "csrf_token": login_csrf(port)},
-        form=True,
+        {"director_token": DIRECTOR_TOKEN, "csrf_token": token},
+        form=True, cookie=visitor,
     )
     assert status == 302, status
     assert cookies

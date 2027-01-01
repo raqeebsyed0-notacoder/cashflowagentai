@@ -376,14 +376,32 @@ class Probe:
 
     def __init__(self, port: int) -> None:
         self.port = port
+        self.cookies: dict[str, str] = {}
+
+    def _header(self) -> str:
+        return "; ".join(f"{name}={value}" for name, value in self.cookies.items())
+
+    def _store(self, response: Response) -> None:
+        for raw in response.headers.get("set-cookie", "").split(", "):
+            if "=" not in raw:
+                continue
+            name, _, value = raw.partition("=")
+            self.cookies[name.strip()] = value.split(";", 1)[0]
 
     def request(self, method: str, path: str, body: bytes | None = None, headers: dict | None = None) -> Response:
+        merged = dict(headers or {})
+        if "Cookie" not in merged:
+            cookie = self._header()
+            if cookie:
+                merged["Cookie"] = cookie
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         try:
-            conn.request(method, path, body=body, headers=headers or {})
+            conn.request(method, path, body=body, headers=merged)
             raw = conn.getresponse()
-            return Response(raw.status, raw.read().decode("utf-8", errors="replace"),
+            response = Response(raw.status, raw.read().decode("utf-8", errors="replace"),
                             {k.lower(): v for k, v in raw.getheaders()})
+            self._store(response)
+            return response
         finally:
             conn.close()
 
@@ -401,7 +419,7 @@ class Probe:
                             {"director_token": PROBE_TOKEN,
                              "csrf_token": match.group(1)})
         assert response.status == 302, f"login failed: {response.status}"
-        return response.headers["set-cookie"].split(";", 1)[0]
+        return self._header()
 
     def csrf(self, cookie: str) -> str:
         page = self.request("GET", "/review/expansion-director", headers={"Cookie": cookie})

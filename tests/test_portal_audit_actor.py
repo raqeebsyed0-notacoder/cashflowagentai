@@ -24,15 +24,22 @@ CSRF_RE = re.compile(r'name="csrf_token" value="([0-9a-f]+)"')
 
 
 def login_csrf(port):
-    """GET /login and return its CSRF token (the app session token)."""
+    """GET /login and return (token, the visitor cookie it was issued to).
+
+    The login POST is bound to the visitor's pre-session cookie.
+    """
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     conn.request("GET", "/login")
     resp = conn.getresponse()
     body = resp.read().decode("utf-8")
+    set_cookie = resp.getheader("Set-Cookie") or ""
     assert resp.status == 200, body
     match = CSRF_RE.search(body)
     assert match, "the sign-in page must carry a csrf_token field"
-    return match.group(1)
+    visitor = set_cookie.split(";", 1)[0]
+    assert visitor.startswith("qafloor_visit="), f"no pre-session cookie: {set_cookie!r}"
+    conn.close()
+    return match.group(1), visitor
 
 
 @pytest.fixture()
@@ -259,10 +266,11 @@ def test_tenant_send_audit_carries_actor(env):
 def test_shared_director_row_is_labelled_not_fabricated(env):
     alpha = next(t for t in env["tenants"] if t["email"] == "alpha@example.com")
     pack = prepare(env["port"], OPERATOR_TOKEN)  # operator session, default state
+    token, visitor = login_csrf(env["port"])
     status, _, set_cookie = call(
         env["port"], "POST", "/login",
-        {"director_token": DIRECTOR_TOKEN, "csrf_token": login_csrf(env["port"])},
-        form=True,
+        {"director_token": DIRECTOR_TOKEN, "csrf_token": token},
+        form=True, headers={"Cookie": visitor},
     )
     assert status == 302
     director_cookie = set_cookie.split(";")[0]

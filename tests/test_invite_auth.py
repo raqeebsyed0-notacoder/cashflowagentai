@@ -83,18 +83,26 @@ def call(port, method, path, body=None, form=False, cookie=None):
 
 
 def login_csrf(port):
-    status, body, _ = call(port, "GET", "/login")
+    """GET /login and return (token, the visitor cookie it was issued to).
+
+    The login POST is bound to the visitor's pre-session cookie, so the
+    caller sends that cookie with the token.
+    """
+    status, body, cookies = call(port, "GET", "/login")
     assert status == 200, status
     match = re.search(r'name="csrf_token" value="([^"]+)"', body)
     assert match, body
-    return match.group(1)
+    visitor = next((c for c in cookies if c.startswith("qafloor_visit=")), None)
+    assert visitor, "GET /login must issue the pre-session cookie"
+    return match.group(1), visitor
 
 
 def login_director(port):
+    token, visitor = login_csrf(port)
     status, _, cookies = call(
         port, "POST", "/login",
-        {"director_token": DIRECTOR_TOKEN, "csrf_token": login_csrf(port)},
-        form=True,
+        {"director_token": DIRECTOR_TOKEN, "csrf_token": token},
+        form=True, cookie=visitor,
     )
     assert status == 302, status
     return "; ".join(cookies)
@@ -155,19 +163,21 @@ def test_accept_with_password_then_login(env):
     assert len(salt) == 32 and len(digest) == 64
 
     # A wrong password is refused and a correct one signs in.
+    token, visitor = login_csrf(port)
     status, _, _ = call(
         port, "POST", "/login",
         {"email": "guest@example.com", "password": "wrong-password",
-         "csrf_token": login_csrf(port)},
-        form=True,
+         "csrf_token": token},
+        form=True, cookie=visitor,
     )
     assert status == 401
 
+    token, visitor = login_csrf(port)
     status, _, cookies = call(
         port, "POST", "/login",
         {"email": "guest@example.com", "password": PASSWORD,
-         "csrf_token": login_csrf(port)},
-        form=True,
+         "csrf_token": token},
+        form=True, cookie=visitor,
     )
     assert status == 302, status
     assert len(cookies) == 2
@@ -284,11 +294,12 @@ def test_login_uses_live_tenant_when_email_reused(env):
     finally:
         store.close()
 
+    token, visitor = login_csrf(port)
     status, _, cookies = call(
         port, "POST", "/login",
         {"email": "shared@example.com", "password": PASSWORD,
-         "csrf_token": login_csrf(port)},
-        form=True,
+         "csrf_token": token},
+        form=True, cookie=visitor,
     )
     assert status == 302, status
     tenant_cookie = next(

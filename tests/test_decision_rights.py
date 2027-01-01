@@ -370,14 +370,21 @@ def test_qa_cannot_approve_through_the_agent_bridge(env):
 
 def login_staff(env):
     """Sign in with the shared Qafloor director credential (no tenant session)."""
-    status, body, _ = call(env["port"], "GET", "/login")
-    assert status == 200, body
+    conn = http.client.HTTPConnection("127.0.0.1", env["port"], timeout=10)
+    conn.request("GET", "/login")
+    resp = conn.getresponse()
+    body = resp.read().decode("utf-8")
+    set_cookie = resp.getheader("Set-Cookie") or ""
+    assert resp.status == 200, body
     match = CSRF_RE.search(body)
     assert match, body
+    visitor = set_cookie.split(";", 1)[0]
+    assert visitor.startswith("qafloor_visit="), f"no pre-session cookie: {set_cookie!r}"
+    conn.close()
     status, _, set_cookie = call(
         env["port"], "POST", "/login",
         {"director_token": DIRECTOR_TOKEN, "csrf_token": match.group(1)},
-        form=True,
+        form=True, cookie=visitor,
     )
     assert status == 302, status
     return set_cookie.split(";")[0]

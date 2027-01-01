@@ -48,17 +48,21 @@ def call(room, method, path, body=None, cookie=None):
 
 
 def login_csrf(room):
-    status, body, _ = call(room, "GET", "/login")
+    """GET /login and return (token, the visitor cookie it was issued to)."""
+    status, body, set_cookie = call(room, "GET", "/login")
     assert status == 200, body
     match = re.search(r'name="csrf_token" value="([0-9a-f]+)"', body)
     assert match, body
-    return match.group(1)
+    visitor = set_cookie.split(";", 1)[0]
+    assert visitor.startswith("qafloor_visit="), f"no pre-session cookie: {set_cookie!r}"
+    return match.group(1), visitor
 
 
 def login(room):
+    token, visitor = login_csrf(room)
     status, _, set_cookie = call(room, "POST", "/login",
                                  {"director_token": "test-director-token",
-                                  "csrf_token": login_csrf(room)})
+                                  "csrf_token": token}, cookie=visitor)
     assert status == 302
     return set_cookie.split(";")[0]
 
@@ -212,14 +216,17 @@ def test_reset_clears_state(room):
 
 def test_login_redirects_to_room(room):
     conn = http.client.HTTPConnection("127.0.0.1", room["port"], timeout=10)
-    status, body, _ = call(room, "GET", "/login")
+    status, body, set_cookie = call(room, "GET", "/login")
     assert status == 200, body
     match = re.search(r'name="csrf_token" value="([0-9a-f]+)"', body)
     assert match, body
+    visitor = set_cookie.split(";", 1)[0]
+    assert visitor.startswith("qafloor_visit="), f"no pre-session cookie: {set_cookie!r}"
     conn.request("POST", "/login",
                  body=urlencode({"director_token": "test-director-token",
                                  "csrf_token": match.group(1)}),
-                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+                 headers={"Content-Type": "application/x-www-form-urlencoded",
+                          "Cookie": visitor})
     resp = conn.getresponse()
     resp.read()
     assert resp.status == 302

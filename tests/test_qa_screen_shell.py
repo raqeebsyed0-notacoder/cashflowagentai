@@ -35,6 +35,11 @@ def live(tmp_path, monkeypatch):
         server.server_close()
 
 
+# The pre-session cookie from the last GET /login, so a POST carries the
+# cookie its token was issued to (the login POST is bound to it).
+_VISITOR_COOKIES: dict[int, str] = {}
+
+
 def get(port: int, path: str, headers: dict[str, str] | None = None) -> tuple[int, dict, str]:
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
@@ -42,19 +47,27 @@ def get(port: int, path: str, headers: dict[str, str] | None = None) -> tuple[in
         response = conn.getresponse()
         body = response.read().decode("utf-8", errors="replace")
         headers = {key.lower(): value for key, value in response.getheaders()}
+        if path == "/login":
+            for raw in response.getheaders():
+                if raw[0].lower() == "set-cookie" and raw[1].startswith("qafloor_visit="):
+                    _VISITOR_COOKIES[port] = raw[1].split(";", 1)[0]
         return response.status, headers, body
     finally:
         conn.close()
 
 
 def post_form(port: int, path: str, fields: dict[str, str]) -> tuple[int, dict, str]:
+    headers = {"Content-Type": "application/x-www-form-urlencoded"}
+    cookie = _VISITOR_COOKIES.get(port)
+    if cookie:
+        headers["Cookie"] = cookie
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         conn.request(
             "POST",
             path,
             urlencode(fields).encode("ascii"),
-            {"Content-Type": "application/x-www-form-urlencoded"},
+            headers,
         )
         response = conn.getresponse()
         body = response.read().decode("utf-8", errors="replace")
