@@ -30,6 +30,7 @@ from cashflow import mcp_server, qa_chat, tenant_brain
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
 from preflight_helpers import onboard
+from invite_flow import accept_invite, tenant_cookies
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
 _ACCEPTED: dict[tuple[int, str], str] = {}
@@ -179,22 +180,10 @@ class Client:
         if cached:
             self.cookie = cached
             return
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        try:
-            conn.request("POST", "/invite/accept",
-                         body=urlencode({"email": email, "token": token}).encode("ascii"),
-                         headers={"Content-Type": "application/x-www-form-urlencoded"})
-            response = conn.getresponse()
-            response.read()
-            assert response.status == 302, f"invite accept failed: {response.status}"
-            cookies = [
-                value.split(";")[0] for key, value in response.getheaders()
-                if key.lower() == "set-cookie"
-                and value.startswith(("qafloor_tenant_session=", "qafloor_tenant_id="))
-            ]
-            self.cookie = "; ".join(cookies)
-        finally:
-            conn.close()
+        status, _, cookies = accept_invite(self.port, email, token)
+        assert status == 302, f"invite accept failed: {status}"
+        self.cookie = tenant_cookies(cookies)
+        _ACCEPTED[(self.port, email)] = self.cookie
 
     def csrf(self, path: str = "/chat") -> str:
         status, page, _ = self.get(path)

@@ -30,6 +30,7 @@ import pytest
 from cashflow import telegram
 from cashflow.web import app as web_app
 from cashflow.tenancy import TenantStore
+from invite_flow import accept_invite, tenant_cookies
 
 TOKEN = "123456789:AAFabcdefghijklmnopqrstuvwxyz0123456789"
 TOKEN_OTHER = "987654321:BBFzyxwvutsrqponmlkjihgfedcba987654"
@@ -108,10 +109,7 @@ def call(port, method, path, body=None, headers=None, form=False):
 
 
 def accept(port, email, token):
-    status, _, _, cookies = call(
-        port, "POST", "/invite/accept",
-        {"email": email, "token": token}, form=True,
-    )
+    status, _, cookies = accept_invite(port, email, token)
     assert status == 302, status
     return cookies
 

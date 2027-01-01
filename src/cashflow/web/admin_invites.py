@@ -179,8 +179,13 @@ def invite_landing_page() -> str:
 
 
 def invite_accept_page(*, email: str = "", token: str = "",
-                      error: str | None = None) -> str:
-    """The /invite/accept sign-up page: set a password with a single-use link."""
+                      error: str | None = None, csrf_token: str = "") -> str:
+    """The /invite/accept sign-up page: set a password with a single-use link.
+
+    The form carries a CSRF token bound to the visitor's pre-session cookie,
+    so a POST driven from another site cannot accept the invite. The token is
+    rendered escaped and compared in constant time by the handler.
+    """
     parts = [
         '<section class="login-wrap">',
         '<p class="eyebrow">Invite</p>',
@@ -193,6 +198,7 @@ def invite_accept_page(*, email: str = "", token: str = "",
         parts.append(_notice(error, "notice--warn"))
     parts.append(
         '<form method="post" action="/invite/accept">'
+        '<input type="hidden" name="csrf_token" value="' + _esc(csrf_token) + '">'
         '<label for="email">Email</label>'
         f'<input id="email" name="email" type="email" autocomplete="username" '
         f'value="{_esc(email)}" required>'

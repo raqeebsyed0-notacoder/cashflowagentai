@@ -27,6 +27,7 @@ import pytest
 from cashflow import tenant_brain
 from cashflow.web import agent as agent_ui
 from cashflow.web import app as web_app
+from invite_flow import accept_invite, tenant_cookies
 from cashflow.tenancy import TenantStore
 
 SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills" / "cfo"
@@ -80,10 +81,7 @@ def call(port, method, path, body=None, headers=None, form=False):
 
 
 def accept(port, email, token):
-    status, _, _, cookies = call(
-        port, "POST", "/invite/accept",
-        {"email": email, "token": token}, form=True,
-    )
+    status, _, cookies = accept_invite(port, email, token)
     assert status == 302, status
     return cookies
 

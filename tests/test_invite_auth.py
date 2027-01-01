@@ -22,6 +22,8 @@ import pytest
 
 import cashflow.web.app as web_app
 from cashflow.tenancy import TenantStore
+from invite_flow import accept_invite as accept_invite_flow
+from invite_flow import tenant_cookies
 
 DIRECTOR_TOKEN = "test-director-token"
 PASSWORD = "correct-horse-battery"
@@ -108,12 +110,17 @@ def login_director(port):
     return "; ".join(cookies)
 
 
-def accept_invite(port, tenant, email, token, password=None):
-    body = {"email": email, "token": token}
-    if password is not None:
-        body["password"] = password
-        body["confirm"] = password
-    return call(port, "POST", "/invite/accept", body, form=True)
+def accept_invite(port, tenant, email, token, password=None,
+                  confirm=None):
+    """Accept through the real page flow (GET the page, then POST its token).
+
+    Returns (status, body, tenant cookie list). The caller asserts the status
+    it expects, so a refusal stays a refusal instead of being papered over.
+    """
+    status, body, cookies = accept_invite_flow(port, email, token, password, confirm)
+    tenant = [c for c in cookies.split("; ")
+              if c.startswith(("qafloor_tenant_session=", "qafloor_tenant_id="))]
+    return status, body, tenant
 
 
 def csrf_from(page: str) -> str:
@@ -195,11 +202,9 @@ def test_password_mismatch_does_not_consume_invite(env):
     tenant = env["tenant"]
     invite = env["store"].invite_user(tenant["id"], "mismatch@example.com", "viewer")
 
-    status, body, _ = call(
-        port, "POST", "/invite/accept",
-        {"email": "mismatch@example.com", "token": invite["token"],
-         "password": "first-password", "confirm": "second-password"},
-        form=True,
+    status, body, _ = accept_invite_flow(
+        port, "mismatch@example.com", invite["token"],
+        "first-password", "second-password",
     )
     assert status == 400
     assert "match" in body.lower()
@@ -217,11 +222,8 @@ def test_weak_password_rejected_and_token_still_valid(env):
     tenant = env["tenant"]
     invite = env["store"].invite_user(tenant["id"], "weak@example.com", "viewer")
 
-    status, body, _ = call(
-        port, "POST", "/invite/accept",
-        {"email": "weak@example.com", "token": invite["token"],
-         "password": "short", "confirm": "short"},
-        form=True,
+    status, body, _ = accept_invite_flow(
+        port, "weak@example.com", invite["token"], "short", "short",
     )
     assert status == 400
     assert "at least 8 characters" in body

@@ -1276,7 +1276,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- approval GET ----------------------------------------------------- #
     def handle_approval_get(self, invoice_id: str) -> None:
-        if not self._director_authenticated():
+        if not self._require_operator_only():
             return
 
         invoice = self.session.invoice
@@ -1341,7 +1341,8 @@ class Handler(BaseHTTPRequestHandler):
     def handle_approval_post(self, invoice_id: str) -> None:
         # Gate order: authentication, then CSRF, then input validation, and only
         # then the double-submit lock.  Nothing is mutated before all three pass.
-        if not self._director_authenticated():
+        # Operator-only: a tenant director is refused before the form is read.
+        if not self._require_operator_only():
             return
 
         form = self._read_form()
@@ -1385,36 +1386,10 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         # Re-render with the saved decision shown back to the manager.
-        if self._tenant_principal is not None:
-            # A tenant's decision goes into the tenant database audit, which
-            # is what /history reads for that tenant. The shared JSONL trail
-            # is the operator trail and is not shown to a tenant.
-            try:
-                from ..paths import tenant_db_path
-                from ..tenancy import TenantStore
-
-                store = TenantStore(tenant_db_path())
-                try:
-                    store.append_audit(
-                        self._tenant_principal["tenant_id"], "invoice.decision",
-                        actor=str(self._tenant_principal.get("user_id") or ""),
-                        details={
-                            "invoice_id": invoice_id,
-                            "decision": decision,
-                            "actor_email": str(self._tenant_principal.get("email") or ""),
-                            "actor_role": str(self._tenant_principal.get("role") or ""),
-                        },
-                    )
-                finally:
-                    store.close()
-            except Exception:
-                # The decision is saved, but the tenant's history must not
-                # claim a decision the database does not carry.
-                self._send(500, "<html><body><h1>500 history could not be updated</h1>"
-                               "<p>The decision was saved, but the tenant audit "
-                               "could not be written. Nothing was sent.</p>"
-                               "</body></html>")
-                return
+        # Tenant decisions do not land here: the route is operator-only, and a
+        # tenant's approval goes through /room/approve, which writes the tenant
+        # database audit that /history reads. Keeping this tenant branch would
+        # leave a second write path on a route that must be operator-only.
         self.handle_approval_get(invoice_id)
 
     # -- signed-in actor and decision history ------------------------------ #
@@ -1546,8 +1521,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- Director review GET --------------------------------------------- #
     def handle_review_get(self, path: str) -> None:
-        """Render the expansion decision review screen (authenticated only)."""
-        if not self._director_authenticated():
+        """Render the expansion decision review screen (operator only)."""
+        if not self._require_operator_only():
             return
         review = self.session.review
         scenario_id = path[len(REVIEW_PREFIX) + 1:] if path.startswith(REVIEW_PREFIX + "/") else ""
@@ -1565,8 +1540,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- Director review POST -------------------------------------------- #
     def handle_review_post(self, path: str) -> None:
-        """Record the Director's decision on the expansion recommendation."""
-        if not self._director_authenticated():
+        """Record the operator's decision on the expansion recommendation."""
+        if not self._require_operator_only():
             return
 
         form = self._read_form()
@@ -3109,6 +3084,30 @@ class Handler(BaseHTTPRequestHandler):
         self._send_401("Director sign-in required.", "/login", "Sign in as director")
         return False
 
+    def _require_operator_only(self) -> bool:
+        """Operator-only gate for shared review and approval data.
+
+        True only for the operator director cookie. A signed-in tenant is
+        refused 403: the request is authenticated, but it is not the operator,
+        and the tenant's own decisions live on /room/<action> and
+        /portal/<action>, which branch on the tenant principal. An anonymous
+        visitor is refused 401. Without this gate a tenant director could read
+        and decide the shared review session and the shared invoice, which is
+        cross-tenant privilege escalation.
+        """
+        if self._operator_director():
+            return True
+        if self._signed_in_tenant() is not None:
+            self._send(
+                403,
+                '<html><body><h1>403 forbidden</h1>'
+                '<p>Operator sign-in required. Tenant decisions are made on the '
+                'room pages.</p></body></html>',
+            )
+            return False
+        self._send_401("Director sign-in required.", "/login", "Sign in as director")
+        return False
+
     def _send_tenant_session(self, result: dict, location: str = "/room") -> None:
         """Set the tenant session cookie pair and redirect."""
         secure = "; Secure" if _cookie_secure() else ""
@@ -3231,11 +3230,29 @@ class Handler(BaseHTTPRequestHandler):
             store.close()
 
     def handle_invite_accept_get(self) -> None:
-        """GET /invite/accept: the sign-up page, prefilled from a shared link."""
+        """GET /invite/accept: the sign-up page, prefilled from a shared link.
+
+        Issues the pre-session cookie when the visitor has none and renders
+        that visitor's CSRF token, so the POST is bound to the browser that
+        opened the invite link. A token from another visitor's page does not
+        validate here.
+        """
         query = parse_qs(urlparse(self.path).query)
         email = query.get("email", [""])[0]
         token = query.get("token", [""])[0]
-        self._send(200, admin_invites.invite_accept_page(email=email, token=token))
+        visitor = self._cookie(VISITOR_COOKIE)
+        set_cookie: list[str] = []
+        if not visitor and not self._csrf_subject():
+            visitor = secrets.token_urlsafe(32)
+            set_cookie.append(_visitor_set_cookie(visitor))
+        csrf = self._csrf() or _csrf_token_for_subject("visit:" + visitor)
+        self._send(
+            200,
+            admin_invites.invite_accept_page(
+                email=email, token=token, csrf_token=csrf,
+            ),
+            cookies=set_cookie or None,
+        )
 
     def handle_invite_accept(self) -> None:
         """Invite onboarding: single-use token -> password -> session cookie."""
@@ -3245,6 +3262,11 @@ class Handler(BaseHTTPRequestHandler):
         if _rate_limited(f"invite:{self.client_address[0]}", 2000, 300):
             self._send(429, "<h1>429 rate limited</h1>"); return
         form = self._read_form()
+        # CSRF first, before the invite is validated or consumed: a cross-site
+        # POST must not reach the invite logic at all, and a token belonging to
+        # another visitor's page must not be accepted here.
+        if not self._csrf_valid(form):
+            return
         token = form.get("token", "")
         email = form.get("email", "")
         password = form.get("password")
@@ -3256,7 +3278,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(
                     400,
                     admin_invites.invite_accept_page(
-                        email=email, token=token,
+                        email=email, token=token, csrf_token=self._csrf(),
                         error="Passwords must be at least 8 characters and match.",
                     ),
                 )
@@ -3276,14 +3298,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(
                     400,
                     admin_invites.invite_accept_page(
-                        email=email, token=token, error=str(exc)),
+                        email=email, token=token, csrf_token=self._csrf(),
+                        error=str(exc)),
                 )
                 return
             except PermissionDenied:
                 self._send(
                     401,
                     admin_invites.invite_accept_page(
-                        email=email, token=token,
+                        email=email, token=token, csrf_token=self._csrf(),
                         error="That invite was issued to a different email address."),
                 )
                 return
@@ -3291,7 +3314,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(
                     401,
                     admin_invites.invite_accept_page(
-                        email=email, token=token,
+                        email=email, token=token, csrf_token=self._csrf(),
                         error="This invite has expired."),
                 )
                 return
@@ -3299,7 +3322,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(
                     401,
                     admin_invites.invite_accept_page(
-                        email=email, token=token,
+                        email=email, token=token, csrf_token=self._csrf(),
                         error="This invite is invalid, already used, or expired."),
                 )
                 return
@@ -3307,7 +3330,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(
                     401,
                     admin_invites.invite_accept_page(
-                        email=email, token=token,
+                        email=email, token=token, csrf_token=self._csrf(),
                         error="This invite cannot be used right now."),
                 )
                 return

@@ -17,6 +17,7 @@ import pytest
 
 import cashflow.web.app as web_app
 from cashflow.tenancy import TenantStore
+from invite_flow import accept_invite, tenant_cookies
 
 DIRECTOR_TOKEN = "throttle-director-token"
 PASSWORD = "correct-horse-battery"
@@ -95,11 +96,8 @@ def login_csrf(port):
 def make_user(env, email, password):
     tenant = env["tenant"]
     invite = env["store"].invite_user(tenant["id"], email, "viewer")
-    status, _, _ = call(
-        env["port"], "POST", "/invite/accept",
-        {"email": email, "token": invite["token"],
-         "password": password, "confirm": password},
-        form=True,
+    status, _, _ = accept_invite(
+        env["port"], email, invite["token"], password,
     )
     assert status == 302, status
 

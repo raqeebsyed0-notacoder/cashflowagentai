@@ -289,55 +289,90 @@ def test_tenant_lockout_does_not_touch_another_tenant(env) -> None:
     assert attempt("open@example.com", "open-password-456") == 302
 
 
+def _prepare_pack(port: int, session_token: str, tenant_id: str) -> str:
+    """Let the agent prepare a pack for the tenant. Preparing is not approving."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+    try:
+        connection.request(
+            "POST", "/agent/prepare",
+            body=json.dumps({"action_id": "confirm_payment_date"}),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {session_token}",
+                "X-Tenant-Id": tenant_id,
+            },
+        )
+        response = connection.getresponse()
+        text = response.read().decode("utf-8", errors="replace")
+        assert response.status == 200, text[:300]
+        return json.loads(text)["pack_id"]
+    finally:
+        connection.close()
+
+
+def _tenant_session_token(cookie: str) -> str:
+    return cookie.split("qafloor_tenant_session=")[1].split(";")[0]
+
+
 def test_tenant_approval_records_its_own_email(env) -> None:
-    make_tenant(env, TENANT_EMAIL, TENANT_PASSWORD)
+    """A tenant director approves on their own room; /approval stays operator-only."""
+    tenant = make_tenant(env, TENANT_EMAIL, TENANT_PASSWORD)
     client = Client(env["port"])
     cookie = login_tenant(env["port"], TENANT_EMAIL, TENANT_PASSWORD)
     invoice_id = web.Handler.session.invoice.id
 
-    page = client.request("GET", f"/approval/{invoice_id}", headers={"Cookie": cookie})
-    assert page.status == 200
-    token = csrf_from(page.body)
+    # The shared operator screen is refused to the tenant: 403, no invoice data.
+    refused = client.request("GET", f"/approval/{invoice_id}", headers={"Cookie": cookie})
+    assert refused.status == 403, refused.body[:300]
+    assert TENANT_EMAIL not in refused.body
+    assert "Approve" not in refused.body
 
-    # The form tries to name a different approver; the signed-in tenant must win.
-    response = client.form(
-        "POST", f"/approval/{invoice_id}",
-        {"decision": "approve", "by": SPOOFED_BY, "csrf_token": token},
+    # The tenant's own approval path still works, and the form's name is ignored.
+    pack_id = _prepare_pack(env["port"], _tenant_session_token(cookie), tenant["id"])
+    page = client.request("GET", "/portal", headers={"Cookie": cookie})
+    assert page.status == 200, page.body[:300]
+    token = csrf_from(page.body)
+    approved = client.form(
+        "POST", "/room/approve",
+        {"pack_id": pack_id, "by": SPOOFED_BY, "csrf_token": token},
         headers={"Cookie": cookie},
     )
-    assert response.status == 200, response.status
-    assert "Decision saved:" in response.body, "the approval must be saved"
+    assert approved.status == 200, approved.body[:300]
+    assert "Approved" in approved.body, approved.body[:300]
 
-    saved = client.request("GET", f"/approval/{invoice_id}", headers={"Cookie": cookie})
-    assert saved.status == 200
-    assert TENANT_EMAIL in saved.body, "the saved decision must name the signed-in tenant"
-    assert SPOOFED_BY not in saved.body, "the client-supplied approver must be ignored"
-
-    persisted = json.loads(env["approvals"].read_text())
-    assert persisted[invoice_id]["approved_by"] == TENANT_EMAIL
-    assert persisted[invoice_id]["approved_by_email"] == TENANT_EMAIL
+    # The operator's shared invoice was not decided by the tenant.
+    persisted_path = env["approvals"]
+    persisted = json.loads(persisted_path.read_text()) if persisted_path.exists() else {}
+    assert invoice_id not in persisted, f"tenant decided the shared invoice: {persisted}"
 
 
 def test_history_lists_decisions_with_actor(env) -> None:
-    make_tenant(env, TENANT_EMAIL, TENANT_PASSWORD)
+    """A tenant's own approval appears in their history, from their own room."""
+    tenant = make_tenant(env, TENANT_EMAIL, TENANT_PASSWORD)
     client = Client(env["port"])
     tenant_cookie = login_tenant(env["port"], TENANT_EMAIL, TENANT_PASSWORD)
     invoice_id = web.Handler.session.invoice.id
 
-    page = client.request("GET", f"/approval/{invoice_id}", headers={"Cookie": tenant_cookie})
+    refused = client.request("GET", f"/approval/{invoice_id}",
+                           headers={"Cookie": tenant_cookie})
+    assert refused.status == 403, refused.body[:300]
+
+    pack_id = _prepare_pack(env["port"], _tenant_session_token(tenant_cookie),
+                          tenant["id"])
+    page = client.request("GET", "/portal", headers={"Cookie": tenant_cookie})
+    assert page.status == 200, page.body[:300]
     token = csrf_from(page.body)
-    saved = client.form(
-        "POST", f"/approval/{invoice_id}",
-        {"decision": "approve", "csrf_token": token},
+    approved = client.form(
+        "POST", "/room/approve",
+        {"pack_id": pack_id, "csrf_token": token},
         headers={"Cookie": tenant_cookie},
     )
-    assert saved.status == 200, saved.status
-    assert "Decision saved:" in saved.body, "the approval must be saved"
+    assert approved.status == 200, approved.body[:300]
 
     history = client.request("GET", "/history", headers={"Cookie": tenant_cookie})
     assert history.status == 200, history.status[:120]
     assert TENANT_EMAIL in history.body, "the history must name the approver"
-    assert invoice_id in history.body, "the history must list the subject"
+    assert pack_id in history.body, "the history must list the subject"
     assert "Approved" in history.body
 
     # An anonymous visitor cannot read it.

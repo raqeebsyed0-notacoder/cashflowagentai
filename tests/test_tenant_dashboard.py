@@ -19,6 +19,7 @@ from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
 from cashflow.web import dashboard as dashboard_ui
 from preflight_helpers import onboard_cookie
+from invite_flow import accept_invite, tenant_cookies
 
 
 class _Buttons(HTMLParser):
@@ -90,15 +91,9 @@ def call(port, method, path, body=None, headers=None):
 
 
 def accept(port, email, token):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
-    conn.request("POST", "/invite/accept", body=urlencode({"email": email, "token": token}),
-                 headers={"Content-Type": "application/x-www-form-urlencoded"})
-    r = conn.getresponse()
-    r.read()
-    cookies = [v.split(";")[0] for k, v in r.getheaders() if k.lower() == "set-cookie"]
-    conn.close()
-    assert r.status == 302, r.status
-    return "; ".join(cookies)
+    status, _, cookies = accept_invite(port, email, token)
+    assert status == 302, status
+    return tenant_cookies(cookies)
 
 
 def _csrf(html: str) -> str:

@@ -6,6 +6,7 @@ import pytest
 from cashflow import qa_chat, tenant_brain
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
+from invite_flow import accept_invite, tenant_cookies
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
@@ -65,14 +66,9 @@ def call_full(port, method, path, body=None, headers=None, form=False):
 
 def accept(port, email, token):
     # getheaders loses second Set-Cookie via getheader in this helper; parse via raw
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    conn.request("POST", "/invite/accept", body=urlencode({"email": email, "token": token}),
-                 headers={"Content-Type": "application/x-www-form-urlencoded"})
-    r = conn.getresponse(); r.read()
-    cookies = [v.split(";")[0] for k, v in r.getheaders() if k.lower() == "set-cookie"]
-    conn.close()
-    assert r.status == 302, r.status
-    return "; ".join(cookies)
+    status, _, cookies = accept_invite(port, email, token)
+    assert status == 302, status
+    return tenant_cookies(cookies)
 
 def test_two_tenant_isolation_and_bridge_quota(env):
     port, ((tid_a, email_a, tok_a), (tid_b, email_b, tok_b)) = env
@@ -98,8 +94,7 @@ def test_two_tenant_isolation_and_bridge_quota(env):
     status, body_b, _ = call(port, "GET", "/portal", headers={"Cookie": cookie_b})
     assert status == 200 and pack_id not in body_b
     # Invite reuse refused, wrong email refused
-    status, _, _ = call(port, "POST", "/invite/accept",
-        {"email": email_a, "token": tok_a}, form=True)
+    status, _, _ = accept_invite(port, email_a, tok_a)
     assert status == 401
 
 

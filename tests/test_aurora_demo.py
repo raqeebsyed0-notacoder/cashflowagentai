@@ -16,6 +16,7 @@ import pytest
 from cashflow import mcp_server, qa_chat
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
+from invite_flow import accept_invite, tenant_cookies
 
 
 def _call(port, method, path, body=None, cookie=None):
@@ -67,11 +68,7 @@ def env(tmp_path, monkeypatch):
 
 
 def _accept(port, email, token):
-    status, _, _, cookies = _call(
-        port, "POST", "/invite/accept",
-        {"email": email, "token": token,
-         "password": "demo-password-123", "confirm": "demo-password-123"},
-    )
+    status, _, cookies = accept_invite(port, email, token, "demo-password-123")
     assert status == 302, status
     return cookies
 

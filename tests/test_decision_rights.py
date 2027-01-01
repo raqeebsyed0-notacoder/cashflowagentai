@@ -29,6 +29,7 @@ import pytest
 
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
+from invite_flow import accept_invite, tenant_cookies
 
 DIRECTOR_TOKEN = "test-director-token"
 AGENT_TOKEN = "test-agent-token"
@@ -93,9 +94,7 @@ def call(port, method, path, body=None, cookie=None, headers=None, form=False):
 
 def accept(port, user):
     """Accept an invite and return the tenant session cookies."""
-    status, _, cookies = call(port, "POST", "/invite/accept",
-                             {"email": user["email"], "token": user["invite"]},
-                             form=True)
+    status, _, cookies = accept_invite(port, user["email"], user["invite"])
     assert status == 302, status
     return cookies
 

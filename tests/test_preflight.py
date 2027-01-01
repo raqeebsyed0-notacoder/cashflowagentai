@@ -29,6 +29,7 @@ import pytest
 from cashflow import mcp_server, preflight, qa_chat
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
+from invite_flow import accept_invite, tenant_cookies
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
 VALID = preflight.TEMPLATE_CSV
@@ -98,21 +99,9 @@ class Client:
         return self.request("GET", path)
 
     def accept(self, email: str, token: str) -> None:
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        try:
-            conn.request("POST", "/invite/accept",
-                         body=urlencode({"email": email, "token": token}).encode("ascii"),
-                         headers={"Content-Type": "application/x-www-form-urlencoded"})
-            response = conn.getresponse()
-            response.read()
-            assert response.status == 302, "invite accept failed"
-            self.cookie = "; ".join(
-                value.split(";")[0] for key, value in response.getheaders()
-                if key.lower() == "set-cookie"
-                and value.startswith(("qafloor_tenant_session=", "qafloor_tenant_id="))
-            )
-        finally:
-            conn.close()
+        status, _, cookies = accept_invite(self.port, email, token)
+        assert status == 302, "invite accept failed"
+        self.cookie = tenant_cookies(cookies)
 
     def csrf(self, path: str = "/chat") -> str:
         status, page, _ = self.get(path)

@@ -21,7 +21,8 @@ from __future__ import annotations
 import http.client
 import threading
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
+from invite_flow import accept_invite, tenant_cookies
 
 import pytest
 
@@ -144,13 +145,18 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 def sign_up(port: int, store: TenantStore, tenant_id: str, email: str,
             password: str) -> Client:
-    """Invite, accept the invite, then sign in with the email and password."""
+    """Invite, accept the invite through the page flow, then sign in."""
     invite = store.invite_user(tenant_id, email, "viewer")
     client = Client(port)
+    status, body, _ = client.get(
+        f"/invite/accept?email={quote(email)}&token={quote(invite['token'])}"
+    )
+    assert status == 200, f"invite page failed: {status}"
     status, _, _ = client.post_form(
         "/invite/accept",
         {"email": email, "token": invite["token"],
-         "password": password, "confirm": password},
+         "password": password, "confirm": password,
+         "csrf_token": csrf_from(body)},
     )
     assert status == 302, f"invite acceptance failed: {status}"
     client.login(email=email, password=password)

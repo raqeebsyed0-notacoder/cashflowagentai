@@ -18,6 +18,7 @@ import pytest
 from cashflow import mcp_server
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
+from invite_flow import accept_invite, tenant_cookies
 from cashflow.web.app import DISCLAIMER_LINE
 
 DISCLAIMER = (
@@ -107,10 +108,9 @@ def call(port: int, method: str, path: str, body=None, cookie: str | None = None
 
 
 def accept(port: int, email: str, token: str) -> str:
-    status, _, cookies = call(port, "POST", "/invite/accept",
-                             {"email": email, "token": token})
+    status, _, cookies = accept_invite(port, email, token)
     assert status == 302, status
-    assert cookies, "invite acceptance set no session cookies"
+    assert tenant_cookies(cookies), "invite acceptance set no session cookies"
     return cookies
 
 

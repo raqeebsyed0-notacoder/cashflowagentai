@@ -16,6 +16,7 @@ import pytest
 
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
+from invite_flow import accept_invite, tenant_cookies
 
 CSV_OK = (
     "date,description,amount,currency,type,vat\n"
@@ -78,20 +79,9 @@ def call(port, method, path, body=None, headers=None):
 
 
 def accept(port, email, token):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
-    conn.request(
-        "POST",
-        "/invite/accept",
-        body=urlencode({"email": email, "token": token}),
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-    )
-    response = conn.getresponse()
-    response.read()
-    cookies = [value.split(";")[0] for key, value in response.getheaders()
-               if key.lower() == "set-cookie"]
-    conn.close()
-    assert response.status == 302, response.status
-    return "; ".join(cookies)
+    status, _, cookies = accept_invite(port, email, token)
+    assert status == 302, status
+    return tenant_cookies(cookies)
 
 
 def multipart(fields, filename, content):

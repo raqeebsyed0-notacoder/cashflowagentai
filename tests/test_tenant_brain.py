@@ -24,6 +24,7 @@ from cryptography.fernet import Fernet
 from cashflow import qa_model, qa_worker, tenant_brain
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
+from invite_flow import accept_invite, tenant_cookies
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
 
@@ -150,10 +151,9 @@ def call(port, method, path, body=None, headers=None, form=False):
 
 
 def accept(port, email, token):
-    status, _, cookies = call(port, "POST", "/invite/accept",
-                             {"email": email, "token": token}, form=True)
+    status, _, cookies = accept_invite(port, email, token)
     assert status == 302, status
-    return "; ".join(cookies)
+    return cookies
 
 
 def session_token(cookies: str) -> str:

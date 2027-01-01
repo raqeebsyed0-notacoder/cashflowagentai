@@ -25,6 +25,7 @@ import pytest
 
 from cashflow.tenancy import TenantStore
 from cashflow.web import app as web_app
+from invite_flow import accept_invite, tenant_cookies
 
 
 @pytest.fixture()
@@ -63,19 +64,9 @@ class Client:
             conn.close()
 
     def accept(self, token: str) -> None:
-        status, headers, _ = self.request(
-            "POST", "/invite/accept",
-            urlencode({"token": token, "email": "owner@example.com"}).encode(),
-            {"Content-Type": "application/x-www-form-urlencoded"})
+        status, _, cookies = accept_invite(self.port, "owner@example.com", token)
         assert status == 302, status
-        cookies = []
-        for name, value in headers:
-            if name.lower() == "set-cookie":
-                for part in value.split(";"):
-                    name, _, value = part.strip().partition("=")
-                    if name in ("qafloor_tenant_session", "qafloor_tenant_id"):
-                        cookies.append(f"{name}={value}")
-        self.cookies = "; ".join(cookies)
+        self.cookies = tenant_cookies(cookies)
 
     def get(self, path: str) -> tuple[int, bytes]:
         status, _headers, body = self.request(

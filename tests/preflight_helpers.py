@@ -13,6 +13,7 @@ import secrets
 from urllib.parse import urlencode
 
 from cashflow import preflight
+from invite_flow import accept_invite, tenant_cookies
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
 VALID_BASIS = preflight.TEMPLATE_CSV
@@ -72,19 +73,7 @@ def onboard_cookie(port: int, cookie: str, filename: str = "basis.csv",
 
 
 def accept_cookie(port: int, email: str, token: str) -> str:
-    """Accept an invite and return the tenant cookie string."""
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-    try:
-        conn.request("POST", "/invite/accept",
-                     body=urlencode({"email": email, "token": token}).encode("ascii"),
-                     headers={"Content-Type": "application/x-www-form-urlencoded"})
-        response = conn.getresponse()
-        response.read()
-        assert response.status == 302, "invite accept failed"
-        return "; ".join(
-            value.split(";")[0] for key, value in response.getheaders()
-            if key.lower() == "set-cookie"
-            and value.startswith(("qafloor_tenant_session=", "qafloor_tenant_id="))
-        )
-    finally:
-        conn.close()
+    """Accept an invite the way a browser does; return the tenant cookie string."""
+    status, _, cookies = accept_invite(port, email, token)
+    assert status == 302, "invite accept failed"
+    return tenant_cookies(cookies)
