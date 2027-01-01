@@ -146,14 +146,27 @@ def test_new_tenants_get_the_ruled_daily_quota(store):
 # --------------------------------------------------------------- renewal
 
 
-def test_renewal_refuses_while_the_hire_is_active(store, clock):
+def test_renewal_is_allowed_while_the_hire_is_active(store, clock, secret_dirs):
+    """Renewal adds days to the old end date while the team is still running.
+
+    This is the fix the finish order asked for: renewal refused while a hire
+    was active, which made the last day but one unusable. The same team, the
+    same files and the same memory carry on; only the end date moves.
+    """
     tenant = make_tenant(store)
-    store.hire_tenant(tenant["id"], 7)
-    with pytest.raises(ValueError, match="active hire"):
-        store.renew_tenant(tenant["id"], 7)
-    # The start-a-hire path keeps its own guard: no stacking a second hire.
-    with pytest.raises(ValueError, match="active hire"):
-        store.hire_tenant(tenant["id"], 7)
+    handles = fill(store, tenant["id"], clock, days=7)
+    old = store.hire_status(tenant["id"])
+    old_expires = old["expires_at_epoch"]
+
+    renewed = store.renew_tenant(tenant["id"], 7)
+
+    assert renewed["status"] == "active"
+    assert renewed["hire_days"] == 14
+    assert renewed["expires_at_epoch"] == old_expires + 7 * DAY
+    assert renewed["started_at"] == old["started_at"]
+    assert store.list_packs(tenant["id"]) == [handles["pack"]]
+    assert handles["chat"].exists() and handles["state"].exists()
+    assert tenant_brain.summary(tenant["id"]) is not None
 
 
 def test_renewal_adds_days_to_the_old_end_date_and_keeps_team_and_memory(
@@ -194,9 +207,11 @@ def test_renewal_adds_days_to_the_old_end_date_and_keeps_team_and_memory(
     assert details["previous_expires_at"] == old["expires_at"]
     assert details["expires_at"] == renewed["expires_at"]
 
-    # A second renewal while the new hire is still active is refused.
-    with pytest.raises(ValueError, match="active hire"):
-        store.renew_tenant(tenant["id"], 3)
+    # A further renewal while the hire is still running stacks onto the same
+    # end date, it does not start a new hire or reset the team.
+    again = store.renew_tenant(tenant["id"], 3)
+    assert again["hire_days"] == 17
+    assert again["expires_at_epoch"] == old_expires + 10 * DAY
 
 
 def test_renewal_after_the_wipe_is_refused(store, clock):

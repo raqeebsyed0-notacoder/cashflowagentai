@@ -688,8 +688,11 @@ class TenantStore:
                 raise TenantInactive("tenant is disabled")
             if tenant["kill_switch"]:
                 raise KillSwitchActive("tenant kill switch is on")
-            if hire["expires_at"] > now:
-                raise ValueError("tenant already has an active hire")
+            # Renewal is allowed while the hire is still running, not only
+            # after it expires. A customer who wants more days on the last
+            # day but one, or any time before the end, keeps the same team
+            # and the same memory: only the end date moves. A deleted tenant
+            # is still refused above, because its sandbox is gone.
             old_expires = hire["expires_at"]
             new_expires = old_expires + days * 86400
             total_days = hire["days"] + days
@@ -715,6 +718,31 @@ class TenantStore:
                                  "payment": "none"})
             return self.hire_status(tenant_id)
 
+    def create_owner(self, tenant_id: str, email: str) -> str:
+        """Add an owner user to a tenant with no password.
+
+        Used by the demo birth page and by tests. A real sign-up goes through
+        signup_tenant, which sets the password. Returns the user id.
+        """
+        email = str(email or "").strip().lower()
+        if not _EMAIL_RE.match(email):
+            raise ValueError("invalid email")
+        now = self._now()
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT id FROM users WHERE tenant_id = ? AND email = ?",
+                (tenant_id, email)).fetchone()
+            if row is not None:
+                return row[0]
+            user_id = uuid.uuid4().hex
+            self._conn.execute(
+                "INSERT INTO users (id, tenant_id, email, role, created_at)"
+                " VALUES (?, ?, ?, 'owner', ?)",
+                (user_id, tenant_id, email, now))
+            self._audit(tenant_id, "signup.owner_created", actor=user_id,
+                        details={"email": email})
+        return user_id
+
     def hire_status(self, tenant_id: str) -> dict:
         """Hire state for a tenant, including the day N-1 warning text."""
         with self._lock:
@@ -722,6 +750,110 @@ class TenantStore:
                                     self._tenant_row(tenant_id), self._now())
         state["notice"] = self.hire_notice(tenant_id)
         return state
+
+    # -- sign-up without an invite -------------------------------------------
+
+    def signup_tenant(self, name: str, email: str, password: str, days: int, *,
+                      billing: str = "test_sample",
+                      contact_email: str | None = None) -> dict:
+        """Create a tenant, its owner and an N-day hire in one call.
+
+        There is no invite and no operator step: the customer signs up with an
+        email and a password and is inside the portal immediately. The hire is
+        recorded as a labelled test/sample with no amount, no gateway and no
+        charge, exactly like the other hire paths in this build. ``days`` must
+        be one of the ruled catalogue plans (3, 7, 15 or 30).
+
+        Returns the tenant, the owner and a session token, plus the hire state.
+        """
+        if billing != "test_sample":
+            raise ValueError("only the labelled test/sample hire is supported; "
+                             "there is no payment path")
+        from .plans import PLAN_DAYS, plan_for_days
+
+        plan = plan_for_days(days)  # rejects anything that is not a ruled plan
+        if not isinstance(password, str) or len(password) < _PASSWORD_MIN_LENGTH:
+            raise ValueError(f"password must be at least {_PASSWORD_MIN_LENGTH} characters")
+        email = str(email or "").strip().lower()
+        if not _EMAIL_RE.match(email):
+            raise ValueError("invalid email")
+        name = str(name or "").strip()
+        if not name:
+            raise ValueError("company name must not be empty")
+        if contact_email is None:
+            contact_email = email
+        else:
+            contact_email = str(contact_email).strip().lower()
+            if not _EMAIL_RE.match(contact_email):
+                raise ValueError("contact_email must be a valid email address")
+        now = self._now()
+        tenant = self.create_tenant(name, daily_qa_quota=plan["daily_qa_questions"],
+                                  expires_at=now + days * 86400)
+        session_token = secrets.token_urlsafe(32)
+        user_id = uuid.uuid4().hex
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO users (id, tenant_id, email, role, created_at)"
+                " VALUES (?, ?, ?, 'owner', ?)",
+                (user_id, tenant["id"], email, now))
+            self._conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (_hash_password(password), user_id))
+            self._audit(tenant["id"], "signup.created", actor=user_id,
+                        details={"email": email, "days": days,
+                                 "price_aed": plan["price_aed"],
+                                 "plan": f"{days} days", "billing": billing})
+        with self._lock, self._conn:
+            session_id = self._insert_session(
+                tenant["id"], user_id, session_token, now + 12 * 3600)
+        hire = self.hire_tenant(tenant["id"], days, actor=user_id,
+                                billing=billing, contact_email=contact_email)
+        return {
+            "tenant": tenant,
+            "tenant_id": tenant["id"],
+            "user": {"id": user_id, "email": email, "role": "owner"},
+            "session_id": session_id,
+            "session_token": session_token,
+            "session_expires_at": _iso(now + 12 * 3600),
+            "hire": hire,
+            "plan": plan,
+        }
+
+    def simulate_clock(self, tenant_id: str, *, days_left: int = 1) -> dict:
+        """Demo only: move a demo hire so it ends in ``days_left`` days.
+
+        This is the "Simulated clock" control. It refuses any tenant that is
+        not marked demo, so it can never move a customer's hire. It rewrites
+        the start and the end date of that one hire, keeps the hire row and
+        everything in it, and records ``demo.clock`` in the audit.
+        """
+        if isinstance(days_left, bool) or not isinstance(days_left, int) or days_left < 1:
+            raise ValueError("days_left must be a positive int")
+        with self._lock, self._conn:
+            tenant = self._tenant_row(tenant_id)
+            hire = self._hire_row(tenant_id)
+            if hire is None:
+                raise NotFound(f"no hire for tenant {tenant_id}")
+            if not tenant["demo"]:
+                raise ValueError("the simulated clock only works on a demo tenant")
+            if tenant["deleted_at"] is not None:
+                raise ValueError("this tenant was deleted")
+            now = self._now()
+            total_days = max(1, int(round((hire["expires_at"] - hire["started_at"]) / 86400)))
+            started_at = now - (total_days - days_left) * 86400
+            expires_at = now + days_left * 86400
+            self._conn.execute(
+                "UPDATE hires SET started_at = ?, expires_at = ?, status = 'active'"
+                " WHERE tenant_id = ?",
+                (started_at, expires_at, tenant_id))
+            self._conn.execute(
+                "UPDATE tenants SET expires_at = ? WHERE id = ?",
+                (expires_at, tenant_id))
+            self._audit(tenant_id, "demo.clock", actor="system",
+                        details={"days_left": days_left, "total_days": total_days,
+                                 "started_at": _iso(started_at),
+                                 "expires_at": _iso(expires_at)})
+        return self.hire_status(tenant_id)
 
     def hire_notice(self, tenant_id: str) -> str | None:
         """The day N-1 notice, or None when there is nothing to warn about.
@@ -849,9 +981,15 @@ class TenantStore:
 
     def _deliver_warning(self, tenant_id: str, *, expires_at: float,
                          notice_text: str) -> None:
-        """Send the day N-1 warning once per hire expiry, and record it."""
+        """Send the day N-1 warning once per hire expiry, and record it.
+
+        Email through the configured SMTP server and, when the tenant has its
+        own Telegram bot and chat id, the same message there. A channel that is
+        not configured records a skip, never a failure that stops the sweep,
+        and a failure on one channel leaves the other to deliver.
+        """
         state = self._notice_state(tenant_id, kind="warning",
-                                   expires_at=expires_at)
+                                  expires_at=expires_at)
         if state is not None and state != "failed":
             # queued, sent or skipped: the notice is recorded, so do not send.
             return
@@ -860,19 +998,51 @@ class TenantStore:
             self._record_notice(tenant_id, action="hire.notice", kind="warning",
                                 expires_at=_iso(expires_at), status="skipped",
                                 reason="no_recipient")
+        else:
+            self._record_notice(tenant_id, action="hire.notice", kind="warning",
+                                expires_at=_iso(expires_at), status="queued",
+                                recipient=recipient)
+            try:
+                result = self._notifier.warning(
+                    recipient=recipient, notice_text=notice_text,
+                    expires_at=_iso(expires_at))
+            except Exception:  # noqa: BLE001 - a notifier must not stop the sweep
+                result = NoticeResult("failed", "notifier_error")
+            self._record_notice(tenant_id, action="hire.notice", kind="warning",
+                                expires_at=_iso(expires_at), status=result.status,
+                                recipient=recipient, reason=result.reason)
+        # Telegram is the second channel, and only when this tenant has its own
+        # bot and chat id. A tenant without one is not emailed into it.
+        self._deliver_warning_telegram(tenant_id, expires_at=expires_at,
+                                      notice_text=notice_text)
+
+    def _deliver_warning_telegram(self, tenant_id: str, *, expires_at: float,
+                                  notice_text: str) -> None:
+        """Send the same day N-1 warning to the tenant's own Telegram bot.
+
+        Sends only when the tenant has a bot token and a chat id. The send is
+        recorded as a ``hire.notice`` row with kind "telegram_warning" so the
+        page and the audit show the channel and its outcome. A missing or
+        failed send never raises and never stops the sweep.
+        """
+        from . import telegram as tg
+
+        status = tg.status(tenant_id)
+        if not status.configured or not status.chat_id:
+            # No bot, no chat: nothing to send to. The email above already
+            # recorded its own outcome, so there is no row to write here.
             return
-        self._record_notice(tenant_id, action="hire.notice", kind="warning",
-                            expires_at=_iso(expires_at), status="queued",
-                            recipient=recipient)
         try:
-            result = self._notifier.warning(
-                recipient=recipient, notice_text=notice_text,
-                expires_at=_iso(expires_at))
+            result = tg.send_message(tenant_id, notice_text)
         except Exception:  # noqa: BLE001 - a notifier must not stop the sweep
-            result = NoticeResult("failed", "notifier_error")
-        self._record_notice(tenant_id, action="hire.notice", kind="warning",
-                            expires_at=_iso(expires_at), status=result.status,
-                            recipient=recipient, reason=result.reason)
+            result = {"ok": False, "reason": "telegram_error"}
+        self._record_notice(
+            tenant_id, action="hire.notice", kind="telegram_warning",
+            expires_at=_iso(expires_at),
+            status="sent" if result.get("ok") else "failed",
+            recipient=status.chat_id,
+            reason=None if result.get("ok") else result.get("reason"),
+        )
 
     def _deliver_receipt(self, tenant_id: str, receipt: dict) -> dict:
         """Email the deletion receipt once, after the deletion is committed."""

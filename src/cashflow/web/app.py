@@ -84,6 +84,9 @@ from cashflow.web import agent as agent_ui  # noqa: E402
 from cashflow.web import asset_version  # noqa: E402
 from cashflow.web import chat as chat_ui  # noqa: E402
 from cashflow.web import hire as hire_ui  # noqa: E402
+from cashflow.web import birth as birth_ui  # noqa: E402
+from cashflow.web import onboarding as onboarding_ui  # noqa: E402
+from cashflow import billing  # noqa: E402
 from cashflow.web import settings as settings_ui  # noqa: E402
 from cashflow.web import dashboard as dashboard_ui  # noqa: E402
 from cashflow.web import login as login_ui, qf_demo  # noqa: E402
@@ -820,6 +823,14 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_chat_get()
         elif path == "/hire":
             self.handle_hire_get()
+        elif path == "/signup":
+            self.handle_signup_get()
+        elif path == "/checkout":
+            self.handle_checkout_get()
+        elif path == "/hiring":
+            self.handle_hiring_get()
+        elif path == "/demo/birth":
+            self.handle_demo_birth_get()
         elif path == "/export":
             self.handle_export_get()
         elif path == "/agent/test":
@@ -947,6 +958,12 @@ class Handler(BaseHTTPRequestHandler):
             chain_demo_mod.handle_chain_approve(self, path[len("/demo/chain/run/"):-len("/approve")])
         elif path == "/hire":
             self.handle_hire_post()
+        elif path == "/signup":
+            self.handle_signup_post()
+        elif path == "/demo/clock":
+            self.handle_demo_clock_post()
+        elif path == "/demo/action":
+            self.handle_demo_action_post()
         elif path == "/settings":
             self.handle_settings_post()
         elif path == "/settings/test":
@@ -1914,6 +1931,190 @@ class Handler(BaseHTTPRequestHandler):
         self._chat_page(record, report=report, kept_previous=kept_previous)
 
     # -- per-day hire ------------------------------------------------------- #
+    # -- sign up, test checkout, hiring page and the birth demo -------------
+
+    def handle_signup_get(self) -> None:
+        """GET /signup: sign up without an invite."""
+        self._send(200, render_template(
+            "signup.html", SIGNUP_BODY=onboarding_ui.signup_page()))
+
+    def handle_signup_post(self) -> None:
+        """POST /signup: create the tenant, the owner and the hire, then sign in."""
+        if _rate_limited(f"signup:{self.client_address[0]}", 10, 60):
+            self._send(429, "<html><body><h1>429 rate limited</h1></body></html>")
+            return
+        form = self._read_form()
+        name = form.get("company", "").strip()
+        email = form.get("email", "").strip().lower()
+        password = form.get("password", "")
+        try:
+            days = int(form.get("days", ""))
+        except ValueError:
+            days = 0
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<html><body><h1>503 sign-in not configured</h1></body></html>")
+            return
+        try:
+            result = store.signup_tenant(name, email, password, days)
+        except ValueError as exc:
+            self._send(400, render_template(
+                "signup.html",
+                SIGNUP_BODY=onboarding_ui.signup_page(str(exc), email)))
+            return
+        except Exception as exc:  # noqa: BLE001 - never leak a traceback
+            self._send(500, render_template(
+                "signup.html",
+                SIGNUP_BODY=onboarding_ui.signup_page("Sign up did not go through.", email)))
+            return
+        finally:
+            store.close()
+        self._send_tenant_session(result, "/hire")
+
+    def handle_checkout_get(self) -> None:
+        """GET /checkout: the test checkout, clearly labelled test mode."""
+        query = parse_qs(urlparse(self.path).query)
+        try:
+            days = int(query.get("days", ["7"])[0])
+        except ValueError:
+            days = 7
+        self._send(200, render_template(
+            "checkout.html",
+            CHECKOUT_BODY=onboarding_ui.checkout_page(days)))
+
+    def handle_hiring_get(self) -> None:
+        """GET /hiring: one short page on hiring and the income arithmetic."""
+        self._send(200, render_template(
+            "hiring.html", HIRING_BODY=onboarding_ui.hiring_page()))
+
+    def _demo_tenant_id(self) -> str | None:
+        """The demo tenant this browser is looking at, or None."""
+        tenant_id = self._cookies().get("qd_demo")
+        if not tenant_id:
+            return None
+        store = _tenant_store()
+        if store is None:
+            return None
+        try:
+            tenant = store.get_tenant(tenant_id)
+            if not tenant["demo"]:
+                return None
+            return tenant_id
+        except Exception:
+            return None
+        finally:
+            store.close()
+
+    def _ensure_demo_tenant(self) -> str | None:
+        """Create a demo tenant on first view and return its id."""
+        existing = self._demo_tenant_id()
+        if existing:
+            return existing
+        store = _tenant_store()
+        if store is None:
+            return None
+        try:
+            tenant = store.create_tenant("Qafloor demo", daily_qa_quota=20,
+                                        demo=True,
+                                        expires_at=time.time() + 7 * 86400)
+            store.hire_tenant(tenant["id"], 7)
+            birth_ui.begin_birth(store, tenant["id"], 7)
+        except Exception:  # noqa: BLE001 - a broken demo shows no tenant
+            return None
+        finally:
+            store.close()
+        self._demo_cookie = self._demo_cookie_header(tenant["id"])
+        return tenant["id"]
+
+    def _demo_cookie_header(self, tenant_id: str) -> list[str]:
+        secure = "; Secure" if _cookie_secure() else ""
+        return [f"qd_demo={tenant_id}; HttpOnly; SameSite=Strict; "
+                f"Path=/; Max-Age=2592000{secure}"]
+
+    def _render_birth(self, tenant_id: str, *, moved: bool = False,
+                     error: str = "", cookies: list[str] | None = None) -> None:
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<html><body><h1>503 hire storage not configured</h1></body></html>")
+            return
+        try:
+            store.expire_due_tenants()
+            steps = birth_ui.birth_steps(store, tenant_id)
+            hire = store.hire_status(tenant_id)
+            notice = store.hire_notice(tenant_id)
+            receipt = store.deletion_receipt(tenant_id)
+        finally:
+            store.close()
+        body = birth_ui.birth_page(steps, hire, notice, tenant_id=tenant_id,
+                                  moved=moved, receipt=receipt, error=error)
+        self._send(200, render_template("birth.html", BIRTH_BODY=body),
+                   cookies=cookies)
+
+    def handle_demo_birth_get(self) -> None:
+        """GET /demo/birth: a real hire, born, with the five agents one by one."""
+        tenant_id = self._ensure_demo_tenant()
+        if tenant_id is None:
+            self._send(503, "<html><body><h1>503 demo is not configured</h1></body></html>")
+            return
+        self._render_birth(tenant_id, cookies=self._demo_cookie)
+
+    def handle_demo_clock_post(self) -> None:
+        """POST /demo/clock: the simulated clock, demo tenant only."""
+        tenant_id = self._demo_tenant_id()
+        if tenant_id is None:
+            # No demo cookie: make a fresh demo tenant. A real tenant id in
+            # the form can never be accepted here, so a real hire is never
+            # moved by this route.
+            tenant_id = self._ensure_demo_tenant()
+            if tenant_id is None:
+                self._send(503, "<html><body><h1>503 demo is not configured</h1></body></html>")
+                return
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<html><body><h1>503 hire storage not configured</h1></body></html>")
+            return
+        try:
+            store.simulate_clock(tenant_id, days_left=1)
+        except ValueError as exc:
+            self._render_birth(tenant_id, error=str(exc))
+            return
+        finally:
+            store.close()
+        # The request already carries the demo cookie, so nothing is set again.
+        self._render_birth(tenant_id, moved=True)
+
+    def handle_demo_action_post(self) -> None:
+        """POST /demo/action: continue the hire, or stop it and take the deletion."""
+        tenant_id = self._demo_tenant_id()
+        if tenant_id is None:
+            self._send(403, "<html><body><h1>403 forbidden</h1></body></html>")
+            return
+        form = self._read_form()
+        action = form.get("action", "")
+        store = _tenant_store()
+        if store is None:
+            self._send(503, "<html><body><h1>503 hire storage not configured</h1></body></html>")
+            return
+        try:
+            if action == "renew":
+                store.renew_tenant(tenant_id, int(form.get("days", "7")))
+            elif action == "end":
+                # The demo clock stops one day short of the end, so a stop here
+                # is an operator force, never a customer's early delete. The
+                # receipt records why.
+                store.expire_tenant(tenant_id, reason="operator_force",
+                                    actor="demo", force=True)
+            else:
+                self._send(400, "<html><body><h1>400 unknown action</h1></body></html>")
+                return
+        except Exception as exc:  # noqa: BLE001 - show a plain reason
+            self._render_birth(tenant_id, error=str(exc))
+            return
+        finally:
+            store.close()
+        # The request already carries the demo cookie, so nothing is set again.
+        self._render_birth(tenant_id)
+
     def handle_hire_get(self) -> None:
         # Lazy sweep: a tenant who returns after expiry gets the deletion and
         # receipt written on the visit, without waiting for a scheduler.
@@ -1930,9 +2131,10 @@ class Handler(BaseHTTPRequestHandler):
             state = store.hire_status(principal["tenant_id"])
             notice = store.hire_notice(principal["tenant_id"])
             receipt = store.deletion_receipt(principal["tenant_id"])
+            is_demo = bool(store.get_tenant(principal["tenant_id"])["demo"])
         finally:
             store.close()
-        body = hire_ui.hire_page(state, notice, receipt)
+        body = hire_ui.hire_page(state, notice, receipt, demo=is_demo)
         self._send(200, render_template("hire.html", HIRE_BODY=body))
 
     def handle_hire_post(self) -> None:
@@ -1949,10 +2151,14 @@ class Handler(BaseHTTPRequestHandler):
                            "</body></html>")
             return
         form = self._read_form()
+        action = form.get("action", "start")
         try:
             days = int(form.get("days", ""))
         except ValueError:
             days = 0
+        if action not in ("start", "renew", "end"):
+            self._send(400, "<html><body><h1>400 unknown action</h1></body></html>")
+            return
         if not 1 <= days <= 365:
             self._send(400, "<html><body><h1>400 days must be between 1 and 365</h1></body></html>")
             return
@@ -1961,8 +2167,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send(503, "<html><body><h1>503 hire storage not configured</h1></body></html>")
             return
         try:
-            store.hire_tenant(principal["tenant_id"], days,
-                              actor=principal["user_id"])
+            is_demo = bool(store.get_tenant(principal["tenant_id"])["demo"])
+            if action == "renew":
+                store.renew_tenant(principal["tenant_id"], days,
+                                   actor=principal["user_id"])
+            elif action == "end":
+                store.expire_tenant(principal["tenant_id"])
+            else:
+                store.hire_tenant(principal["tenant_id"], days,
+                                  actor=principal["user_id"])
         except ValueError as exc:
             # The receipt is operator-only. This POST may have swept the old
             # hire and invalidated the session, so the stale principal must
@@ -1976,7 +2189,7 @@ class Handler(BaseHTTPRequestHandler):
                 store.hire_status(principal["tenant_id"]),
                 store.hire_notice(principal["tenant_id"]),
                 None,
-                error=message)
+                error=message, demo=is_demo)
             self._send(409, render_template("hire.html", HIRE_BODY=body))
             return
         finally:

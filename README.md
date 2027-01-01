@@ -912,3 +912,19 @@ C3: This tree follows append-only entries; rebase or overwrite is never performe
 ├── tests/test_landing_page.py
 ├── tests/test_login_aurora.py
 ```
+
+## 2027-01-01 lane F additions (the hire)
+
+C3 append-only entries for the hire lane, recorded when the files landed. The
+tree above stays as it was.
+
+```text
+├── src/cashflow/billing.py
+├── src/cashflow/web/birth.py
+├── src/cashflow/web/onboarding.py
+├── src/cashflow/web/templates/birth.html
+├── src/cashflow/web/templates/checkout.html
+├── src/cashflow/web/templates/hiring.html
+├── src/cashflow/web/templates/signup.html
+├── tests/qa_hire/test_hire.py
+```
