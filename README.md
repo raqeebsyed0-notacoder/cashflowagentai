@@ -431,7 +431,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── scripts/install-git-hooks.sh
 ├── DESIGN.md
 ├── PRODUCT.md
-├── design/verify_dashboard.py
+├── verify_dashboard.py
 ├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/dashboard.js
 ```
 

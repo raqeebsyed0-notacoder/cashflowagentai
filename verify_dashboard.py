@@ -161,6 +161,13 @@ for cid, needle in removals.items():
 must("no-dead-hash-links", 'href="#"' not in html, "no href=\"#\" dead links")
 must("js-external", 'src="/static/qafloor-dashboard/aurora-demo/dashboard.js"' in html, "external dashboard.js")
 must("js-file-exists", JS_PATH.exists() and JS_PATH.stat().st_size > 1000, f"{JS_PATH.stat().st_size if JS_PATH.exists() else 0} bytes")
+STORM = HTML_PATH.parent / "assets" / "storm-background.jpg"
+must(
+    "backdrop-absolute",
+    'url("/static/qafloor-dashboard/aurora-demo/assets/storm-background.jpg")' in html,
+    "storm background uses the absolute static path",
+)
+must("backdrop-asset-exists", STORM.exists() and STORM.stat().st_size > 1000, f"{STORM.stat().st_size if STORM.exists() else 0} bytes")
 
 # Layout tokens from DESIGN.md, one accent only.
 must("token-canvas", "#04121b" in html.lower(), "canvas #04121B")
