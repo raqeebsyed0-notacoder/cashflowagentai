@@ -6,6 +6,13 @@ the website with its own token. One sandbox cannot reach another because every
 sandbox gets its own service and its own ReadWriteOnce volume; there is no
 shared network disk.
 
+Isolation is the absence of a published port. Every service payload carries an
+explicit empty port list and the manager refuses any spec that would publish
+one. There is no network policy to set: if a port were ever opened, two
+sandboxes could reach each other, so the rule is that nothing inside binds
+0.0.0.0. The default command starts no listener at all; an entrypoint added
+later must bind 127.0.0.1 only.
+
 Wipe is gated. Only a customer whose hire has ended, or a demo or test copy,
 may be wiped, and the code checks the customer and the end date before it
 deletes anything. The wipe removes the Northflank service, the disk, the
@@ -181,6 +188,11 @@ class SandboxSpec:
                     "configType": "customCommand",
                     "customCommand": self.command,
                 },
+                # Isolation is this empty list: no port is published, so no
+                # sandbox can be reached from another and nothing inside can
+                # be reached from outside. The manager refuses any spec with
+                # a port instead of sending one.
+                "ports": [],
                 "storage": {"ephemeralStorage": {"storageSize": EPHEMERAL_MB}},
                 "external": {"imagePath": self.image},
             },
@@ -311,14 +323,21 @@ class HttpNorthflankClient:
         return _collection(body, "volumes")
 
     def create_volume(self, project: str, spec: dict) -> dict:
-        # The shape the spike proved on Northflank: nvme, ReadWriteOnce, one writer.
+        # The shape the spike proved on Northflank: nvme, ReadWriteOnce, one
+        # writer. The access mode is part of the spec so the manager declares
+        # it rather than relying on the API default.
+        access_mode = spec.get("access_mode", "ReadWriteOnce")
+        if access_mode != "ReadWriteOnce":
+            raise ValueError(
+                f"a Qafloor volume must be ReadWriteOnce, got {access_mode!r}"
+            )
         body = {
             "name": spec["name"],
             "mounts": [{"volumeMountPath": "", "containerMountPath": "/data"}],
             "spec": {
                 "storageClassName": "nvme",
                 "storageSize": int(spec["size_gb"]) * 1024,
-                "accessMode": "ReadWriteOnce",
+                "accessMode": access_mode,
             },
         }
         status, response = self._request("POST", f"/projects/{project}/volumes", body)
@@ -516,7 +535,13 @@ class SandboxManager:
         created_request = time.monotonic()
         volume = self.client.create_volume(
             self.project,
-            {"name": volume_name, "size_gb": VOLUME_GB},
+            {
+                "name": volume_name,
+                "size_gb": VOLUME_GB,
+                # Declared, not defaulted: the volume must not be shared with
+                # another sandbox or SQLite on it corrupts.
+                "access_mode": "ReadWriteOnce",
+            },
         )
         volume_id = volume["id"]
         spec = SandboxSpec(
@@ -650,6 +675,72 @@ class SandboxManager:
         return receipts
 
     # -- wipe -------------------------------------------------------------
+    def _check_wipe_gate(self, tenant_id: str, *, hire_ends_at: float | None,
+                         is_demo: bool) -> None:
+        """The whole point: a live hire is never wiped, and a wiped customer's
+        data is gone before the receipt is written.
+
+        There is no force parameter and no bypass. A demo or test copy passes
+        on its own flag; a customer must have an end date that has passed.
+        """
+        if is_demo:
+            return
+        if hire_ends_at is None:
+            raise WipeRefused("no hire end date to check")
+        if hire_ends_at > self._now():
+            raise WipeRefused(
+                f"hire for {tenant_id} ends {_utc_from(hire_ends_at)}, not ended"
+            )
+
+    def wipe_sandboxes(
+        self,
+        tenant_id: str,
+        *,
+        reason: str,
+        hire_ends_at: float | None,
+        is_demo: bool,
+        actor: str = "system",
+        sandbox_id: str | None = None,
+    ) -> dict:
+        """Delete the Northflank service and volume for one customer/test copy.
+
+        This is the part the expiry flow calls: it touches no tenant data, so
+        the store can call it without owning a transaction. Returns a small
+        receipt with the ids that were deleted. A failed delete raises and
+        leaves the record in place, so the next attempt finishes the wipe.
+        """
+        self._check_wipe_gate(tenant_id, hire_ends_at=hire_ends_at, is_demo=is_demo)
+        targets = [
+            r for r in self._records.values()
+            if r.customer_id == tenant_id and (sandbox_id is None or r.service_id == sandbox_id)
+        ]
+        deleted: dict[str, list[str]] = {"services": [], "volumes": []}
+        for record in targets:
+            try:
+                self.client.delete_service(self.project, record.service_id)
+            except NorthflankError as exc:
+                if exc.status != 404:
+                    raise
+            _wait_gone(self.client, self.project, "service", record.service_id)
+            try:
+                self.client.delete_volume(self.project, record.volume_id)
+            except NorthflankError as exc:
+                if exc.status != 404:
+                    raise
+            _wait_gone(self.client, self.project, "volume", record.volume_id)
+            deleted["services"].append(record.service_id)
+            deleted["volumes"].append(record.volume_id)
+            self._records.pop(record.service_id, None)
+        self._save_state()
+        return {
+            "receipt_id": "rcpt_" + uuid.uuid4().hex[:16],
+            "tenant_id": tenant_id,
+            "reason": reason,
+            "actor": actor,
+            "wiped_at": _utc_now(),
+            "sandboxes": deleted,
+        }
+
     def wipe(
         self,
         tenant_id: str,
@@ -659,55 +750,31 @@ class SandboxManager:
         is_demo: bool,
         actor: str = "system",
         sandbox_id: str | None = None,
-        force: bool = False,
     ) -> dict:
         """Wipe one customer or test copy, after checking the customer and date.
 
-        The check is the whole point: a live hire is never wiped, and a wiped
-        customer's data is gone before the receipt is written.
+        There is no force parameter: the gate is the only way in, and it admits
+        an ended hire or a demo/test copy and nothing else. The Northflank
+        service and volume go first, then the tenant's app data, and the receipt
+        covers both.
         """
-        if not force:
-            if is_demo:
-                pass
-            elif hire_ends_at is None:
-                raise WipeRefused("no hire end date to check")
-            elif hire_ends_at > self._now():
-                raise WipeRefused(
-                    f"hire for {tenant_id} ends {_utc_from(hire_ends_at)}, not ended"
-                )
-        targets = [
-            r for r in self._records.values()
-            if r.customer_id == tenant_id and (sandbox_id is None or r.service_id == sandbox_id)
-        ]
-        deleted: dict[str, list[str]] = {"services": [], "volumes": []}
-        for record in targets:
-            try:
-                self.client.delete_service(self.project, record.service_id)
-                _wait_gone(self.client, self.project, "service", record.service_id)
-                deleted["services"].append(record.service_id)
-            finally:
-                try:
-                    self.client.delete_volume(self.project, record.volume_id)
-                    _wait_gone(self.client, self.project, "volume", record.volume_id)
-                    deleted["volumes"].append(record.volume_id)
-                except SandboxError:
-                    # The service is gone; the volume is still deleted next attempt.
-                    pass
-            self._records.pop(record.service_id, None)
-        self._save_state()
-
+        sandbox_receipt = self.wipe_sandboxes(
+            tenant_id, reason=reason, hire_ends_at=hire_ends_at,
+            is_demo=is_demo, actor=actor, sandbox_id=sandbox_id,
+        )
         data_receipt: dict | None = None
         if self._data_wiper is not None:
             data_receipt = self._data_wiper(
                 tenant_id, reason=reason, actor=actor, is_demo=is_demo
             )
-        receipt = {
+        return {
             "receipt_id": "rcpt_" + uuid.uuid4().hex[:16],
             "tenant_id": tenant_id,
             "reason": reason,
             "actor": actor,
             "wiped_at": _utc_now(),
-            "sandboxes": deleted,
+            "sandboxes": sandbox_receipt["sandboxes"],
+            "sandbox_receipt_id": sandbox_receipt["receipt_id"],
             "data": data_receipt,
             "kept": [
                 "deletion receipt",
@@ -715,7 +782,6 @@ class SandboxManager:
                 "hire record if one exists",
             ],
         }
-        return receipt
 
 
 def _utc_from(epoch: float) -> str:

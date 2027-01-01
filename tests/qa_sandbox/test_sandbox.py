@@ -4,12 +4,17 @@ Unit tests use a fake Northflank client. No real API call happens here.
 """
 from __future__ import annotations
 
+import inspect
+import json
 import time
 
 import pytest
 
+from cashflow.expiry_sweep import ExpirySweep
+from cashflow.tenancy import TenantStore
 from cashflow.web.sandbox import (
     ALLOWED_TOOLSETS,
+    HttpNorthflankClient,
     NorthflankError,
     IMAGE,
     MAX_ALIVE,
@@ -20,6 +25,7 @@ from cashflow.web.sandbox import (
     SandboxCapacityError,
     SandboxManager,
     SandboxRecord,
+    SandboxSpec,
     wipe_tenant_data,
     TemplateError,
     WipeRefused,
@@ -59,12 +65,14 @@ def manifest(toolsets_for_lead=None, extra_tools=None) -> TemplateManifest:
 class FakeNorthflank:
     """In-memory Northflank: ready immediately, gone on delete."""
 
-    def __init__(self, ready_delay: float = 0.0, live_extra: int = 0) -> None:
+    def __init__(self, ready_delay: float = 0.0, live_extra: int = 0,
+                 fail_next_delete: bool = False) -> None:
         self.services: dict[str, dict] = {}
         self.volumes: dict[str, dict] = {}
         self.created_payloads: list[dict] = []
         self.deleted: list[str] = []
         self.ready_delay = ready_delay
+        self.fail_next_delete = fail_next_delete
         self._seq = 0
         self._ids = set()
         for _ in range(live_extra):
@@ -83,7 +91,11 @@ class FakeNorthflank:
 
     def create_volume(self, project: str, spec: dict) -> dict:
         volume_id = spec["name"]
-        self.volumes[volume_id] = {"id": volume_id, "size_gb": spec.get("size_gb")}
+        self.volumes[volume_id] = {
+            "id": volume_id,
+            "size_gb": spec.get("size_gb"),
+            "access_mode": spec.get("access_mode"),
+        }
         return {"id": volume_id}
 
     def attach_volume(self, project: str, volume_id: str, service_id: str) -> dict:
@@ -124,6 +136,9 @@ class FakeNorthflank:
         return {}
 
     def delete_service(self, project: str, service_id: str) -> None:
+        if self.fail_next_delete:
+            self.fail_next_delete = False
+            raise NorthflankError(500, {"error": "temporary failure"})
         self.services.pop(service_id, None)
         self.deleted.append("service:" + service_id)
 
@@ -174,7 +189,7 @@ def test_create_spec_has_no_port_and_one_single_writer_volume() -> None:
     payload = client.created_payloads[-1]
     assert payload["deployment"]["external"]["imagePath"] == IMAGE
     assert payload["deployment"]["docker"]["customCommand"] == "sleep infinity"
-    assert "ports" not in payload["deployment"] or not payload["deployment"]["ports"]
+    assert payload["deployment"]["ports"] == []
     assert record.template_sha256 == "0" * 64
     assert set(payload) <= {"name", "description", "billing", "deployment", "createOptions"}
     assert client.list_volumes(PROJECT)[0]["size_gb"] == 10
@@ -326,7 +341,7 @@ def test_two_sandboxes_have_separate_disks_and_never_share_one() -> None:
     # Both payloads are single-writer: one volume each, no shared volume id,
     # and both records carry the same lane A template hash.
     for payload in client.created_payloads:
-        assert "ports" not in payload.get("deployment", {})
+        assert payload["deployment"]["ports"] == []
         assert payload["deployment"]["external"]["imagePath"] == IMAGE
     assert first.template_sha256 == second.template_sha256 == "0" * 64
     assert first.service_id != second.service_id
@@ -432,3 +447,138 @@ def test_wipe_data_without_store_reports_skipped(tmp_path) -> None:
         store=None, data_root=tmp_path / "tenants",
     )
     assert receipt["skipped"] == "no tenant store"
+
+
+# ---------------------------------------------------------------- DFWM fixes
+
+
+def test_wipe_has_no_force_parameter() -> None:
+    """The force bypass is gone: the gate is the only way into a wipe."""
+    assert "force" not in inspect.signature(SandboxManager.wipe).parameters
+
+
+def test_wipe_sandboxes_refuses_an_active_hire() -> None:
+    """The expiry-facing entry point is gated too, not just wipe()."""
+    manager, client = make_manager()
+    record = manager.create(customer_id="cust-live-2", hire_id="hire-live-2")
+    with pytest.raises(WipeRefused, match="not ended"):
+        manager.wipe_sandboxes(
+            "cust-live-2",
+            reason="hire_expired",
+            hire_ends_at=time.time() + 3600,
+            is_demo=False,
+            actor="test",
+        )
+    assert record.service_id in client.services
+    assert record.volume_id in client.volumes
+
+
+def test_create_volume_spec_declares_readwriteonce() -> None:
+    manager, client = make_manager()
+    manager.create(customer_id="cust-rwo")
+    volume = client.list_volumes(PROJECT)[0]
+    assert volume["access_mode"] == "ReadWriteOnce"
+
+
+def test_http_volume_payload_carries_readwriteonce() -> None:
+    captured = {}
+
+    class RecordingClient(HttpNorthflankClient):
+        def _request(self, method, path, payload=None):
+            captured["payload"] = payload
+            return 200, {"data": {"id": "vol-1"}}
+
+    client = RecordingClient("token")
+    created = client.create_volume(
+        PROJECT,
+        {"name": "qf-x", "size_gb": 10, "access_mode": "ReadWriteOnce"},
+    )
+    assert created["id"] == "vol-1"
+    assert captured["payload"]["spec"]["accessMode"] == "ReadWriteOnce"
+
+
+def test_payload_declares_no_ports_and_the_default_command_starts_no_listener() -> None:
+    """No startup script exists in this lane, so the default command is the
+    listener check: it starts no process that binds a port, and the payload
+    declares an empty port list. An entrypoint added later must bind
+    127.0.0.1 only."""
+    manager, client = make_manager()
+    manager.create(customer_id="cust-noport")
+    payload = client.created_payloads[-1]
+    assert payload["deployment"]["ports"] == []
+    assert payload["deployment"]["docker"]["customCommand"] == "sleep infinity"
+    assert "0.0.0.0" not in json.dumps(payload)
+
+
+class _Clock:
+    def __init__(self, start: float = 1_800_000_000.0) -> None:
+        self.now = start
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def make_expiry_fixture(tmp_path, monkeypatch, *, fail_next_delete=False):
+    monkeypatch.setenv("CASHFLOW_MCP_STATE_FILE", str(tmp_path / "mcp.json"))
+    monkeypatch.setenv("CASHFLOW_AUDIT_FILE", str(tmp_path / "audit.jsonl"))
+    clock = _Clock()
+    client = FakeNorthflank(fail_next_delete=fail_next_delete)
+    manager = SandboxManager(
+        client,
+        project=PROJECT,
+        template=manifest(),
+        state_path=None,
+        now=clock,
+    )
+    store = TenantStore(tmp_path / "tenants.db", clock=clock,
+                        sandbox_manager=manager)
+    tenant = store.create_tenant("Acme", daily_qa_quota=5, ttl_days=30)
+    record = manager.create(customer_id=tenant["id"], hire_id="hire-1")
+    store.hire_tenant(tenant["id"], 1)
+    return store, manager, client, tenant, record, clock
+
+
+def test_expired_hire_wipes_its_sandbox_and_leaves_a_receipt(tmp_path, monkeypatch):
+    store, manager, client, tenant, record, clock = make_expiry_fixture(
+        tmp_path, monkeypatch)
+    clock.advance(2 * 86400)
+
+    report = ExpirySweep(store, interval=300).tick()
+
+    assert report.ok, report.errors
+    assert report.deleted == [tenant["id"]]
+    assert record.service_id not in client.services
+    assert record.volume_id not in client.volumes
+    assert manager.list() == []
+    receipt = store.deletion_receipt(tenant["id"])
+    assert receipt is not None
+    assert receipt["sandbox_wiped"] is True
+    assert receipt["sandbox"]["receipt_id"].startswith("rcpt_")
+    assert record.service_id in receipt["sandbox"]["sandboxes"]["services"]
+    assert record.volume_id in receipt["sandbox"]["sandboxes"]["volumes"]
+
+
+def test_expired_hire_retries_the_sandbox_wipe_after_a_transient_failure(
+    tmp_path, monkeypatch
+):
+    store, manager, client, tenant, record, clock = make_expiry_fixture(
+        tmp_path, monkeypatch, fail_next_delete=True)
+    clock.advance(2 * 86400)
+
+    first = ExpirySweep(store, interval=300).tick()
+
+    assert not first.ok
+    assert any("sandbox" in error for error in first.errors)
+    receipt = store.deletion_receipt(tenant["id"])
+    assert receipt["sandbox_wiped"] is False
+    assert record.service_id in client.services
+
+    second = ExpirySweep(store, interval=300).tick()
+
+    assert second.ok, second.errors
+    assert record.service_id not in client.services
+    assert record.volume_id not in client.volumes
+    assert store.deletion_receipt(tenant["id"])["sandbox_wiped"] is True

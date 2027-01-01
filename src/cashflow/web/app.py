@@ -370,6 +370,56 @@ def _tenant_store():
     return TenantStore(db, notifier=HireNotifier())
 
 
+_SHARED_SANDBOX_MANAGER = None
+
+
+def _sandbox_data_wiper(tenant_id, *, reason, actor, is_demo):
+    """Delete the tenant's app data and write its deletion receipt."""
+    from cashflow.web import sandbox
+
+    data_root = os.environ.get("QAFLOOR_TENANT_DATA_DIR")
+    return sandbox.wipe_tenant_data(
+        tenant_id,
+        reason=reason,
+        actor=actor,
+        is_demo=is_demo,
+        store=_tenant_store(),
+        data_root=data_root,
+    )
+
+
+def _build_sandbox_manager():
+    """The process-wide Northflank manager: one project, one image, one template.
+
+    One instance is shared by the expiry sweep and the director routes, because
+    each keeps its own record set and writes the same state file; the sweep must
+    see sandboxes a request created.
+    """
+    from cashflow.web import sandbox
+
+    token = os.environ.get("QAFLOOR_NORTHFLANK_TOKEN") or sandbox.read_demo_env(
+        "QAFLOOR_NORTHFLANK_TOKEN")
+    if not token:
+        return None
+    repo_root = Path(__file__).resolve().parents[3]
+    template = sandbox.load_template(repo_root)
+    client = sandbox.HttpNorthflankClient(token)
+    state_path = os.environ.get("QAFLOOR_SANDBOX_STATE") or None
+    return sandbox.SandboxManager(
+        client,
+        project=os.environ.get("QAFLOOR_SANDBOX_PROJECT", sandbox.PROJECT),
+        template=template,
+        state_path=state_path,
+        data_wiper=_sandbox_data_wiper,
+    )
+
+
+def _set_shared_sandbox_manager(manager) -> None:
+    """Install the manager the sweep and the director routes share."""
+    global _SHARED_SANDBOX_MANAGER
+    _SHARED_SANDBOX_MANAGER = manager
+
+
 # Response headers applied to every reply from this surface.  They close the
 # header-hygiene findings of the ZAP baseline scan (clickjacking, CSP,
 # permissions policy, cacheability, cross-origin isolation) and they are cheap:
@@ -1213,39 +1263,17 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- sandbox lifecycle (lane B) -----------------------------------------
     def _sandbox_manager(self):
-        """The real manager: pinned project, pinned image, lane A template."""
-        from cashflow.web import sandbox
+        """The shared manager: one instance for the sweep and the director routes.
 
-        token = os.environ.get("QAFLOOR_NORTHFLANK_TOKEN") or sandbox.read_demo_env(
-            "QAFLOOR_NORTHFLANK_TOKEN"
-        )
-        if not token:
+        A manager per request would keep its own record set and overwrite the
+        state file; the sweep must see sandboxes a request created.
+        """
+        global _SHARED_SANDBOX_MANAGER
+        if _SHARED_SANDBOX_MANAGER is None:
+            _SHARED_SANDBOX_MANAGER = _build_sandbox_manager()
+        if _SHARED_SANDBOX_MANAGER is None:
             raise RuntimeError("Northflank token is not set")
-        repo_root = Path(__file__).resolve().parents[3]
-        template = sandbox.load_template(repo_root)
-        client = sandbox.HttpNorthflankClient(token)
-        state_path = os.environ.get("QAFLOOR_SANDBOX_STATE") or None
-        return sandbox.SandboxManager(
-            client,
-            project=os.environ.get("QAFLOOR_SANDBOX_PROJECT", sandbox.PROJECT),
-            template=template,
-            state_path=state_path,
-            data_wiper=self._sandbox_data_wiper,
-        )
-
-    def _sandbox_data_wiper(self, tenant_id, *, reason, actor, is_demo):
-        """Delete the tenant's app data and write its deletion receipt."""
-        from cashflow.web import sandbox
-
-        data_root = os.environ.get("QAFLOOR_TENANT_DATA_DIR")
-        return sandbox.wipe_tenant_data(
-            tenant_id,
-            reason=reason,
-            actor=actor,
-            is_demo=is_demo,
-            store=_tenant_store(),
-            data_root=data_root,
-        )
+        return _SHARED_SANDBOX_MANAGER
 
     def _read_json_body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
@@ -3775,11 +3803,29 @@ def main() -> None:
         from cashflow.tenancy import TenantStore
         interval = interval_from_env()
         try:
-            sweep_store = TenantStore(db_path, notifier=HireNotifier())
-            sweep_thread, sweep_stop = start_sweep_thread(sweep_store,
-                                                         interval=interval)
-            logger.info("qafloor expiry sweep every %.0fs on %s", interval, db_path)
-        except Exception as exc:
+            try:
+                sandbox_manager = _build_sandbox_manager()
+            except Exception as exc:  # noqa: BLE001 - a broken template must not
+                logger.error("qafloor sandbox manager unavailable: %s: %s",  # start the
+                             type(exc).__name__, exc)                  # portal
+                sandbox_manager = None
+            if sandbox_manager is None:
+                # Fail closed: without Northflank the sweep must not delete
+                # tenants and leave their sandboxes running.
+                logger.error("qafloor expiry sweep not started: the Northflank "
+                             "sandbox manager is unavailable, and an expired "
+                             "hire must not leave a service and volume running")
+                sweep_store = None
+                sweep_thread = None
+                sweep_stop = None
+            else:
+                _set_shared_sandbox_manager(sandbox_manager)
+                sweep_store = TenantStore(db_path, notifier=HireNotifier(),
+                                          sandbox_manager=sandbox_manager)
+                sweep_thread, sweep_stop = start_sweep_thread(sweep_store,
+                                                             interval=interval)
+                logger.info("qafloor expiry sweep every %.0fs on %s", interval, db_path)
+        except Exception as exc:  # noqa: BLE001
             logger.error("qafloor expiry sweep not started: %s: %s",
                          type(exc).__name__, exc)
             sweep_store = None

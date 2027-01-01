@@ -38,6 +38,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import math
 import re
 import secrets
@@ -68,6 +69,8 @@ ROLES = ("viewer", "director", "owner")
 _ROLE_RANK = {role: rank for rank, role in enumerate(ROLES)}
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _GLOBAL_KILL_KEY = "global_kill_switch"
+
+logger = logging.getLogger("qafloor.tenancy")
 
 # Password storage: PBKDF2-HMAC-SHA256 with a per-password random salt. The
 # iteration count is stored inside the hash so a future increase does not lock
@@ -184,7 +187,9 @@ CREATE TABLE IF NOT EXISTS deletion_receipts (
     deleted_at REAL NOT NULL,
     billing TEXT NOT NULL DEFAULT 'test_sample',
     deleted_counts TEXT NOT NULL,
-    kept_counts TEXT NOT NULL
+    kept_counts TEXT NOT NULL,
+    sandbox TEXT NOT NULL DEFAULT '{}',
+    sandbox_wipe_at REAL
 );
 CREATE INDEX IF NOT EXISTS idx_hires_expiry ON hires(status, expires_at);
 """
@@ -313,9 +318,14 @@ class TenantStore:
     """
 
     def __init__(self, path: str | Path = ":memory:", *, clock=None,
-                 notifier=None):
+                 notifier=None, sandbox_manager=None):
         self._clock = clock or time.time
         self._lock = threading.RLock()
+        # The Northflank manager, when the app wires one. The expiry sweep
+        # wipes the sandbox in the same pass as the tenant rows, so an expired
+        # hire never leaves a service and volume running. None means the store
+        # deletes tenant data only (tests, or an install without Northflank).
+        self._sandbox_manager = sandbox_manager
         # A notifier that reads the environment at call time, so a missing
         # SMTP configuration is a recorded skip and never an exception.
         self._notifier = notifier if notifier is not None else HireNotifier()
@@ -338,6 +348,11 @@ class TenantStore:
             self._ensure_column("tenants", "demo", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column("audit_log", "host", "TEXT")
             self._ensure_column("approvals", "content_hash", "TEXT")
+            # The Northflank wipe stamp: a receipt with NULL sandbox_wipe_at
+            # is a deletion whose sandbox the sweep still has to finish.
+            self._ensure_column("deletion_receipts", "sandbox",
+                                "TEXT NOT NULL DEFAULT '{}'")
+            self._ensure_column("deletion_receipts", "sandbox_wipe_at", "REAL")
             self._conn.commit()
 
     def close(self) -> None:
@@ -929,8 +944,8 @@ class TenantStore:
         self._conn.execute(
             "INSERT INTO deletion_receipts"
             " (tenant_id, receipt_id, hire_days, hired_at, expires_at, deleted_at,"
-            "  billing, deleted_counts, kept_counts)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "  billing, deleted_counts, kept_counts, sandbox, sandbox_wipe_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', NULL)",
             (tenant_id, receipt_id, hire["days"], hire["started_at"],
              hire["expires_at"], self._now(), hire["billing"],
              json.dumps(deleted_counts, sort_keys=True),
@@ -940,18 +955,83 @@ class TenantStore:
             (receipt_id, tenant_id))
         return self._receipt_dict(self._receipt_row(tenant_id))
 
+    def _pending_sandbox_wipes(self) -> list[sqlite3.Row]:
+        """Receipts whose tenant deletion is committed but whose Northflank
+        sandbox wipe has not been stamped."""
+        return self._conn.execute(
+            "SELECT r.tenant_id, r.receipt_id, r.expires_at, t.demo"
+            " FROM deletion_receipts r JOIN tenants t ON t.id = r.tenant_id"
+            " WHERE r.sandbox_wipe_at IS NULL AND r.deleted_at <= ?"
+            " ORDER BY r.deleted_at",
+            (self._now(),),
+        ).fetchall()
+
+    def pending_sandbox_wipe_count(self) -> int:
+        """Receipts waiting on a Northflank wipe. The sweep reports this as an
+        error so a stuck wipe is visible, never silent."""
+        if self._sandbox_manager is None:
+            return 0
+        return len(self._pending_sandbox_wipes())
+
+    def _wipe_sandbox_for_receipt(self, tenant_id: str, receipt_id: str,
+                                  hire_ends_at: float, actor: str,
+                                  is_demo: bool) -> dict:
+        """Delete the Northflank sandbox and stamp the deletion receipt.
+
+        Raises on failure and leaves the receipt unstamped, so the next tick
+        retries. The manager's own gate applies: an ended hire or a demo.
+        """
+        if self._sandbox_manager is None:
+            raise TenancyError("no sandbox manager wired for expiry")
+        sandbox_receipt = self._sandbox_manager.wipe_sandboxes(
+            tenant_id, reason="hire_expired", hire_ends_at=hire_ends_at,
+            is_demo=is_demo, actor=actor,
+        )
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE deletion_receipts SET sandbox = ?, sandbox_wipe_at = ?"
+                " WHERE tenant_id = ? AND receipt_id = ?",
+                (json.dumps(sandbox_receipt, sort_keys=True),
+                 self._now(), tenant_id, receipt_id))
+            self._conn.commit()
+        return sandbox_receipt
+
+    def retry_pending_sandbox_wipes(self) -> list[str]:
+        """Finish Northflank wipes a previous tick started and did not stamp.
+
+        Returns the tenant ids finished. A failure is logged and left pending
+        for the next tick; it never raises, so one bad sandbox cannot stop the
+        sweep.
+        """
+        if self._sandbox_manager is None:
+            return []
+        finished = []
+        for row in self._pending_sandbox_wipes():
+            try:
+                self._wipe_sandbox_for_receipt(
+                    row["tenant_id"], row["receipt_id"], row["expires_at"],
+                    actor="system", is_demo=bool(row["demo"]))
+                finished.append(row["tenant_id"])
+            except Exception as exc:  # noqa: BLE001 - the next tick retries
+                logger.error("sandbox wipe retry failed for %s: %s",
+                             row["tenant_id"], exc)
+        return finished
+
     def expire_tenant(self, tenant_id: str, *, reason: str = "hire_expired",
                      actor: str = "system", force: bool = False) -> dict:
-        """Delete an expired tenant's sandbox and write its deletion receipt.
-
-        The audit log, the hire record and the receipt survive. Every other
-        tenant's rows are untouched. Raises ValueError if the hire has not
-        expired, unless ``force`` is set (operator cleanup only).
+        """Delete an expired tenant, its Northflank sandbox and its receipt.
 
         The deletion receipt is emailed to the hire contact after the commit,
         and the outcome is recorded in the tenant audit as ``expiry.receipt``.
         A missing SMTP configuration or a missing contact records a skip and
         never raises, so the sweep still deletes and still writes the receipt.
+
+        The Northflank service and volume are wiped in the same pass and the
+        sandbox receipt is stamped on the deletion receipt. A wipe failure is
+        logged and audited, the receipt stays unstamped, and the next sweep
+        tick retries it; a deletion the sweep reports as clean always has its
+        sandbox gone. An operator ``force`` on a live hire does not wipe the
+        sandbox, because that would bypass the wipe gate; the skip is audited.
         """
         with self._lock, self._conn:
             hire = self._hire_row(tenant_id)
@@ -964,14 +1044,48 @@ class TenantStore:
             already_deleted = self._tenant_row(tenant_id)["deleted_at"] is not None
             receipt = self._expire_locked(tenant_id, reason=reason, actor=actor)
         if already_deleted:
-            # Nothing new was written, so there is no new receipt to email.
-            return receipt
-        # After the commit on purpose: a slow or refused SMTP server must not
-        # hold the write lock or roll back the deletion.
+            receipt = self._receipt_dict(self._receipt_row(tenant_id))
+            if receipt.get("sandbox_wiped"):
+                # Nothing new was written and the sandbox is already gone.
+                return receipt
+        else:
+            receipt = self._expire_locked(tenant_id, reason=reason, actor=actor)
+        if self._sandbox_manager is not None:
+            tenant = self._tenant_row(tenant_id)
+            is_demo = bool(tenant["demo"])
+            if (not force) or is_demo or hire["expires_at"] <= now:
+                try:
+                    sandbox_receipt = self._wipe_sandbox_for_receipt(
+                        tenant_id, receipt["receipt_id"], hire["expires_at"],
+                        actor=actor, is_demo=is_demo,
+                    )
+                    receipt = dict(receipt, sandbox=sandbox_receipt,
+                                   sandbox_wiped=True)
+                except Exception as exc:  # noqa: BLE001 - retried next tick
+                    logger.error("sandbox wipe for %s failed: %s", tenant_id, exc)
+                    self._audit(
+                        tenant_id, "sandbox.wipe.failed", actor=actor,
+                        details={"error": str(exc)[:800],
+                                 "receipt_id": receipt["receipt_id"]},
+                    )
+                    receipt = dict(receipt, sandbox=None, sandbox_wiped=False)
+            else:
+                self._audit(
+                    tenant_id, "sandbox.wipe.skipped", actor=actor,
+                    details={"reason": "operator force on an active hire",
+                             "hire_expires_at": _iso(hire["expires_at"]),
+                             "receipt_id": receipt["receipt_id"]},
+                )
         return self._deliver_receipt(tenant_id, receipt)
 
     def expire_due_tenants(self, limit: int | None = None) -> list[dict]:
-        """Delete every tenant whose active hire has expired, oldest first."""
+        """Delete every tenant whose active hire has expired, oldest first.
+
+        A Northflank wipe left pending by an earlier tick is retried first, so
+        a crash between the tenant deletion and the sandbox wipe cannot leave
+        an orphan behind.
+        """
+        self.retry_pending_sandbox_wipes()
         with self._lock:
             rows = self._conn.execute(
                 "SELECT tenant_id FROM hires WHERE status = 'active'"
@@ -1001,6 +1115,8 @@ class TenantStore:
             "payment": "none",
             "deleted_counts": json.loads(row["deleted_counts"]),
             "kept_counts": json.loads(row["kept_counts"]),
+            "sandbox": json.loads(row["sandbox"]) if row["sandbox"] else None,
+            "sandbox_wiped": row["sandbox_wipe_at"] is not None,
             "kept_for_audit": ["audit_log"],
         }
 

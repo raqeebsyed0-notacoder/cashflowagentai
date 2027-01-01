@@ -138,6 +138,11 @@ class ExpirySweep:
             report.deleted = [
                 row["tenant_id"] for row in self.store.expire_due_tenants()
             ]
+            pending = getattr(self.store, "pending_sandbox_wipe_count", lambda: 0)()
+            if pending:
+                report.errors.append(
+                    f"sandbox wipe still pending for {pending} tenant(s)"
+                )
         except Exception as exc:  # noqa: BLE001 - see above
             report.errors.append(f"deletion sweep: {type(exc).__name__}: {exc}")
         return report
