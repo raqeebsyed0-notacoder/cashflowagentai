@@ -3,7 +3,7 @@
 
 Usage:
   python3 build_team.py --home /tmp/qf-home --base-url http://127.0.0.1:PORT/v1 \
-      --model-prefix fake- --plugin-source /path/to/.hermes/plugins/advanced-delegation
+      --plugin-source /path/to/.hermes/plugins \
 
 --skills-source defaults to the repo's skills/cfo folder. Pass it to override.
 
@@ -17,11 +17,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
+import secrets
 import shutil
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))
+from patch_skills import patch_tree as patch_skills  # noqa: E402
+from patch_skills2 import patch_tree as patch_skills2  # noqa: E402
 from team_spec import (  # noqa: E402
     AGENTS,
     PROFILES,
@@ -39,13 +44,16 @@ AGENTS_MD_PATH = Path(__file__).resolve().with_name("TEAM-RULES.md")
 # and the verify work without --skills-source. --skills-source still overrides it.
 DEFAULT_SKILLS_SOURCE = Path(__file__).resolve().parent.parent / "skills/cfo"
 
+TENANT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
 
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
-          plugin_source: Path, check: bool = False) -> dict:
+          plugin_source: Path, tenant_id: str | None = None,
+          check: bool = False) -> dict:
     home = home.resolve()
     if check:
         return verify(home, base_url, model_prefix, skills_source, plugin_source)
@@ -65,6 +73,33 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
     if len(installed) != 10:
         raise SystemExit(f"expected 10 role skills, found {len(installed)}")
 
+    # Patch the COPY, never the source skills/cfo tree. Two passes: the first
+    # replaces the tool blocks and the sample wording, the second fixes the
+    # line-break cases the first pass cannot match.
+    patched_first = patch_skills(skills_root)
+    patched_second = patch_skills2(skills_root)
+    unpatched = [
+        name for name in installed
+        if (skills_source / name / "SKILL.md").read_text(encoding="utf-8")
+        == (skills_root / name / "SKILL.md").read_text(encoding="utf-8")
+    ]
+    if unpatched:
+        raise SystemExit(f"skills that were not patched: {unpatched}")
+
+    # One memory folder per sandbox home, and the tenant fixed at creation.
+    # Neither can be changed by an agent call: chain.py reads both from this
+    # home and refuses any other tenant.
+    tenant_id = tenant_id or "qf-" + secrets.token_hex(8)
+    if not TENANT_RE.match(tenant_id):
+        raise SystemExit("tenant id must be 1-64 characters of letters, digits, '-' or '_'")
+    memory_root = home / "memory"
+    memory_root.mkdir()
+    sandbox_env = home / "sandbox.env"
+    sandbox_env.write_text(
+        f"QAFLOOR_SANDBOX_HOME={home}\nQAFLOOR_TENANT_ID={tenant_id}\n",
+        encoding="utf-8",
+    )
+
     plugin_src = plugin_source / "advanced-delegation"
     if not plugin_src.is_dir():
         raise SystemExit(f"advanced-delegation plugin not found: {plugin_src}")
@@ -81,10 +116,10 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         pdir = home / "profiles" / name
         pdir.mkdir(parents=True)
         (pdir / "SOUL.md").write_text(profile.soul, encoding="utf-8")
-        (pdir / "config.yaml").write_text(
-            json.dumps(profile_config(name, base_url, f"{model_prefix}{name}"), indent=2) + "\n",
-            encoding="utf-8",
-        )
+        cfg = profile_config(name, base_url, f"{model_prefix}{name}")
+        cfg.setdefault("agent", {})["tenant_id"] = tenant_id
+        cfg["agent"]["sandbox_home"] = str(home)
+        (pdir / "config.yaml").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
         # Each profile receives its own two skills. AGENTS.md stays at home level.
         pskills = pdir / "skills"
         pskills.mkdir()
@@ -109,6 +144,10 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         "agents_md": str(agents),
         "agents_md_sha256": agents_hash,
         "skills": installed,
+        "patched_skills": sorted(set(patched_first) | set(patched_second)),
+        "tenant_id": tenant_id,
+        "memory_dir": str(memory_root),
+        "sandbox_env": str(sandbox_env),
         "profiles": profiles,
         "delegation": {
             "backend": "profile_routes",
@@ -139,6 +178,27 @@ def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
            plugin_source: Path) -> dict:
     manifest = json.loads((home / "team-manifest.json").read_text(encoding="utf-8"))
     problems = []
+    tenant = manifest.get("tenant_id")
+    if not tenant:
+        problems.append("manifest has no tenant_id")
+    if not (home / "memory").is_dir():
+        problems.append("memory directory missing")
+    env_path = home / "sandbox.env"
+    if not env_path.is_file():
+        problems.append("sandbox.env missing")
+    else:
+        env_text = env_path.read_text(encoding="utf-8")
+        if f"QAFLOOR_TENANT_ID={tenant}" not in env_text:
+            problems.append("sandbox.env does not carry the tenant id")
+        if f"QAFLOOR_SANDBOX_HOME={home}" not in env_text:
+            problems.append("sandbox.env does not carry the sandbox home")
+    if set(manifest.get("patched_skills", [])) != set(manifest.get("skills", [])):
+        problems.append("patched skills do not match installed skills")
+    for skill in manifest.get("skills", []):
+        source = (skills_source / skill / "SKILL.md").read_text(encoding="utf-8")
+        copied = (home / "skills" / "cfo" / skill / "SKILL.md").read_text(encoding="utf-8")
+        if source == copied:
+            problems.append(f"{skill}: the copy is unpatched")
     if manifest.get("agents_md_sha256") != sha256(home / "AGENTS.md"):
         problems.append("AGENTS.md changed after build")
     if len(manifest.get("skills", [])) != 10:
@@ -175,6 +235,11 @@ def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         problems.append("lead gateway.multiplex_profiles != true")
     for name in AGENTS:
         cfg = json.loads((home / "profiles" / name / "config.yaml").read_text(encoding="utf-8"))
+        agent_cfg = cfg.get("agent", {})
+        if agent_cfg.get("tenant_id") != tenant:
+            problems.append(f"{name}: tenant_id is not fixed to the sandbox tenant")
+        if agent_cfg.get("sandbox_home") != str(home):
+            problems.append(f"{name}: sandbox_home is not fixed to this home")
         if "delegation" in cfg:
             problems.append(f"{name}: must not carry a delegation backend")
         disabled = cfg.get("agent", {}).get("disabled_toolsets", [])
@@ -185,6 +250,12 @@ def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
             problems.append(f"{name}: tool allowlist {allowed} != {list(SPECIALIST_TOOLS)}")
         if "delegate_task" in (allowed or []):
             problems.append(f"{name}: tool allowlist carries delegate_task")
+    lead_cfg_full = json.loads((home / "profiles" / "lead" / "config.yaml").read_text(encoding="utf-8"))
+    lead_agent = lead_cfg_full.get("agent", {})
+    if lead_agent.get("tenant_id") != tenant:
+        problems.append("lead: tenant_id is not fixed to the sandbox tenant")
+    if lead_agent.get("sandbox_home") != str(home):
+        problems.append("lead: sandbox_home is not fixed to this home")
     if problems:
         raise SystemExit("BUILD CHECK FAILED:\n" + "\n".join(problems))
     return manifest
@@ -198,12 +269,17 @@ def main() -> int:
     parser.add_argument("--skills-source", type=Path, default=DEFAULT_SKILLS_SOURCE,
                         help="folder of the ten cfo-* role skills (default: the repo's skills/cfo)")
     parser.add_argument("--plugin-source", required=True, type=Path)
+    parser.add_argument("--tenant-id", default=None,
+                        help="fix the tenant id for this sandbox (default: generate one)")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     manifest = build(args.home, args.base_url, args.model_prefix, args.skills_source,
-                    args.plugin_source, check=args.check)
+                    args.plugin_source, tenant_id=args.tenant_id, check=args.check)
     print(json.dumps({"home": manifest["home"], "profiles": list(manifest["profiles"]),
-                     "skills": len(manifest["skills"]), "agents_md_sha256": manifest["agents_md_sha256"]},
+                     "skills": len(manifest["skills"]),
+                     "patched_skills": len(manifest["patched_skills"]),
+                     "tenant_id": manifest["tenant_id"],
+                     "agents_md_sha256": manifest["agents_md_sha256"]},
                     indent=2))
     return 0
 

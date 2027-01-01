@@ -460,6 +460,10 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── qa-sandbox-template/team_spec.py
 ├── qa-sandbox-template/TEAM-RULES.md
 ├── qa-sandbox-template/build_team.py
+├── qa-sandbox-template/chain.py
+├── qa-sandbox-template/tools/patch_skills.py
+├── qa-sandbox-template/tools/patch_skills2.py
+├── tests/qa_sandbox/test_chain.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:
