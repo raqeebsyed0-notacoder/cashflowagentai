@@ -431,6 +431,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── scripts/install-git-hooks.sh
 ├── DESIGN.md
 ├── PRODUCT.md
+├── design/verify_dashboard.py
+├── src/cashflow/web/static/qafloor-dashboard/aurora-demo/dashboard.js
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:
