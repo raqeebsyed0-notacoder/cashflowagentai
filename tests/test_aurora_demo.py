@@ -76,9 +76,12 @@ def _accept(port, email, token):
     return cookies
 
 
-def _assert_sample_content(body):
+def _assert_sample_content(body, signed_in=False):
     for forbidden in ("Weather Forecast", "Calfin", "Strom", "Jakarta", 'href="#"', "{{"):
         assert forbidden not in body, forbidden
+    expected_pill = (
+        "SAMPLE DATA · SIGNED IN · READ ONLY" if signed_in else "SAMPLE READ ONLY. No login."
+    )
     for figure in (
         "AED 145,000.00",
         "AED 234,000.00",
@@ -88,7 +91,7 @@ def _assert_sample_content(body):
         "Prepared, waiting for director",
         "What the action does",
         "Simulated send draft",
-        "SAMPLE READ ONLY. No login.",
+        expected_pill,
     ):
         assert figure in body, figure
     for anchor in ("#overview", "#forecast", "#approvals", "#ledger"):
@@ -113,7 +116,7 @@ def test_demo_tenant_room_serves_the_same_dashboard_with_sign_out(env):
     cookie = _accept(port, t["email"], t["token"])
     status, body, _, _ = _call(port, "GET", "/room", cookie=cookie)
     assert status == 200, body[:400]
-    _assert_sample_content(body)
+    _assert_sample_content(body, signed_in=True)
     # Signed in: Sign out posts to /logout with the page's CSRF token.
     assert 'action="/logout"' in body
     assert 'name="csrf_token"' in body
