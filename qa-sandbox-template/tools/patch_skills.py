@@ -3,15 +3,18 @@
 
 Removes terminal and repository access, replaces the old fleet tooling with
 Qafloor's own tools, and re-points the data source from sample records to the
-customer's files. Writes in place. Run from the app repo root.
+customer's files.
+
+This tool patches a COPY. Pass --root with the folder of cfo-* skills to patch;
+without it the tool refuses to run, so it cannot touch the repository's
+skills/cfo tree by accident. build_team.py calls patch_tree on the copy it
+just made and never on the source.
 """
 from __future__ import annotations
 
-import re
+import argparse
 import sys
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[2] / "skills" / "cfo"
 
 LEAD_TOOLS = """## Allowed tools
 
@@ -113,7 +116,7 @@ GLOBAL = [
     ("Every figure you report carries the sample record id it came from. The sample\n  company and its records are labelled sample data; say so in the output.",
      "Every figure you report carries the file or pack reference it came from. The\n  customer's company and its records are the customer's data; say so in the\n  output."),
     ("Figures come from pure Python over the sample records, never from your own\n  arithmetic and never from a model estimate.",
-     "Figures come from Qafloor's tools over the customer's records, never from\n  your own arithmetic and never from a model estimate."),
+     "Figures come from Qafloor's tools over the customer's records, never from\nyour own arithmetic and never from a model estimate."),
     ("Quote the command or function that produced each number so the verification\n  role can recompute it independently.",
      "Quote the Qafloor tool call that produced each number so the verification\n  role can recompute it independently."),
     ("the same sample records", "the same customer records"),
@@ -137,38 +140,61 @@ GLOBAL = [
     ("read repository files and sample records", "read the customer's files through Qafloor's tools"),
 ]
 
+ROLES = {
+    "cfo-lead": "lead",
+    "cfo-cash-flow-analyst": "agent",
+    "cfo-financial-analyst": "agent",
+    "cfo-receivables": "agent",
+    "cfo-payables": "agent",
+    "cfo-forecasting": "agent",
+    "cfo-risk-analyst": "agent",
+    "cfo-financial-strategy": "agent",
+    "cfo-verification": "controller",
+    "cfo-operations": "agent",
+}
 
-def main() -> int:
-    roles = {
-        "cfo-lead": "lead",
-        "cfo-cash-flow-analyst": "agent",
-        "cfo-financial-analyst": "agent",
-        "cfo-receivables": "agent",
-        "cfo-payables": "agent",
-        "cfo-forecasting": "agent",
-        "cfo-risk-analyst": "agent",
-        "cfo-financial-strategy": "agent",
-        "cfo-verification": "controller",
-        "cfo-operations": "agent",
-    }
-    failed = 0
-    for dirname, role in roles.items():
-        path = ROOT / dirname / "SKILL.md"
+
+def patch_tree(root: Path) -> list[str]:
+    """Patch every role skill under root in place. Returns the names patched.
+
+    ``root`` must be a copy. This function has no default and no way to fall
+    back to a repository path.
+    """
+    root = root.resolve()
+    patched = []
+    for dirname, role in ROLES.items():
+        path = root / dirname / "SKILL.md"
+        if not path.is_file():
+            continue
         text = path.read_text(encoding="utf-8")
         original = text
         text = replace_tools(text, role)
         for old, new in GLOBAL:
             text = text.replace(old, new)
         if text == original:
-            print(f"NO CHANGE {dirname}")
-            failed += 1
             continue
         path.write_text(text, encoding="utf-8")
-        print(f"corrected {dirname}")
-    if failed:
+        patched.append(dirname)
+    return patched
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True,
+                        help="folder of cfo-* skills to patch in place (a copy, never the repo source)")
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    if not root.is_dir():
+        print(f"not a directory: {root}", file=sys.stderr)
+        return 2
+    patched = patch_tree(root)
+    missing = [name for name in ROLES if not (root / name / "SKILL.md").is_file()]
+    if missing:
+        print(f"missing skills: {missing}", file=sys.stderr)
         return 1
-    return 0
+    print(f"patched {len(patched)} of {len(ROLES)} skills under {root}")
+    return 0 if len(patched) == len(ROLES) else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

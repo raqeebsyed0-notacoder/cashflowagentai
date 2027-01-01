@@ -509,6 +509,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/voice.py
 ├── tests/qa_sandbox/test_chain.py
 ├── tests/qa_voice/test_voice.py
+├── qa-sandbox-template/TEAM-RULES.md
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Second pass: finish the sandbox correction where line breaks hid it."""
+"""Second pass: finish the sandbox correction where line breaks hid it.
+
+Like patch_skills.py this tool patches a COPY. Pass --root with the folder of
+cfo-* skills to patch; without it the tool refuses to run, so it cannot touch
+the repository's skills/cfo tree by accident. build_team.py calls these passes
+on the copy it just made.
+"""
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[2] / "skills" / "cfo"
 
 RULES = [
     (r"The sample\s+company and its records are labelled sample data; say so in the output.",
@@ -32,19 +37,33 @@ RULES = [
 ]
 
 
-def main() -> int:
-    failures = 0
-    for path in sorted(ROOT.glob("*/SKILL.md")):
+def patch_tree(root: Path) -> list[str]:
+    """Apply the second-pass corrections under root. Returns the names patched."""
+    root = root.resolve()
+    patched = []
+    for path in sorted(root.glob("*/SKILL.md")):
         text = path.read_text(encoding="utf-8")
         original = text
         for pattern, replacement in RULES:
             text = re.sub(pattern, replacement, text)
         if text != original:
             path.write_text(text, encoding="utf-8")
-            print(f"corrected {path.parent.name}")
-        else:
-            failures += 1
-    return 1 if failures else 0
+            patched.append(path.parent.name)
+    return patched
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True,
+                        help="folder of cfo-* skills to patch in place (a copy, never the repo source)")
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    if not root.is_dir():
+        print(f"not a directory: {root}", file=sys.stderr)
+        return 2
+    patched = patch_tree(root)
+    print(f"patched {len(patched)} skill(s) under {root}")
+    return 0
 
 
 if __name__ == "__main__":
