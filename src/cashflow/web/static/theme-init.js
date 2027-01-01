@@ -1,12 +1,5 @@
 (function () {
-  var theme = "dark";
-  try {
-    var saved = window.localStorage.getItem("cf-theme");
-    if (saved === "light" || saved === "dark") {
-      theme = saved;
-    }
-  } catch (error) {
-    theme = "dark";
-  }
-  document.documentElement.setAttribute("data-theme", theme);
+  // Qafloor is dark-only: one canvas, one palette. This sets the attribute
+  // before first paint so no page ever flashes a light canvas.
+  document.documentElement.setAttribute("data-theme", "dark");
 })();

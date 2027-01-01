@@ -12,6 +12,7 @@ stored in plaintext and never listed back from the database.
 from __future__ import annotations
 
 import html
+from pathlib import Path
 
 from ..tenancy import ROLES
 
@@ -28,13 +29,16 @@ def _esc(value) -> str:
     return html.escape(str(value or ""), quote=True)
 
 
+_FOOTER = (Path(__file__).with_name("templates") / "_footer.html").read_text(encoding="utf-8")
+
+
 def _shell(title: str, body: str) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>qafloor — {_esc(title)}</title>
+<title>qafloor: {_esc(title)}</title>
 <script src="/static/theme-init.js"></script>
 <link rel="stylesheet" href="/static/theme.css">
 <link rel="stylesheet" href="/static/room.css">
@@ -42,14 +46,13 @@ def _shell(title: str, body: str) -> str:
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="top">
-  <span class="logo-crop logo-crop--light" role="img" aria-label="qafloor"><img src="/static/qafloor-selected-logo-05.png" alt=""></span>
+  <a class="logo-link" href="/" aria-label="Qafloor home"><img class="logo-mark" src="/static/qafloor-dashboard/aurora-demo/qafloor-logo-light.svg" alt="Qafloor" width="150" height="47"></a>
   <div class="top-right"><span class="mono sample-tag">OPERATOR</span></div>
 </header>
 <main id="main">
 {body}
 </main>
-<footer class="foot"><span class="logo-crop logo-crop--dark" role="img" aria-label="qafloor"><img src="/static/qafloor-selected-logo-05.png" alt=""></span><span>Sample data, simulated sending. No money has moved. Estimates from stated assumptions. Not financial advice. No funds move. Sample data.</span></footer>
-<script src="/static/theme.js"></script>
+{_FOOTER}
 </body>
 </html>
 """

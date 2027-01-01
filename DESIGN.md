@@ -3,87 +3,89 @@ name: Qafloor
 description: A closed cash room with a director approval gate. Sample data only; no money moves.
 colors:
   canvas: "#04121B"
+  surface: "#0A1620"
+  surface-2: "#0E1C26"
   ink: "#FFFFFF"
-  glass: "rgba(255,255,255,0.11)"
-  glass-strong: "rgba(255,255,255,0.17)"
-  line: "rgba(255,255,255,0.16)"
-  accent: "hsl(119 99% 46%)"
-  accent-soft: "rgba(52,211,153,0.16)"
+  ink-soft: "#D8D8D2"
+  muted: "#A0A09A"
+  faint: "#7C7C77"
+  line: "#24313A"
+  accent: "#05E901"
+  accent-strong: "#66F07A"
+  accent-soft: "rgba(52, 211, 153, 0.16)"
   danger: "#FF9B9B"
-  shell-accent: "#3290ED"
 typography:
-  display: {fontFamily: "Sora, system-ui, sans-serif", fontSize: "clamp(30px, 4vw, 52px)", fontWeight: 700, lineHeight: 1.05, letterSpacing: "-0.02em"}
-  headline: {fontFamily: "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif", fontSize: "clamp(30px, 4vw, 52px)", fontWeight: 600, lineHeight: 1.1, letterSpacing: "-0.02em"}
+  display: {fontFamily: "Sora, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif", fontSize: "clamp(30px, 4vw, 52px)", fontWeight: 700, lineHeight: 1.05, letterSpacing: "-0.02em"}
   body: {fontFamily: "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif", fontSize: "16px", fontWeight: 400, lineHeight: 1.6}
-  small: {fontFamily: "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif", fontSize: "13px", fontWeight: 400, lineHeight: 1.5}
+  small: {fontFamily: "Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif", fontSize: "14px", fontWeight: 400, lineHeight: 1.5}
   mono: {fontFamily: "ui-monospace, SFMono-Regular, Cascadia Code, monospace", fontSize: "0.86em"}
 rounded:
-  sm: "10px"
-  md: "16px"
-  lg: "22px"
+  sm: "8px"
+  md: "14px"
+  lg: "16px"
+  xl: "22px"
+  xxl: "26px"
   pill: "999px"
 spacing:
   base: "22px"
   gap: "14px"
   narrow: "12px"
-  max: "1440px"
+  max: "1200px"
   sidebar: "244px"
 components:
   button-primary: {backgroundColor: "{colors.accent}", textColor: "#04121B", rounded: "{rounded.pill}", padding: "12px 18px"}
   button-ghost: {backgroundColor: "rgba(255,255,255,0.07)", textColor: "{colors.ink}", rounded: "{rounded.pill}", padding: "12px 18px"}
-  card-glass: {backgroundColor: "{colors.glass-strong}", textColor: "{colors.ink}", rounded: "{rounded.lg}", padding: "22px"}
-  metric-card: {backgroundColor: "{colors.glass}", textColor: "{colors.ink}", rounded: "{rounded.md}", padding: "16px 18px"}
+  card: {backgroundColor: "{colors.surface}", textColor: "{colors.ink}", rounded: "{rounded.md}", padding: "22px"}
 ---
 
 # Design System: Qafloor
 
 ## Overview
 
-**Creative North Star: "The quiet control room."** A dark, calm page where the owner looks at cash and decisions, not at decoration. The live /demo is one long scroll with four anchor views: Overview, Forecast, Approvals and Ledger. It uses a storm backdrop, a 1440px max width, a 244px sticky sidebar, Sora and Inter, and one green accent. The app shell keeps a black-and-white editorial look with blue actions. The landing keeps the founder's green CTA. Three surfaces, three palettes, one product truth: Qa computes, the director decides. **Key Characteristics:** high contrast dark canvas, glass panels, thin white lines, no heavy shadows, one accent per surface, large type at the top, dense but orderly data below.
+**Creative North Star: "The quiet control room."** A dark, calm page where the owner looks at cash and decisions, not at decoration. The live /demo is one long scroll with four anchor views: Overview, Forecast, Approvals and Ledger. It uses a storm backdrop, a 1440px max width, a 244px sticky sidebar, Sora and Inter, and one green accent. The app shell, the legal pages, the invite pages and the branded 401 share one canvas, one accent, one type pair and one footer. **Key Characteristics:** high contrast dark canvas, quiet surfaces, thin lines, no heavy shadows, one accent per surface, large type at the top, dense but orderly data below.
 
 ## Colors
 
-**The palette character.** Nearly black-teal, near-white, and one green. Glass is white at low alpha, never an opaque card. Green marks the primary action and the positive direction; red marks a negative cash point. Blue is the app-shell action color. The legacy Python-rendered dashboard uses #0A0D12 with no green; it is test-only and not the live page.
+**The palette character.** One canvas (#04121B), one step up for raised panels (#0A1620), near-white ink, and one green accent (#05E901). Green marks the primary action and the positive direction; red marks a negative cash point. There is no second accent and no shell blue.
 
 ### Primary / Secondary / Neutral
-- **Canvas** (#04121B): live page background and the legacy page's #0A0D12.
+- **Canvas** (#04121B): live page background and every shell page.
+- **Surface** (#0A1620): raised panels and cards. **Surface 2** (#0E1C26) and **Surface 3** (#14262F) step up for hover and inset wells.
 - **Ink** (#FFFFFF): all primary text and icons.
-- **Glass** (rgba(255,255,255,0.11)): panels and cards.
-- **Glass strong** (rgba(255,255,255,0.17)): raised panels and the hero surface.
-- **Line** (rgba(255,255,255,0.16)): hairlines and borders.
-- **Muted** (rgba(255,255,255,0.74)) and **Faint** (rgba(255,255,255,0.54)): text tiers.
-- **Accent** (hsl(119 99% 46%)): primary button and positive values, with a 0.16 soft tint and a 0.42 line.
+- **Ink soft** (#D8D8D2), **Muted** (#A0A09A), **Faint** (#7C7C77): text tiers.
+- **Line** (#24313A), **Line soft** (#18242B), **Line strong** (#3A4A54): hairlines and borders.
+- **Accent** (#05E901): primary button and positive values, with a 0.16 soft tint and a 0.42 line.
+- **Accent strong** (#66F07A): hover, focus and saved state.
 - **Danger** (#FF9B9B): negative cash and rejected states.
-- **Shell accent** (#3290ED light / #1F6FBD dark): app-shell buttons and links, with #5AA9F5 / #175A99 for hover and focus.
+- **Warn** (#FFD08A): caution states.
 
 **Named Rules.** One accent per surface. If a screen needs a second accent, it is a state, not a theme.
 
 ## Typography
 
-**Fonts:** Sora 400 to 700 and Inter 400 to 700 from Google Fonts on the live page. Questrial and Playfair Display are local in the app shell. A system mono handles metadata.
+**Fonts:** Sora 400 to 900 for display and Inter 400 to 900 for body, self-hosted variable fonts in the app shell and loaded from Google Fonts on the landing. A system mono handles metadata. There is no second type pair.
 
 ### Hierarchy
 - **Display** (Sora 700, clamp(30px, 4vw, 52px), line 1.05, tracking -0.02em): page title and hero.
-- **Headline** (Inter 600, same clamp): section headings such as "Cash position and expected flows".
-- **Body** (Inter 400, 16px, line 1.6): panel copy and ledger text.
-- **Small** (Inter 400, 13px, line 1.5): chart notes, assumptions and table captions.
+- **Body** (Inter 400, 16px, line 1.6): panel copy, legal copy and ledger text.
+- **Small** (Inter 400, 14px, line 1.5): chart notes, assumptions, table captions and footers.
 - **Mono** (ui-monospace, 0.86em): dates, ids and amounts that must align.
 
 The dashboard sizes the page title with clamp. The legacy page scales every size with `calc(N * var(--u))`, where `--u` is `min(100vw / 1357, 100dvh / 871)`. Nothing there is a fixed desktop pixel.
 
 ## Layout
 
-The live page is a single scroll: max-width 1440px, 22px page padding, a 244px sidebar plus a 1fr column with a 22px gap, and a sticky sidebar. The overview metric grid is 4 columns with a 14px gap; the scenario strip is 2 columns; chart notes are 3 columns with a 12px gap; the approval grid is 1.35fr plus 1fr with a 26px gap; figures are 2 columns. Breakpoints: below 1180px the metrics go to 2 columns and the approval grid stacks; below 900px the page becomes one column with 14px padding; below 560px the metrics, scenario strip, approval grid, chart notes and figures all stack. The app shell uses a 1120px max width, 64px navigation and a 16px base text step. The landing is a normal document flow. No real-phone verification is on record. UNVERIFIED.
+The live page is a single scroll: max-width 1440px, 22px page padding, a 244px sidebar plus a 1fr column with a 22px gap, and a sticky sidebar. The overview metric grid is 4 columns with a 14px gap; the scenario strip is 2 columns; chart notes are 3 columns with a 12px gap; the approval grid is 1.35fr plus 1fr with a 26px gap; figures are 2 columns. Breakpoints: below 1180px the metrics go to 2 columns and the approval grid stacks; below 900px the page becomes one column with 14px padding; below 560px the metrics, scenario strip, approval grid, chart notes and figures all stack. The app shell uses a 1120px max width, 64px navigation and a 22px spacing base. The landing is a normal document flow. No real-phone verification is on record. UNVERIFIED.
 
 ## Elevation & Depth
 
-No heavy drop shadows. Depth comes from glass, blur and a thin light line. The live panel uses a soft layer (`rgba(4,18,27,0.92)`) and a 1px inner highlight, not a large shadow. **Shadow vocabulary:** the app shell `--shadow: 0 24px 60px rgba(0,0,0,0.55)` on raised cards; the landing CTA uses `0 0 40px hsl(119 99% 46% / 0.45)` at rest and 0.65 on hover. The stage uses a radial and linear vignette, never a box shadow.
+No heavy drop shadows. Depth comes from surface steps and a thin line, not blur. The live panel uses a soft layer (`rgba(4,18,27,0.92)`) and a 1px inner highlight, not a large shadow. **Shadow vocabulary:** the app shell `--shadow: 0 24px 60px rgba(0, 0, 0, 0.55)` on raised cards; the landing CTA uses `0 0 40px hsl(119 99% 46% / 0.45)` at rest and 0.65 on hover. The stage uses a radial and linear vignette, never a box shadow.
 
 ## Shapes
 
-- **Radius:** live panels 22px, cards 16px, small controls 10px, pills full; the app shell uses 14px standard and 8px small; the legacy dashboard uses 24u to 26u cards and 18u pills.
-- **Borders:** 1px white at 0.16 alpha for glass, 1px #242424 for the dark shell, 1px #E5E5E5 for the light shell.
-- **Clipping:** pills and round icon buttons; no clipping of glass edges.
+- **Radius:** 8px small, 14px standard, 16px cards, 22px large panels, 26px hero surfaces, pill full. One scale across the shell, legal, invite and 401 pages.
+- **Borders:** 1px #24313A for the dark shell, 1px rgba(255,255,255,0.16) for glass on the landing.
+- **Clipping:** pills and round icon buttons; no clipping of panel edges.
 
 ## Components
 
@@ -96,14 +98,14 @@ No heavy drop shadows. Depth comes from glass, blur and a thin light line. The l
 - **Chart panel:** legend (base, late 30 days, floor AED 0), inline SVG chart, and three notes (opening, base low, late low).
 - **Approval pack:** read-only badge, pack status, figures in two columns, draft, assumptions and content hash.
 - **Ledger table:** date, description, direction, amount; totals for inflows, outflows and closing at day 90.
-- **App shell form, table and card:** black surface, 14px radius, blue accent buttons, Playfair display headings, Questrial body.
+- **App shell form, table and card:** #04121B canvas, #0A1620 surface, 14px standard radius, Sora headings, Inter body, green primary action.
 - **Agent cockpit:** its own aurora page with soul, instructions, skills, brain card and Telegram panel; separate stylesheet, not a dashboard view.
-- **Legacy dashboard.py page:** the earlier 835x230 chart with rail cards and a single scroll. It is imported by app.py for a branch that is unreachable for real tenants and is used by tests. It is not the live /demo.
+- **Legacy dashboard.py page:** the earlier 835x230 chart with rail cards and a single scroll. It is imported by app.py for a branch that is unreachable for real tenants and is used by tests. It is not the live /demo and is test-only.
 
 ## Do's and Don'ts
 
 ### Do:
-- Do keep the live page on one ink color plus glass, with green as the only accent.
+- Do keep the live page on one ink color plus surfaces, with green as the only accent.
 - Do label every figure as sample, with an as-of date and the read-only state.
 - Do show a gap, not a zero, when a day is missing from the ledger.
 - Do use one accent per surface and reserve green for the primary action.

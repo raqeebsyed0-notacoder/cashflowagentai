@@ -227,7 +227,9 @@ def test_viewer_portal_cannot_approve_and_director_can(live):
 
 
 def test_disclaimer_line_is_in_room_and_dashboard_templates():
-    room = (ROOM_DIR / "room.html").read_text(encoding="utf-8")
+    # The room template delegates its footer to the shared partial, so the
+    # disclaimer is asserted there; the dashboard keeps its own footer.
+    room = (ROOM_DIR / "_footer.html").read_text(encoding="utf-8")
     dashboard = (
         ROOM_DIR.parent / "static" / "qafloor-dashboard" / "index.html"
     ).read_text(encoding="utf-8")

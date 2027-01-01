@@ -1,113 +1,94 @@
 /* Qafloor shared theme tokens and the theme switch.
-   Black is the default; light is a first-class theme and is remembered.
-   One accent: Euphoria blue. No gradients, no decorative blur, no glass.
+   One canvas (#04121B), one accent (the Euphoria green), one type pair
+   (Sora display, Inter body), one radius and spacing scale.
+   Dark is the only theme. No gradients, no decorative blur, no glass.
 
    Loaded before room.css. room.css owns layout and components and reads the
-   tokens here; this file owns colour, typography and the toggle itself. */
+   tokens here; this file owns colour, typography and the base element rules. */
 
 @font-face {
-  font-family: "Questrial";
-  src: url("/static/fonts/Questrial-Regular.ttf") format("truetype");
-  font-weight: 400;
+  font-family: "Sora";
+  src: url("/static/fonts/Sora-Variable.ttf") format("truetype");
+  font-weight: 100 900;
   font-display: swap;
 }
 
 @font-face {
-  font-family: "Playfair Display";
-  src: url("/static/fonts/PlayfairDisplay-Regular.ttf") format("truetype");
-  font-weight: 400;
+  font-family: "Inter";
+  src: url("/static/fonts/Inter-Variable.ttf") format("truetype");
+  font-weight: 100 900;
   font-display: swap;
 }
 
-@font-face {
-  font-family: "Playfair Display";
-  src: url("/static/fonts/PlayfairDisplay-Bold.ttf") format("truetype");
-  font-weight: 700;
-  font-display: swap;
-}
-
-:root,
-html[data-theme="dark"] {
-  --font-body: "Questrial", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+:root {
+  --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: "Sora", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", "Liberation Mono", monospace;
 
-  --bg: #000000;
-  --surface: #0b0b0b;
-  --surface-2: #111111;
-  --surface-3: #171717;
-  --surface-inset: #080808;
-  --panel: #171717;
-  --panel-ink: #f2f2ef;
+  /* Canvas and surfaces: one canvas, one step up for raised panels. */
+  --bg: #04121B;
+  --surface: #0A1620;
+  --surface-2: #0E1C26;
+  --surface-3: #14262F;
+  --surface-inset: #071017;
+  --panel: #0A1620;
+  --panel-ink: #FFFFFF;
 
-  --ink: #f2f2ef;
-  --ink-soft: #d6d6d0;
-  --muted: #a0a09a;
-  --faint: #7c7c77;
+  /* Text tiers. */
+  --ink: #FFFFFF;
+  --ink-soft: #D8D8D2;
+  --muted: #A0A09A;
+  --faint: #7C7C77;
 
-  --line: #242424;
-  --line-soft: #1b1b1b;
-  --line-strong: #5f5f5b;
+  /* Lines. */
+  --line: #24313A;
+  --line-soft: #18242B;
+  --line-strong: #3A4A54;
 
-  --accent: #3290ed;
-  --accent-strong: #5aa9f5;
-  --accent-ink: #000000;
-  --accent-soft: #0d1b26;
-  --accent-line: #2a4a63;
+  /* One accent: the Euphoria green. */
+  --accent: #05E901;
+  --accent-strong: #66F07A;
+  --accent-ink: #04121B;
+  --accent-soft: rgba(52, 211, 153, 0.16);
+  --accent-line: rgba(52, 211, 153, 0.42);
 
-  --alert-ink: #f2f2ef;
-  --alert-bg: #171717;
-  --alert-line: #f2f2ef;
+  /* State colours, all on the same canvas. */
+  --ok: #05E901;
+  --ok-soft: rgba(52, 211, 153, 0.16);
+  --warn: #FFD08A;
+  --danger: #FF9B9B;
+  --danger-soft: rgba(255, 155, 155, 0.14);
 
-  --saved-ink: #9cc7f0;
-  --saved-bg: #0d1b26;
-  --saved-line: #2a4a63;
+  /* Saved/confirmed state uses the accent, not a blue. */
+  --saved-ink: #66F07A;
+  --saved-bg: rgba(52, 211, 153, 0.16);
+  --saved-line: rgba(52, 211, 153, 0.42);
 
-  --focus: #5aa9f5;
+  --focus: #66F07A;
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-  --radius: 14px;
+
+  /* Radii: 8 / 14 / 16 / 22 / 26 / pill. */
   --radius-sm: 8px;
+  --radius: 14px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 26px;
+  --radius-pill: 999px;
+
+  /* Spacing scale: base 22px. */
+  --space-base: 22px;
+  --space-gap: 14px;
+  --space-narrow: 12px;
+
+  /* Layout. */
   --max: 1120px;
   --nav-height: 64px;
+  --sidebar: 244px;
+  --bp-1: 1180px;
+  --bp-2: 900px;
+  --bp-3: 560px;
 
   color-scheme: dark;
-}
-
-html[data-theme="light"] {
-  --bg: #f2f1ed;
-  --surface: #ffffff;
-  --surface-2: #f7f6f2;
-  --surface-3: #ecebe5;
-  --surface-inset: #e9e7df;
-  --panel: #000000;
-  --panel-ink: #ffffff;
-
-  --ink: #111110;
-  --ink-soft: #2b2b28;
-  --muted: #5c5c56;
-  --faint: #5f5d56;
-
-  --line: #d8d6ce;
-  --line-soft: #e6e4dc;
-  --line-strong: #7f7c73;
-
-  --accent: #1f6fbd;
-  --accent-strong: #175a99;
-  --accent-ink: #ffffff;
-  --accent-soft: #e8f1fb;
-  --accent-line: #b9d4ea;
-
-  --alert-ink: #f7f7f3;
-  --alert-bg: #111110;
-  --alert-line: #111110;
-
-  --saved-ink: #175a99;
-  --saved-bg: #e8f1fb;
-  --saved-line: #b9d4ea;
-
-  --focus: #175a99;
-  --shadow: 0 20px 50px rgba(17, 17, 16, 0.1);
-  color-scheme: light;
 }
 
 *,
@@ -154,7 +135,7 @@ body {
 ::-webkit-scrollbar-thumb {
   background: var(--surface-3);
   border: 3px solid var(--bg);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 :focus-visible {
@@ -162,7 +143,12 @@ body {
   outline-offset: 3px;
 }
 
+/* Every link is a 44px hit area, inline or in a row. */
 a {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
   color: var(--accent);
   text-decoration-color: var(--accent-line);
   text-underline-offset: 3px;
@@ -247,68 +233,6 @@ hr {
 .skip-link:focus {
   top: 12px;
   color: var(--accent-ink);
-}
-
-/* ---------- theme switch ------------------------------------------------- */
-
-.theme-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex: none;
-  padding: 6px 12px 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink-soft);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
-}
-
-.theme-switch:hover {
-  border-color: var(--accent);
-  color: var(--ink);
-}
-
-.theme-switch:focus-visible {
-  outline-offset: 3px;
-}
-
-.theme-switch__track {
-  position: relative;
-  display: inline-block;
-  width: 34px;
-  height: 20px;
-  flex: none;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface-3);
-  transition: background 0.16s ease, border-color 0.16s ease;
-}
-
-.theme-switch__thumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--ink);
-  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.18s ease;
-}
-
-html[data-theme="light"] .theme-switch__thumb {
-  transform: translateX(14px);
-  background: var(--accent);
-}
-
-.theme-switch__label {
-  min-width: 36px;
-  text-align: left;
 }
 
 @media (prefers-reduced-motion: reduce) {

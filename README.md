@@ -436,6 +436,10 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/test_csrf_session_binding.py
 ├── tests/invite_flow.py
 ├── tests/test_access_control_f02_f03.py
+├── src/cashflow/web/static/fonts/Inter-Variable.ttf
+├── src/cashflow/web/static/fonts/Sora-Variable.ttf
+├── src/cashflow/web/templates/401.html
+├── src/cashflow/web/templates/_footer.html
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:
