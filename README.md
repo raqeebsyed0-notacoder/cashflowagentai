@@ -500,6 +500,11 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/src/hero-run.json
 ├── tests/qa_web/test_hero.py
 ├── frontend/dist/assets/qafloor-logo-black-J6D5VVBV.svg
+├── src/cashflow/web/static/qafloor-voice/voice.css
+├── src/cashflow/web/static/qafloor-voice/voice.js
+├── src/cashflow/web/voice.py
+├── tests/qa_voice/test_voice.py
+
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:
