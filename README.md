@@ -502,6 +502,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/dist/assets/qafloor-logo-black-J6D5VVBV.svg
 ├── src/cashflow/plans.py
 ├── tests/qa_hire/test_hire_core.py
+├── src/cashflow/telegram_bot.py
+├── tests/qa_telegram/test_telegram.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:
