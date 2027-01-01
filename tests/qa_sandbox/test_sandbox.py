@@ -4,16 +4,23 @@ Unit tests use a fake Northflank client. No real API call happens here.
 """
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
+import os
+import subprocess
 import time
 
 import pytest
 
 from cashflow.expiry_sweep import ExpirySweep
 from cashflow.tenancy import TenantStore
+from cashflow.web import sandbox as sandbox_module
 from cashflow.web.sandbox import (
+    AGENTS,
     ALLOWED_TOOLSETS,
+    DELEGATION_BACKEND,
+    JUDGE_CUSTOMER_PREFIX,
     HttpNorthflankClient,
     NorthflankError,
     IMAGE,
@@ -23,9 +30,12 @@ from cashflow.web.sandbox import (
     PROJECT,
     JUDGE_READY,
     SandboxCapacityError,
+    SandboxError,
     SandboxManager,
     SandboxRecord,
     SandboxSpec,
+    template_startup_command,
+    template_verifier_script,
     wipe_tenant_data,
     TemplateError,
     WipeRefused,
@@ -59,6 +69,8 @@ def manifest(toolsets_for_lead=None, extra_tools=None) -> TemplateManifest:
                 "cfo-financial-strategy"),
         profiles=profiles,
         agents_md_sha256="0" * 64,
+        delegation_backend=DELEGATION_BACKEND,
+        delegation_profiles=AGENTS,
     )
 
 
@@ -179,7 +191,11 @@ def test_allowlist_rejects_a_second_delegator() -> None:
         "controller": ProfileSpec("controller", ("cfo-verification",), ("skills",), False),
     }
     with pytest.raises(TemplateError, match="only the lead may delegate"):
-        TemplateManifest("bad", (), profiles, "0" * 64).validate()
+        TemplateManifest(
+            "bad", (), profiles, "0" * 64,
+            delegation_backend=DELEGATION_BACKEND,
+            delegation_profiles=AGENTS,
+        ).validate()
 
 
 def test_create_spec_has_no_port_and_one_single_writer_volume() -> None:
@@ -188,8 +204,8 @@ def test_create_spec_has_no_port_and_one_single_writer_volume() -> None:
     assert record.birth_seconds >= 0
     payload = client.created_payloads[-1]
     assert payload["deployment"]["external"]["imagePath"] == IMAGE
-    assert payload["deployment"]["docker"]["customCommand"] == "sleep infinity"
     assert payload["deployment"]["ports"] == []
+    assert payload["deployment"]["docker"]["customCommand"] == template_startup_command("0" * 64)
     assert record.template_sha256 == "0" * 64
     assert set(payload) <= {"name", "description", "billing", "deployment", "createOptions"}
     assert client.list_volumes(PROJECT)[0]["size_gb"] == 10
@@ -374,6 +390,7 @@ def test_template_from_spec_enforces_the_allowlist() -> None:
             "forecast": {"skills": [], "toolsets": ["skills"], "delegates": False},
             "controller": {"skills": [], "toolsets": ["skills"], "delegates": False},
         },
+        "delegation": {"backend": "profile_routes", "allowlist": list(AGENTS)},
     }
     template = template_from_spec(spec)
     assert template.name == "qf-five-agent-v1"
@@ -506,7 +523,8 @@ def test_payload_declares_no_ports_and_the_default_command_starts_no_listener() 
     manager.create(customer_id="cust-noport")
     payload = client.created_payloads[-1]
     assert payload["deployment"]["ports"] == []
-    assert payload["deployment"]["docker"]["customCommand"] == "sleep infinity"
+    expected = template_startup_command(manager.template.agents_md_sha256)
+    assert payload["deployment"]["docker"]["customCommand"] == expected
     assert "0.0.0.0" not in json.dumps(payload)
 
 
@@ -609,3 +627,219 @@ def test_expired_hire_retries_the_sandbox_wipe_after_a_transient_failure(
     assert record.service_id not in client.services
     assert record.volume_id not in client.volumes
     assert store.deletion_receipt(tenant["id"])["sandbox_wiped"] is True
+
+
+# ---------------------------------------------------------------- Lane B-2b
+
+
+def _spec_with_delegation(backend: str, profiles: tuple[str, ...]) -> dict:
+    spec = {
+        "name": "qf-five-agent-v1",
+        "skills": ("cfo-lead", "cfo-cash-flow-analyst"),
+        "agents_md_sha256": "ab" * 32,
+        "profiles": {
+            "lead": {"skills": ["cfo-lead"], "toolsets": sorted(ALLOWED_TOOLSETS),
+                     "delegates": True},
+            "cash": {"skills": ["cfo-cash-flow-analyst"],
+                     "toolsets": ["session_search", "skills", "qafloor"],
+                     "delegates": False},
+            "invoices": {"skills": [], "toolsets": ["skills"], "delegates": False},
+            "forecast": {"skills": [], "toolsets": ["skills"], "delegates": False},
+            "controller": {"skills": [], "toolsets": ["skills"], "delegates": False},
+        },
+        "delegation": {"backend": backend, "allowlist": list(profiles)},
+    }
+    return spec
+
+
+def test_live_count_ignores_non_sandbox_services() -> None:
+    manager, client = make_manager()
+    client.services["monitoring-db"] = {
+        "id": "monitoring-db",
+        "name": "monitoring-db",
+        "deployment": {"instances": 1},
+        "status": {"deployment": {"status": "COMPLETED"}},
+    }
+    assert manager.live_count() == 0
+    manager.create(customer_id="cap-seed")
+    for index in range(MAX_ALIVE - 1):
+        manager.create(customer_id=f"cap-{index}")
+    assert manager.live_count() == MAX_ALIVE
+    with pytest.raises(SandboxCapacityError, match="cap 12"):
+        manager.create(customer_id="cap-full")
+    # The monitor is still there and still not counted.
+    assert "monitoring-db" in client.services
+
+
+def test_wipe_wipes_data_while_the_volume_is_mounted() -> None:
+    manager, client = make_manager()
+    record = manager.create(customer_id="cust-order", hire_id="hire-order")
+    seen = []
+
+    def data_wiper(tenant_id, *, reason, actor, is_demo):
+        seen.append((tenant_id, record.service_id in client.services,
+                     record.volume_id in client.volumes))
+        return {"receipt_id": "data-order"}
+
+    manager._data_wiper = data_wiper
+    receipt = manager.wipe(
+        "cust-order", reason="hire_expired",
+        hire_ends_at=time.time() - 60, is_demo=False, actor="test",
+    )
+    assert seen == [("cust-order", True, True)]
+    assert receipt["data_ok"] is True
+    assert receipt["data"]["receipt_id"] == "data-order"
+    assert record.service_id not in client.services
+    assert record.volume_id not in client.volumes
+
+
+def test_wipe_writes_a_receipt_when_the_data_wiper_fails() -> None:
+    manager, client = make_manager()
+    record = manager.create(customer_id="cust-wiperfail", hire_id="hire-wipe")
+
+    def boom(tenant_id, *, reason, actor, is_demo):
+        raise RuntimeError("wiper exploded")
+
+    manager._data_wiper = boom
+    receipt = manager.wipe(
+        "cust-wiperfail", reason="hire_expired",
+        hire_ends_at=time.time() - 60, is_demo=False, actor="test",
+    )
+    assert receipt["data_ok"] is False
+    assert "wiper exploded" in receipt["data"]["error"]
+    assert record.service_id not in client.services
+    assert record.volume_id not in client.volumes
+    assert manager.list() == []
+
+
+def test_template_verifier_refuses_a_swapped_agents_md(tmp_path) -> None:
+    agents = tmp_path / "AGENTS.md"
+    agents.write_text("the shared rules\n", encoding="utf-8")
+    good = hashlib.sha256(agents.read_bytes()).hexdigest()
+    env = {**os.environ, "QF_AGENTS_MD": str(agents)}
+    result = subprocess.run(["/bin/sh", "-c", template_verifier_script(good)],
+                            env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    bad = {**env, "QF_TEMPLATE_SHA256": "0" * 64}
+    result = subprocess.run(["/bin/sh", "-c", template_verifier_script(good)],
+                            env=bad, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "does not match the template hash" in result.stderr
+
+
+def test_default_command_verifies_the_hash_before_it_starts() -> None:
+    manager, client = make_manager()
+    manager.create(customer_id="cust-verify")
+    command = client.created_payloads[-1]["deployment"]["docker"]["customCommand"]
+    assert command == template_startup_command(manager.template.agents_md_sha256)
+    assert "exec sleep infinity" in command
+    assert "sha256sum" in command
+    # The expected hash is in the command, so the check works even when the
+    # container gets no environment from the manager.
+    assert manager.template.agents_md_sha256 in command
+    # An environment value wins, so a caller can correct a template.
+    override = {**os.environ, "QF_TEMPLATE_SHA256": "0" * 64}
+    result = subprocess.run(["/bin/sh", "-c", command], env=override,
+                            capture_output=True, text=True)
+    assert result.returncode != 0
+
+
+def test_allowlist_is_the_only_gate_and_rejects_shell() -> None:
+    for tool in ("shell", "http", "docker", "terminal", "exec"):
+        with pytest.raises(TemplateError, match="outside the allow-list"):
+            manifest(extra_tools=(tool,)).validate()
+    assert not hasattr(sandbox_module, "FORBIDDEN_TOOLSETS")
+
+
+def test_judge_ids_use_a_prefix_no_tenant_can_hold() -> None:
+    manager, client = make_manager()
+    with pytest.raises(SandboxError, match="reserved judge namespace"):
+        manager.create(customer_id=f"{JUDGE_CUSTOMER_PREFIX}:alice")
+    judge = manager.reserve("alice")
+    assert judge["sandbox"].customer_id == f"{JUDGE_CUSTOMER_PREFIX}:alice"
+    tenant = manager.create(customer_id="judge:alice")
+    manager.wipe(judge["sandbox"].customer_id, reason="judge_idle_24h",
+                 hire_ends_at=None, is_demo=True, actor="system")
+    assert tenant.service_id in client.services
+    assert judge["sandbox"].service_id not in client.services
+
+
+def test_reap_continues_after_one_wipe_fails() -> None:
+    manager, client = make_manager()
+    first = manager.create(customer_id="reap-bad", demo=True)
+    first.last_used_at = time.time() - 25 * 3600
+    second = manager.create(customer_id="reap-good", demo=True)
+    second.last_used_at = time.time() - 25 * 3600
+    third = manager.create(customer_id="reap-good-2", demo=True)
+    third.last_used_at = time.time() - 25 * 3600
+    client.fail_next_delete = True
+
+    receipts = manager.reap()
+
+    assert len(receipts) == 3
+    errors = [r for r in receipts if "error" in r]
+    cleaned = [r for r in receipts if "receipt" in r]
+    assert len(errors) == 1
+    assert len(cleaned) == 2
+    assert first.service_id in client.services
+    assert second.service_id not in client.services
+    assert third.service_id not in client.services
+
+
+def test_reap_does_not_pass_a_zero_hire_date() -> None:
+    source = inspect.getsource(SandboxManager.reap)
+    assert "hire_ends_at=0" not in source
+    manager, client = make_manager()
+    idle = manager.create(customer_id="idle-sentinel", demo=True)
+    idle.last_used_at = time.time() - 25 * 3600
+    receipts = manager.reap()
+    assert receipts[0]["receipt"]["data_ok"] is True
+    assert idle.service_id not in client.services
+
+
+def test_payload_refuses_any_published_port() -> None:
+    manager, client = make_manager()
+    manager.create(customer_id="cust-port")
+    spec = SandboxSpec(
+        project=PROJECT, image=IMAGE, plan=PLAN_1GB, volume_gb=10,
+        template=manifest(), command="sleep infinity",
+        name="qf-port", ports=("8080:80",),
+    )
+    with pytest.raises(SandboxError, match="must not publish a port"):
+        spec.payload()
+    payload = client.created_payloads[-1]
+    assert "ports" in payload["deployment"]
+    assert payload["deployment"]["ports"] == []
+
+
+def test_template_rejects_a_non_profile_routes_delegation_backend() -> None:
+    spec = _spec_with_delegation("unrestricted", AGENTS)
+    with pytest.raises(TemplateError, match="backend must be profile_routes"):
+        template_from_spec(spec)
+
+
+def test_template_rejects_a_delegation_allowlist_that_is_not_the_four_agents() -> None:
+    spec = _spec_with_delegation("profile_routes", ("cash",))
+    with pytest.raises(TemplateError, match="allow-list must be exactly the four agents"):
+        template_from_spec(spec)
+
+
+def test_template_accepts_profile_routes_with_the_four_agents() -> None:
+    spec = _spec_with_delegation("profile_routes", AGENTS)
+    template = template_from_spec(spec)
+    assert template.delegation_backend == "profile_routes"
+    assert template.delegation_profiles == AGENTS
+
+
+def test_template_reads_the_delegation_from_the_lead_profile_config() -> None:
+    spec = _spec_with_delegation("profile_routes", AGENTS)
+    spec["profiles"]["lead"]["delegation"] = {
+        "backend": "profile_routes",
+        "backends": {
+            "profile_routes": {
+                "profiles": [{"name": name} for name in AGENTS],
+            }
+        },
+    }
+    spec.pop("delegation")
+    assert template_from_spec(spec).delegation_profiles == AGENTS

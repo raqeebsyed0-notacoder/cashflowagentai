@@ -52,13 +52,23 @@ READY_TIMEOUT_SECONDS = 900
 GONE_TIMEOUT_SECONDS = 300
 POLL_INTERVAL_SECONDS = 5
 
+# The allow-list is the only tool gate: any toolset outside it is refused.
+# A deny-list is not a gate, because the set of dangerous tools grows and a
+# missing entry is a silent hole.
 ALLOWED_TOOLSETS = frozenset(
     {"delegation", "memory", "session_search", "skills", "qafloor"}
 )
-FORBIDDEN_TOOLSETS = frozenset(
-    {"terminal", "web", "browser", "code", "execute_code", "computer"}
-)
+# Judge and test copies live in a namespace no tenant can hold: create()
+# refuses the prefix, so a tenant cannot collide with a judge's sandbox.
+JUDGE_CUSTOMER_PREFIX = "__judge__"
 AGENTS = ("cash", "invoices", "forecast", "controller")
+DELEGATION_BACKEND = "profile_routes"
+# The container starts by verifying AGENTS.md against the template hash, then
+# runs this. It publishes no port and starts no listener of its own.
+DEFAULT_START_COMMAND = "sleep infinity"
+AGENTS_MD_PATH_ENV = "QF_AGENTS_MD"
+DEFAULT_AGENTS_MD_PATH = "/app/AGENTS.md"
+SANDBOX_NAME_PREFIX = "qf-"
 PROFILE_ORDER = ("lead", "cash", "invoices", "forecast", "controller")
 RECORDED_RUN_PATH = "fleet/scenarios/expansion/recorded_run/demo-a"
 
@@ -106,6 +116,8 @@ class TemplateManifest:
     skills: tuple[str, ...]
     profiles: Mapping[str, ProfileSpec]
     agents_md_sha256: str
+    delegation_backend: str | None = None
+    delegation_profiles: tuple[str, ...] = ()
 
     def validate(self) -> "TemplateManifest":
         missing = [name for name in PROFILE_ORDER if name not in self.profiles]
@@ -118,12 +130,6 @@ class TemplateManifest:
                     f"profile {name} carries tools outside the allow-list: "
                     + ", ".join(sorted(unknown))
                 )
-            forbidden = set(profile.toolsets) & FORBIDDEN_TOOLSETS
-            if forbidden:
-                raise TemplateError(
-                    f"profile {name} carries forbidden tools: "
-                    + ", ".join(sorted(forbidden))
-                )
         lead = self.profiles.get("lead")
         if lead is None or not lead.delegates or "delegation" not in lead.toolsets:
             raise TemplateError("the lead must carry delegation and be the only delegator")
@@ -133,9 +139,39 @@ class TemplateManifest:
         for name in AGENTS:
             if "delegation" in self.profiles[name].toolsets:
                 raise TemplateError(f"{name} must not delegate")
+        if self.delegation_backend != DELEGATION_BACKEND:
+            raise TemplateError(
+                "the lead delegation backend must be "
+                f"{DELEGATION_BACKEND}, got {self.delegation_backend!r}"
+            )
+        if self.delegation_profiles != AGENTS:
+            raise TemplateError(
+                "the lead delegation allow-list must be exactly the four agents "
+                f"({', '.join(AGENTS)}), got "
+                + (", ".join(self.delegation_profiles) or "nothing")
+            )
         if not self.skills:
             raise TemplateError("the template carries no skills")
         return self
+
+
+def _delegation_from_spec(spec: Mapping) -> tuple[str | None, tuple[str, ...]]:
+    """Read the lead delegation block from a built template spec.
+
+    The built manifest carries it at the top level; a profile config carries
+    it under the lead. Either shape must name profile_routes and the four
+    agents, so a template cannot point the lead at an unrestricted backend.
+    """
+    profiles_block = spec.get("profiles")
+    lead = profiles_block.get("lead", {}) if isinstance(profiles_block, Mapping) else {}
+    block = lead.get("delegation") or spec.get("delegation") or {}
+    backend = block.get("backend")
+    routes = block.get("backends", {}).get("profile_routes", {}) \
+        if isinstance(block.get("backends"), Mapping) else {}
+    profiles = tuple(item.get("name") for item in routes.get("profiles") or ())
+    if not profiles:
+        profiles = tuple(block.get("allowlist") or ())
+    return backend, profiles
 
 
 def template_from_spec(spec: Mapping) -> TemplateManifest:
@@ -149,11 +185,14 @@ def template_from_spec(spec: Mapping) -> TemplateManifest:
         )
         for name in PROFILE_ORDER
     }
+    backend, delegation_profiles = _delegation_from_spec(spec)
     return TemplateManifest(
         name=spec["name"],
         skills=tuple(spec["skills"]),
         profiles=profiles,
         agents_md_sha256=spec["agents_md_sha256"],
+        delegation_backend=backend,
+        delegation_profiles=delegation_profiles,
     ).validate()
 
 
@@ -448,6 +487,17 @@ def _wait_gone(client: NorthflankClient, project: str, kind: str, ident: str) ->
     raise SandboxError(f"{kind} {ident} still present after delete (last GET {last_status})")
 
 
+def _is_sandbox_service(service: Mapping) -> bool:
+    """A sandbox is a service named qf-<tag>.
+
+    Other services in the project (a monitor, a database) are not sandboxes
+    and must not consume the cap. Clients that return only an id are judged
+    on the id, so a payload without a name still counts its own sandboxes.
+    """
+    name = service.get("name") or service.get("id") or ""
+    return str(name).startswith(SANDBOX_NAME_PREFIX)
+
+
 class SandboxManager:
     """Create, pause, resume, list, queue and wipe Qafloor sandboxes."""
 
@@ -510,8 +560,15 @@ class SandboxManager:
         return list(self._records.values())
 
     def live_count(self) -> int:
-        """Live sandboxes: one service per sandbox, one volume attached to it."""
-        return len(self.client.list_services(self.project))
+        """Live sandboxes: qf- services only, one per sandbox.
+
+        Other services in the project do not count toward the cap.
+        """
+        return sum(
+            1
+            for service in self.client.list_services(self.project)
+            if _is_sandbox_service(service)
+        )
 
     # -- lifecycle --------------------------------------------------------
     def create(
@@ -521,10 +578,20 @@ class SandboxManager:
         hire_id: str | None = None,
         demo: bool = False,
         plan: str = PLAN_1GB,
-        command: str = "sleep infinity",
+        command: str | None = None,
+        reserved: bool = False,
     ) -> SandboxRecord:
         if plan not in (PLAN_1GB, PLAN_2GB):
             raise SandboxError(f"unknown plan {plan}")
+        if not reserved and customer_id.startswith(JUDGE_CUSTOMER_PREFIX):
+            raise SandboxError(
+                f"{customer_id!r} is in the reserved judge namespace "
+                f"({JUDGE_CUSTOMER_PREFIX}); a tenant cannot hold it"
+            )
+        if command is None:
+            # The default container verifies the template hash before it
+            # starts, so a swapped AGENTS.md fails fast instead of running.
+            command = template_startup_command(self.template.agents_md_sha256)
         live = self.live_count()
         if live >= self.max_alive:
             raise SandboxCapacityError(
@@ -623,9 +690,10 @@ class SandboxManager:
         live = self.live_count()
         if live < self.max_alive:
             record = self.create(
-                customer_id=f"judge:{judge_login}",
+                customer_id=f"{JUDGE_CUSTOMER_PREFIX}:{judge_login}",
                 hire_id=None,
                 demo=True,
+                reserved=True,
             )
             record.state = "in_use"
             record.last_used_at = self._now()
@@ -653,8 +721,30 @@ class SandboxManager:
         self._save_state()
         return record
 
+    def reap_sandbox(self, record: SandboxRecord, *, reason: str,
+                     actor: str = "system") -> dict:
+        """Wipe one idle judge or test copy.
+
+        A test copy has no hire, so the gate is the demo flag, not an end
+        date. The old code passed hire_ends_at=0 to fake that; the flag is
+        the gate and the argument is gone.
+        """
+        return self.wipe(
+            record.customer_id,
+            reason=reason,
+            hire_ends_at=None,
+            is_demo=True,
+            actor=actor,
+            sandbox_id=record.service_id,
+        )
+
     def reap(self) -> list[dict]:
-        """Wipe ready sandboxes idle for 24 hours. Judge sandboxes are test copies."""
+        """Wipe ready sandboxes idle for 24 hours, one failure at a time.
+
+        A wipe that fails comes back as that sandbox's error and the sweep
+        continues with the next one, so one stuck sandbox cannot block the
+        rest of the cleanup.
+        """
         receipts = []
         cutoff = self._now() - self.idle_seconds
         for record in list(self._records.values()):
@@ -662,16 +752,19 @@ class SandboxManager:
                 continue
             if record.last_used_at is None or record.last_used_at > cutoff:
                 continue
-            receipts.append(
-                self.wipe(
-                    record.customer_id,
-                    reason="judge_idle_24h",
-                    hire_ends_at=0,
-                    is_demo=True,
-                    actor="system",
-                    sandbox_id=record.service_id,
-                )
-            )
+            try:
+                receipt = self.reap_sandbox(record, reason="judge_idle_24h")
+                receipts.append({
+                    "sandbox_id": record.service_id,
+                    "tenant_id": record.customer_id,
+                    "receipt": receipt,
+                })
+            except Exception as exc:  # noqa: BLE001 - one bad sandbox is not
+                receipts.append({              # a reason to stop reaping
+                    "sandbox_id": record.service_id,
+                    "tenant_id": record.customer_id,
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
         return receipts
 
     # -- wipe -------------------------------------------------------------
@@ -754,19 +847,29 @@ class SandboxManager:
         """Wipe one customer or test copy, after checking the customer and date.
 
         There is no force parameter: the gate is the only way in, and it admits
-        an ended hire or a demo/test copy and nothing else. The Northflank
-        service and volume go first, then the tenant's app data, and the receipt
-        covers both.
+        an ended hire or a demo/test copy and nothing else. The tenant's data
+        is wiped first, while the volume is still mounted, so the wiper can
+        read the database; the Northflank service and volume are deleted
+        after, and the receipt is written last. The receipt exists even when
+        the data wiper failed: it carries that error instead of the data
+        result, so a wipe is never silent about what it did not do.
         """
+        self._check_wipe_gate(tenant_id, hire_ends_at=hire_ends_at, is_demo=is_demo)
+        data_receipt: dict | None = None
+        data_error: str | None = None
+        if self._data_wiper is not None:
+            try:
+                data_receipt = self._data_wiper(
+                    tenant_id, reason=reason, actor=actor, is_demo=is_demo
+                )
+            except Exception as exc:  # noqa: BLE001 - the receipt must exist
+                data_error = f"{type(exc).__name__}: {exc}"
         sandbox_receipt = self.wipe_sandboxes(
             tenant_id, reason=reason, hire_ends_at=hire_ends_at,
             is_demo=is_demo, actor=actor, sandbox_id=sandbox_id,
         )
-        data_receipt: dict | None = None
-        if self._data_wiper is not None:
-            data_receipt = self._data_wiper(
-                tenant_id, reason=reason, actor=actor, is_demo=is_demo
-            )
+        if data_error is not None:
+            data_receipt = {"error": data_error}
         return {
             "receipt_id": "rcpt_" + uuid.uuid4().hex[:16],
             "tenant_id": tenant_id,
@@ -776,6 +879,7 @@ class SandboxManager:
             "sandboxes": sandbox_receipt["sandboxes"],
             "sandbox_receipt_id": sandbox_receipt["receipt_id"],
             "data": data_receipt,
+            "data_ok": data_error is None,
             "kept": [
                 "deletion receipt",
                 "audit log entry for the wipe",
@@ -786,6 +890,34 @@ class SandboxManager:
 
 def _utc_from(epoch: float) -> str:
     return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def template_verifier_script(expected_sha256: str) -> str:
+    """The shell check every sandbox runs before it starts.
+
+    It compares AGENTS.md with the template hash and exits non-zero on a
+    mismatch, so a container never starts with the wrong template. The hash
+    is embedded in the command because the manager does not control the
+    container's environment; when QF_TEMPLATE_SHA256 is set it wins, so a
+    caller can correct a template without rebuilding the command.
+    """
+    return "\n".join([
+        "set -eu",
+        f"agents_file=${{{AGENTS_MD_PATH_ENV}:-{DEFAULT_AGENTS_MD_PATH}}}",
+        f"expected=${{QF_TEMPLATE_SHA256:-{expected_sha256}}}",
+        "actual=$(sha256sum \"$agents_file\" | cut -d' ' -f1)",
+        "if [ \"$actual\" != \"$expected\" ]; then",
+        "  echo \"qafloor: AGENTS.md at $agents_file does not match the template hash\" >&2",
+        "  exit 1",
+        "fi",
+    ])
+
+
+def template_startup_command(
+    expected_sha256: str, start_command: str = DEFAULT_START_COMMAND
+) -> str:
+    """Verify the template, then run the sandbox's normal command."""
+    return template_verifier_script(expected_sha256) + f"\nexec {start_command}"
 
 
 def asdict(record: SandboxRecord) -> dict:
@@ -870,6 +1002,8 @@ def load_template(repo_root: str | Path) -> TemplateManifest:
         skills=skills,
         profiles=profiles,
         agents_md_sha256=digest,
+        delegation_backend=DELEGATION_BACKEND,
+        delegation_profiles=AGENTS,
     ).validate()
 
 
