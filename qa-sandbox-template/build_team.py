@@ -7,6 +7,14 @@ Usage:
 
 --skills-source defaults to the repo's skills/cfo folder. Pass it to override.
 
+Verify one build end to end in a fresh temporary home, leaving nothing in the
+live HERMES_HOME:
+
+  python3 build_team.py verify --plugin-source /path/to/.hermes/plugins
+
+It builds into a new empty home and runs the full check, exiting 0 only when
+every assertion passes.
+
 The build never writes the live HERMES_HOME. Pass an explicit temporary home.
 It copies the ten role skills, writes five profiles with their own SOUL.md and
 config, installs the advanced-delegation plugin with delegation.backend:
@@ -17,10 +25,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import secrets
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -97,7 +107,9 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
 
     if home.exists() and any(home.iterdir()):
         raise SystemExit(f"refusing to build into non-empty home: {home}")
-    home.mkdir(parents=True)
+    # An existing empty home is fine: a caller made it with mktemp -d. Only a
+    # home with content in it is refused above.
+    home.mkdir(parents=True, exist_ok=True)
 
     skills_root = home / "skills" / "cfo"
     skills_root.mkdir(parents=True)
@@ -336,26 +348,76 @@ def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
     return manifest
 
 
+def default_plugin_source() -> Path | None:
+    """The plugin folder the fleet installs from: $HERMES_HOME/plugins."""
+    root = os.environ.get("HERMES_HOME")
+    if not root:
+        return None
+    candidate = Path(root) / "plugins"
+    return candidate if candidate.is_dir() else None
+
+
+def fresh_scratch_home() -> Path:
+    """A build home that starts empty and is not the live HERMES_HOME.
+
+    TMPDIR points inside the live home on this fleet, so a bare
+    tempfile.mkdtemp would leave the built team under .hermes. Use /tmp there.
+    """
+    tmpdir = Path(tempfile.gettempdir())
+    live = os.environ.get("HERMES_HOME")
+    if live and str(tmpdir).startswith(live):
+        tmpdir = Path("/tmp")
+    return Path(tempfile.mkdtemp(prefix="qf-verify-", dir=str(tmpdir))) / "home"
+
+
+def print_summary(manifest: dict, check: str | None = None) -> None:
+    payload = {
+        "home": manifest["home"],
+        "profiles": list(manifest["profiles"]),
+        "skills": len(manifest["skills"]),
+        "patched_skills": len(manifest["patched_skills"]),
+        "tenant_id": manifest["tenant_id"],
+        "agents_md_sha256": manifest["agents_md_sha256"],
+    }
+    if check is not None:
+        payload["check"] = check
+    print(json.dumps(payload, indent=2))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--home", required=True, type=Path)
-    parser.add_argument("--base-url", required=True)
+    parser.add_argument("command", nargs="?", choices=["verify"], default=None,
+                        help="verify: build into a fresh temporary home, then run the full check")
+    parser.add_argument("--home", type=Path, default=None,
+                        help="build home; required unless the command is verify")
+    parser.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     parser.add_argument("--model-prefix", default="fake-")
     parser.add_argument("--skills-source", type=Path, default=DEFAULT_SKILLS_SOURCE,
                         help="folder of the ten cfo-* role skills (default: the repo's skills/cfo)")
-    parser.add_argument("--plugin-source", required=True, type=Path)
+    parser.add_argument("--plugin-source", type=Path, default=None,
+                        help="advanced-delegation plugin source (default: $HERMES_HOME/plugins)")
     parser.add_argument("--tenant-id", default=None,
                         help="fix the tenant id for this sandbox (default: generate one)")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+
+    plugin_source = args.plugin_source or default_plugin_source()
+    if plugin_source is None:
+        parser.error("--plugin-source is required and $HERMES_HOME/plugins is not a folder")
+
+    if args.command == "verify":
+        home = args.home or fresh_scratch_home()
+        manifest = build(home, args.base_url, args.model_prefix, args.skills_source,
+                        plugin_source, tenant_id=args.tenant_id)
+        verify(home, args.base_url, args.model_prefix, args.skills_source, plugin_source)
+        print_summary(manifest, check="PASS")
+        return 0
+
+    if args.home is None:
+        parser.error("--home is required unless the command is verify")
     manifest = build(args.home, args.base_url, args.model_prefix, args.skills_source,
-                    args.plugin_source, tenant_id=args.tenant_id, check=args.check)
-    print(json.dumps({"home": manifest["home"], "profiles": list(manifest["profiles"]),
-                     "skills": len(manifest["skills"]),
-                     "patched_skills": len(manifest["patched_skills"]),
-                     "tenant_id": manifest["tenant_id"],
-                     "agents_md_sha256": manifest["agents_md_sha256"]},
-                    indent=2))
+                    plugin_source, tenant_id=args.tenant_id, check=args.check)
+    print_summary(manifest)
     return 0
 
 
