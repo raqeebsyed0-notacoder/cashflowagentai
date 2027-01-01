@@ -776,6 +776,19 @@ def figures_section(session: ReviewSession) -> str:
     )
 
 
+def _clean_validation_detail(detail: str) -> str:
+    """Keep absolute paths out of the Director's screen.
+
+    The validator reports the file it could not find.  The screen says what
+    that means for the decision and what to do next, without exposing a
+    staging path or a filesystem layout.
+    """
+    text = str(detail)
+    if "is missing" in text and re.search(r"/(?:tmp|home|Users)/", text):
+        return "the per-account audit file is missing; rerun the scenario to regenerate it"
+    return text
+
+
 def checks_section(session: ReviewSession) -> str:
     verification = session.artefact.get("verification") or {}
     rows = "".join(
@@ -788,7 +801,7 @@ def checks_section(session: ReviewSession) -> str:
     validation = "".join(
         f'<tr><td data-label="Check">{esc(name)}</td>'
         f'<td data-label="Result">{verdict_chip("PASS" if ok else "FAIL")}</td>'
-        f'<td data-label="Detail">{esc(detail)}</td></tr>'
+        f'<td data-label="Detail">{esc(_clean_validation_detail(detail))}</td></tr>'
         for name, ok, detail in session.validation_rows
     )
     run_checks = run_check_rows(session)

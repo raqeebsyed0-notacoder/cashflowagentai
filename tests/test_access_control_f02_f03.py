@@ -199,6 +199,18 @@ def test_tenant_director_is_refused_shared_review_and_approval_pages(env):
     assert web_app.Handler.session.invoice.supplier not in approval.body
 
 
+def test_tenant_director_is_refused_shared_review_detail(env):
+    """/review/<id> is operator-only too, not just the list page."""
+    client = _tenant_director(env)
+    detail = client.request("GET", f"/review/{web_app.Handler.session.review.scenario_id}")
+    assert detail.status == 403, detail.body[:300]
+    assert "Operator sign-in required" in detail.body
+    # The operator still gets the detail page: the gate is not over-broad.
+    operator = login_director(env["port"])
+    allowed = operator.request("GET", f"/review/{web_app.Handler.session.review.scenario_id}")
+    assert allowed.status == 200, allowed.body[:300]
+
+
 def test_tenant_director_is_refused_shared_review_and_approval_posts(env):
     """A tenant director cannot decide the shared review or the shared invoice."""
     client = _tenant_director(env)
