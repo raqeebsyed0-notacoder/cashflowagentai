@@ -54,8 +54,11 @@ repository, no web, no browser and no code execution here. This agent has:
 """
 
 CONTROLLER_TOOLS = AGENT_TOOLS.rstrip() + """
-- `qfloor_recompute` — recompute a named figure through Qafloor's calculation
-  over the customer's files, so every number has a tool call behind it.
+- `qfloor_recompute` — recompute one area of a customer book through Qafloor's
+  calculation. Pass the book path and one area (cash_position, receivables,
+  payables, margin, risk or forecast). It returns the engine figure with the
+  rows it came from, so every number has a tool call behind it. A book missing
+  an input is refused with the reason; do not substitute a default or a sample.
 """
 
 
