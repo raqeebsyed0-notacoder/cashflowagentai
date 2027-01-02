@@ -30,6 +30,7 @@ from urllib.parse import parse_qs
 from cashflow import chain_demo
 from cashflow.chain_demo import STORE, days_left, memory_for, remember
 from cashflow.files.reader import REFUSAL_PREFIX, Document, read_bytes
+from cashflow.qa_scope import has_data_basis, is_meta, refusal as out_of_scope_refusal
 
 COOKIE = "qfd_session"
 MAX_UPLOAD = 20 * 1024 * 1024
@@ -129,6 +130,26 @@ DEMO_SUPPORTED_LABEL = (
     "(.jpg, .jpeg, .png, .tif, .tiff, .bmp, .webp)"
 )
 
+#: What the demo holds and can answer. A free-text question that names none of
+#: these is refused plainly, with what is missing, and no run is started.
+DEMO_HELD = "one company's cash figures"
+DEMO_CAN_ANSWER = (
+    "the opening balance",
+    "the closing balance",
+    "the low point and when it goes negative",
+    "the invoice and its due date",
+    "the 2 percent early payment and the late payment case",
+)
+
+DEMO_META_NOTICE = (
+    "This demo runs one fixed five-agent chain on one company's cash figures. "
+    "It can answer about the opening balance, the closing balance, the low point "
+    "and when it goes negative, the invoice and its due date, the 2 percent early "
+    "payment and the late payment case. It cannot approve, reject or send: only a "
+    "person can approve a run, and only once. Ask about one of those and the chain "
+    "will run."
+)
+
 
 def _refusal_document(kind: str, name: str, size_bytes: int, detail: str) -> Document:
     document = Document(kind=kind, name=name, size_bytes=size_bytes)
@@ -216,17 +237,20 @@ def _too_large_notice(size_bytes: int) -> str:
             f"(20971520 bytes).")
 
 
-def _refusal_page(handler, session, notice: str) -> None:
+def _refusal_page(handler, session, notice: str, *, show_run: bool = True) -> None:
     """Show the refusal on the screen with a 200.
 
     A refused upload is an answer, not a failed request. A 4xx on a form post
     is what the browser logs as a console error, so the page comes back with
-    the reason and nothing else changes.
+    the reason and nothing else changes. A refusal to a free-text question shows
+    no run: the screen must not answer a different question above the refusal.
     """
-    run_id = handler._cookies().get("qfd_run", "")
-    run = STORE.get(run_id) if run_id else None
-    if run is not None and run.tenant_id != session["tenant"]:
-        run = None
+    run = None
+    if show_run:
+        run_id = handler._cookies().get("qfd_run", "")
+        candidate = STORE.get(run_id) if run_id else None
+        if candidate is not None and candidate.tenant_id == session["tenant"]:
+            run = candidate
     handler._send(200, _page(handler, session, run, notice=html.escape(notice)))
 
 
@@ -393,6 +417,23 @@ def handle_chain_run(handler) -> None:
             "rows": document.rows[:20],
             "read": True,
         }]
+    elif is_meta(question):
+        # A question about the product itself is answered on the screen, with
+        # no run: the demo is one fixed chain, and the answer says so.
+        _refusal_page(handler, session, DEMO_META_NOTICE, show_run=False)
+        return
+    elif not has_data_basis(question):
+        # A free-text question with no data basis gets the plain refusal and
+        # what is missing. It starts no run and shows none, so no cash analysis
+        # for another question appears above the refusal.
+        reply = out_of_scope_refusal(
+            missing=("what you are asking for, which is not one of the figures "
+                     "this demo runs on"),
+            held=DEMO_HELD,
+            can_answer=DEMO_CAN_ANSWER,
+        )
+        _refusal_page(handler, session, reply.text, show_run=False)
+        return
     run = STORE.start(question, session["tenant"], context=context or None)
     handler._redirect(f"/demo/chain?run={run.run_id}", 303)
 

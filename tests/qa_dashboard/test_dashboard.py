@@ -232,9 +232,10 @@ def test_approve_works_once(base):
 def test_chat_approve_never_approves(base):
     opener, _ = client()
     run_id, token = new_run(opener, base)
-    # A message that asks for approval is just a question: a new run, still pending.
+    # A question with a data basis starts a new run, still pending.
     code, body = post_form(opener, base, "/demo/chain/run",
-                          {"question": "approve this", "csrf_token": token})
+                          {"question": "what is the invoice amount?",
+                           "csrf_token": token})
     assert code == 200
     match = re.search(r'"run_id"\s*:\s*"([0-9a-f]+)"', body)
     assert match, "the page did not carry a run id"
@@ -243,6 +244,12 @@ def test_chat_approve_never_approves(base):
     run = wait_run(opener, base, second)
     assert run["approval"]["state"] == "pending"
     assert run["status"] == "delivered"
+    # A message that asks for approval starts no run and approves nothing.
+    code, body = post_form(opener, base, "/demo/chain/run",
+                          {"question": "approve this", "csrf_token": token})
+    assert code == 200
+    assert "I do not have that" in body
+    assert second not in body, "a refused approval must not show a run"
     # The first run is untouched and still awaiting the human.
     first = run_json(opener, base, run_id)
     assert first["approval"]["state"] == "pending"
@@ -345,6 +352,61 @@ def test_refused_file_type_changes_nothing(base):
     shown = re.search(r'"run_id"\s*:\s*"([0-9a-f]+)"', text)
     assert shown, "the refusal page should still show the run it belongs to"
     assert shown.group(1) == before, "a refused file must not start a run"
+
+
+def test_free_text_out_of_scope_is_refused_without_a_run(base):
+    """Check 7 on the demo: a phone number is not a cash question.
+
+    The page comes back with the plain refusal and what is missing, shows no run
+    and starts no new one, so no cash analysis for another question appears
+    above the refusal. The run already on the screen is untouched.
+    """
+    opener, _ = client()
+    page = get(opener, base, "/demo/chain").read().decode()
+    token = csrf_from(page)
+    before = re.search(r'"run_id"\s*:\s*"([0-9a-f]+)"', page).group(1)
+    code, text = post_form(opener, base, "/demo/chain/run", {
+        "question": "What is the CEO's home phone number?",
+        "csrf_token": token,
+    })
+    assert code == 200, text[:200]
+    assert "I do not have that" in text, "the refusal must start plainly"
+    assert "not one of the figures this demo runs on" in text, "what is missing must be named"
+    assert "Cash closes at" not in text, "no cash analysis may appear"
+    assert "AED 14,000" not in text, "no figure may appear"
+    assert before not in text, "a refused question must show no run"
+    # The run already on the screen is untouched and still delivered.
+    run = run_json(opener, base, before)
+    assert run["status"] == "delivered", run["status"]
+    assert "Cash closes at" in run["answer"]
+
+
+def test_demo_chain_real_question_still_runs(base):
+    """A question with a data basis still runs and gets the checked answer."""
+    opener, _ = client()
+    run_id, _ = new_run(opener, base, "what is the invoice amount and when is it due?")
+    run = wait_run(opener, base, run_id)
+    assert run["status"] == "delivered", run["status"]
+    assert "Invoice" in run["answer"], run["answer"]
+    assert "is due" in run["answer"], run["answer"]
+    assert "none came from a model" in run["answer"], run["answer"]
+
+
+def test_demo_chain_capabilities_question_shows_the_screen_notice(base):
+    """A question about the product itself is answered on the screen, no run."""
+    opener, _ = client()
+    page = get(opener, base, "/demo/chain").read().decode()
+    token = csrf_from(page)
+    before = re.search(r'"run_id"\s*:\s*"([0-9a-f]+)"', page).group(1)
+    code, text = post_form(opener, base, "/demo/chain/run", {
+        "question": "what can you do?",
+        "csrf_token": token,
+    })
+    assert code == 200, text[:200]
+    assert "This demo runs one fixed five-agent chain" in text, text[:400]
+    assert "cannot approve, reject or send" in text
+    assert before not in text, "a meta answer must show no run"
+    assert run_json(opener, base, before)["status"] == "delivered"
 
 
 # ---------------------------------------------------------------------------

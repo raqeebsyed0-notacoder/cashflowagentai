@@ -660,3 +660,39 @@ def test_specialists_cannot_delegate_and_share_one_agents_md(built):
     lead_cfg = json.loads((home / "profiles" / "lead" / "config.yaml").read_text(encoding="utf-8"))
     assert lead_cfg["delegation"]["backend"] == "profile_routes"
     assert set(AGENTS) == {"cash", "invoices", "forecast", "controller"}
+
+
+def test_free_text_question_with_no_data_basis_is_refused_plainly():
+    """Check 7: a phone number is not a cash question.
+
+    The scope gate refuses a free-text question that names no figure, action or
+    pack Qafloor can produce, with the plain refusal and what is missing, while
+    a real cash question and the page's own meta question still pass.
+    """
+    from cashflow.qa_scope import (has_data_basis, is_meta, refusal as
+                                  out_of_scope_refusal)
+
+    assert not has_data_basis("What is the CEO's home phone number?")
+    assert has_data_basis("Can this business afford to expand without a cash crisis?")
+    assert has_data_basis("what is the invoice amount and when is it due?")
+    assert has_data_basis("what actions are available inside the director cap?")
+    assert is_meta("what can you do?")
+    assert not is_meta("What is the CEO's home phone number?")
+
+    reply = out_of_scope_refusal(
+        missing=("what you are asking for, which is not one of the figures "
+                 "this demo runs on"),
+        held="one company's cash figures",
+        can_answer=(
+            "the opening balance",
+            "the closing balance",
+            "the low point and when it goes negative",
+            "the invoice and its due date",
+            "the 2 percent early payment and the late payment case",
+        ),
+    )
+    assert reply.text.startswith("I do not have that")
+    assert "not one of the figures this demo runs on" in reply.text
+    assert "I hold one company's cash figures only" in reply.text
+    assert reply.missing
+    assert "AED" not in reply.text

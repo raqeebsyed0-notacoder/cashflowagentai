@@ -179,6 +179,63 @@ def test_chat_figures_match_tools_and_json_reply(env):
     assert data["refused"] is False
 
 
+def test_chat_free_text_out_of_scope_is_refused_plainly(env):
+    """The check 7 case on the chat path: a phone number has no data basis.
+
+    The refusal starts with the plain refusal, names what is missing, carries
+    no figures and no tools, and costs no quota. A real question afterwards
+    still answers normally.
+    """
+    port, tenants, _ = env
+    client = Client(port)
+    client.accept(tenants["alpha"]["email"], tenants["alpha"]["token"])
+    csrf = client.csrf()
+
+    status, data, _ = client.json("/chat", {
+        "message": "What is the CEO's home phone number?",
+        "csrf_token": csrf,
+    })
+    assert status == 200, data
+    assert data["ok"] is True
+    assert data["refused"] is True, data
+    assert data["figures"] == {}, data["figures"]
+    assert data["tools"] == [], data["tools"]
+    assert data["missing"], data["missing"]
+    assert data["reply"].startswith("I do not have that"), data["reply"]
+    assert "not a cash figure" in data["reply"], data["reply"]
+    assert data["quota_used"] == 0, data["quota_used"]
+    # The refusal stays in the thread and does not block the next question.
+    status, page, _ = client.get("/chat")
+    assert status == 200
+    assert "I do not have that" in page
+    assert "home phone number" in page
+    status, data, _ = client.json("/chat", {
+        "message": "what is the lowest balance and when does cash go negative?",
+        "csrf_token": csrf,
+    })
+    assert data["refused"] is False, data
+    assert data["figures"], data["figures"]
+    assert data["quota_used"] == 1, data["quota_used"]
+
+
+def test_chat_capabilities_question_still_answers(env):
+    """The gate must not refuse the page's own meta answer."""
+    port, tenants, _ = env
+    client = Client(port)
+    client.accept(tenants["alpha"]["email"], tenants["alpha"]["token"])
+    csrf = client.csrf()
+
+    status, data, _ = client.json("/chat", {
+        "message": "what can you do?",
+        "csrf_token": csrf,
+    })
+    assert status == 200, data
+    assert data["refused"] is False, data
+    assert data["figures"] == expected_figures(), data["figures"]
+    assert "opening balance" in data["reply"].lower(), data["reply"]
+    assert data["tools"] == ["forecast", "actions"], data["tools"]
+
+
 def test_chat_page_renders_figures_and_the_no_approve_rule(env):
     port, tenants, _ = env
     client = Client(port)
@@ -282,23 +339,29 @@ def test_chat_is_tenant_scoped_and_ignores_a_payload_tenant_id(env, tmp_path):
         "message": "alpha secret zebra question",
         "csrf_token": alpha_csrf,
     })
-    assert status == 200 and data["ok"], data
+    assert status == 200
+    # A question with no data basis is a refusal, not an answer. The thread
+    # still belongs to alpha and nothing of beta's is in it.
+    assert data["refused"] is True, data
+    assert data["figures"] == {}
     status, data, _ = beta.json("/chat", {
         "message": "beta secret yankee question",
         "csrf_token": beta_csrf,
     })
-    assert status == 200 and data["ok"]
+    assert status == 200
+    assert data["refused"] is True, data
 
     status, page, _ = beta.get("/chat")
     assert status == 200
     assert "beta secret yankee question" in page
     assert "alpha secret zebra question" not in page
-    assert "Qa, deterministic answer" in page
+    assert "I do not have that" in page
 
     status, page, _ = alpha.get("/chat")
     assert status == 200
     assert "alpha secret zebra question" in page
     assert "beta secret yankee question" not in page
+    assert "I do not have that" in page
 
     # A tenant id in the payload must not move the thread.
     status, data, _ = beta.json("/chat", {

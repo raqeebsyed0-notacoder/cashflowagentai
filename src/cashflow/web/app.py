@@ -65,6 +65,7 @@ from cashflow.web.review import (  # noqa: E402
 from cashflow.web import room as portal_room  # noqa: E402
 from cashflow.web import chain_demo as chain_demo_mod  # noqa: E402
 from cashflow import preflight, qa_chat, tenant_brain, telegram_bot  # noqa: E402
+from cashflow.qa_scope import REFUSAL_PREFIX  # noqa: E402
 from cashflow.tenancy import (  # noqa: E402
     Expired,
     InvalidToken,
@@ -2137,8 +2138,9 @@ class Handler(BaseHTTPRequestHandler):
                            else list(preflight.REQUIRED_METRICS))
                 sentence = preflight.lock_sentence(check_obj)
                 reply = qa_chat.ChatReply(
-                    text=sentence + " No credit was used.",
+                    text=(f"{REFUSAL_PREFIX} {sentence} No credit was used."),
                     refused=True, mode="deterministic",
+                    missing=list(missing),
                 )
                 record = qa_chat.append_messages(session_key, text, reply)
                 if is_json:
@@ -2169,28 +2171,31 @@ class Handler(BaseHTTPRequestHandler):
             record = qa_chat.append_messages(session_key, text, reply)
             store = _tenant_store()
             try:
-                try:
+                if reply.refused:
+                    # A refusal is an answer, not a billable run.
+                    quota = None
+                else:
                     quota = store.consume_quota(principal["tenant_id"], 1)
-                except QuotaExceeded:
-                    # Roll back the answer so a refusal is never charged.
-                    fresh = qa_chat.load_conversation(session_key)
-                    if fresh is not None:
-                        fresh["messages"] = fresh["messages"][:-2]
-                        qa_chat.save_conversation(session_key, fresh)
-                    status = store.quota_status(principal["tenant_id"])
-                    self._send_json(200, {
-                        "ok": False,
-                        "reply": ("Daily Qa quota is exhausted for today. "
-                                  "No answer was delivered and no extra credit was used."),
-                        "mode": "deterministic",
-                        "tools": [],
-                        "refused": True,
-                        "figures": {},
-                        "missing": [],
-                        "quota_used": 0,
-                        "quota": status,
-                    })
-                    return
+            except QuotaExceeded:
+                # Roll back the answer so a refusal is never charged.
+                fresh = qa_chat.load_conversation(session_key)
+                if fresh is not None:
+                    fresh["messages"] = fresh["messages"][:-2]
+                    qa_chat.save_conversation(session_key, fresh)
+                status = store.quota_status(principal["tenant_id"])
+                self._send_json(200, {
+                    "ok": False,
+                    "reply": ("Daily Qa quota is exhausted for today. "
+                              "No answer was delivered and no extra credit was used."),
+                    "mode": "deterministic",
+                    "tools": [],
+                    "refused": True,
+                    "figures": {},
+                    "missing": [],
+                    "quota_used": 0,
+                    "quota": status,
+                })
+                return
             finally:
                 store.close()
         except qa_chat.ChatStateError:
@@ -2223,8 +2228,8 @@ class Handler(BaseHTTPRequestHandler):
                 "action_id": reply.action_id,
                 "draft": reply.draft,
                 "basis": reply.basis,
-                "missing": [],
-                "quota_used": 1,
+                "missing": list(reply.missing),
+                "quota_used": 0 if reply.refused else 1,
                 "quota": quota,
                 "messages": len(record["messages"]),
             }

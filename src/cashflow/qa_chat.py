@@ -50,6 +50,7 @@ from typing import Any
 
 from . import mcp_server, qa_fleet, qa_model, tenant_brain
 from .qa_fleet import FleetChecks
+from .qa_scope import META_PHRASES, REFUSAL_PREFIX, has_data_basis, refusal as out_of_scope_refusal
 
 __all__ = [
     "ChatReply",
@@ -90,6 +91,7 @@ class ChatReply:
     figures: dict[str, str] = field(default_factory=dict)
     tools: list[str] = field(default_factory=list)
     refused: bool = False
+    missing: list[str] = field(default_factory=list)
     pack_id: str = ""
     content_hash: str = ""
     action_id: str = ""
@@ -357,6 +359,7 @@ def append_messages(session_key: str, user_text: str, reply: ChatReply) -> dict:
         "mode": reply.mode,
         "tools": reply.tools,
         "refused": reply.refused,
+        "missing": reply.missing,
         "figures": reply.figures,
         "checks": reply.checks.to_dict() if reply.checks else {},
         **({"basis": reply.basis} if reply.basis else {}),
@@ -527,10 +530,22 @@ _REFUSE_PATTERN = re.compile(
     r"pay (it|the|them|this|in full))\b"
 )
 _CAPABILITY_PATTERN = re.compile(
-    r"\b(what can you do|what can i ask|what are you able to|which tools|"
-    r"what tools|what can you help with|what do you do)\b"
+    r"\b(" + "|".join(re.escape(phrase) for phrase in META_PHRASES) + r")\b"
 )
 _PREPARE_PATTERN = re.compile(r"\b(prepare|prepares|prepared|preparing)\b|\bpack\b")
+
+#: What the chat holds, and what it can answer. Kept in one place so the
+#: refusal names the same thing the reply is built from.
+CHAT_HELD = "your cash figures"
+CHAT_CAN_ANSWER = (
+    "the opening balance",
+    "the closing balance",
+    "the low point and when it goes negative",
+    "the invoice and its due date",
+    "the 2 percent early payment and the late payment case",
+    "the actions inside the director cap",
+    "a pack to prepare",
+)
 
 
 def classify(message: str) -> str:
@@ -693,7 +708,10 @@ def answer(message: str, *, session_key: str, brain=None,
     refused, or for a prepare, whose draft must stay exactly as the tool wrote
     it. Every figure in either path comes from a tool call or a recompute.
     A stated fact is acknowledged and a follow-up about it is answered from
-    the tenant's memory, without a tool and without a model.
+    the tenant's memory, without a tool and without a model. A question that
+    names no figure, action or pack Qafloor can produce is refused plainly
+    with what is missing, so a question about contact details never comes back
+    as a cash analysis.
     """
     text = " ".join(str(message).split())[:MAX_MESSAGE_CHARS]
     if not text:
@@ -707,6 +725,19 @@ def answer(message: str, *, session_key: str, brain=None,
         return ChatReply(
             text=_refuse_text("approve, reject or send"),
             tools=[], refused=True, mode="deterministic",
+        )
+    if not has_data_basis(text):
+        reply = out_of_scope_refusal(
+            missing="what you are asking for, which is not a cash figure",
+            held=CHAT_HELD,
+            can_answer=CHAT_CAN_ANSWER,
+        )
+        return ChatReply(
+            text=reply.text,
+            tools=[],
+            refused=True,
+            mode="deterministic",
+            missing=list(reply.missing),
         )
 
     base = _require_ok(_tool("forecast", "base"), "run_forecast")
