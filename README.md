@@ -587,6 +587,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── qa-sandbox-template/worker_cli.py
 ├── src/cashflow/manager.py
 ├── src/cashflow/web/manager-public-key.b64
+├── qa-sandbox-template/collect_proof.py
+├── qa-sandbox-template/redeploy_manager.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:
