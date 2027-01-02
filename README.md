@@ -585,6 +585,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/manager_sandbox.py
 ├── tests/test_manager_client.py
 ├── tests/test_manager_sandbox.py
+├── src/cashflow/web/static/settings.css
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

@@ -1,29 +1,29 @@
 {
-  "version": 1,
-  "root": ".",
-  "generated": "2027-01-01",
-  "description": "CI-scoped doc facts: only files inside the app repo.",
-  "entries": [
+ "version": 1,
+ "root": ".",
+ "generated": "2027-01-01",
+ "description": "CI-scoped doc facts: only files inside the app repo.",
+ "entries": [
+  {
+   "id": "app-readme",
+   "type": "doc",
+   "doc": "README.md",
+   "title": "App README: current repository structure tree",
+   "facts": [
     {
-      "id": "app-readme",
-      "type": "doc",
-      "doc": "README.md",
-      "title": "App README: current repository structure tree",
-      "facts": [
-        {
-          "id": "structure-tree",
-          "kind": "tree",
-          "repo": ".",
-          "block_index": 0,
-          "what": "Every path in the Current repository structure tree exists in the app repo"
-        },
-        {
-          "id": "mcp-boundary",
-          "kind": "literal",
-          "expect": "`cashflow.mcp_server` exposes exactly four tools",
-          "what": "The four-tool MCP boundary statement"
-        }
-      ]
+     "id": "structure-tree",
+     "kind": "tree",
+     "repo": ".",
+     "block_index": 0,
+     "what": "Every path in the Current repository structure tree exists in the app repo"
+    },
+    {
+     "id": "mcp-boundary",
+     "kind": "literal",
+     "expect": "`cashflow.mcp_server` exposes exactly five tools",
+     "what": "The five-tool MCP boundary statement"
     }
-  ]
+   ]
+  }
+ ]
 }

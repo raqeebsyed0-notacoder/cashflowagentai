@@ -1,43 +1,20 @@
-/* CashFlowEngine approval screen — stdlib-only demo surface.
-   Palette (GCC fintech vibe): deep teal primary, warm gold accent, cream canvas. */
+/* CashFlowEngine legacy demo screens: the approval screen and the decision
+   history. They use the shared Qafloor theme (theme.css) and the shared room
+   components (room.css); this sheet owns the page frame and the component
+   shapes the shared room does not carry yet.
 
-:root {
-  --bg: #F4F6F5;
-  --paper: #FFFFFF;
-  --ink: #14211F;
-  --muted: #4B554D;
-  --line: #E3E8E7;
-  --brand: #0F766E;
-  --brand-dark: #115E59;
-  --brand-soft: #E6F2F0;
-  --gold: #B45309;
-  --gold-soft: #FCF1E3;
-  --ok: #15803D;
-  --ok-soft: #E6F2E4;
-  --danger: #B91C1C;
-  --danger-soft: #FBEAE9;
-  --shadow: 0 1px 3px rgba(20, 33, 31, 0.08), 0 1px 2px rgba(20, 33, 31, 0.04);
-  --radius: 10px;
-}
+   Palette: the one cobalt look. Canvas #04121B, one accent #93C5FD with a
+   #1D4ED8 fill, one type pair (Sora display, Inter body). No green, no second
+   accent, no gradients beyond the shared storm backdrop. */
 
-* { box-sizing: border-box; }
-
-html, body { margin: 0; padding: 0; }
-
-body {
-  background: var(--bg);
-  color: var(--ink);
-  font-family: "Segoe UI", "Helvetica Neue", Arial, "Noto Sans Arabic", sans-serif;
-  line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-}
-
-/* ---------- layout ---------------------------------------------------- */
 .page {
-  max-width: 880px;
+  max-width: 1000px;
   margin: 0 auto;
   padding: 24px 20px 48px;
 }
+
+/* The shared room main brings its own padding; the page frame owns it. */
+.page main { max-width: none; margin: 0; padding: 0; }
 
 .masthead {
   display: flex;
@@ -45,38 +22,42 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding-bottom: 18px;
+  padding: 14px 0 18px;
   border-bottom: 1px solid var(--line);
 }
 
-.masthead__brand { display: flex; align-items: center; gap: 12px; }
+.masthead__brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .masthead__logo {
-  display: grid;
-  place-items: center;
-  width: 42px; height: 42px;
-  border-radius: 8px;
-  background: var(--brand);
-  color: #FFFFFF;
-  font-weight: 800;
-  font-size: 18px;
-  letter-spacing: 0.5px;
+  display: block;
+  height: 34px;
+  width: auto;
 }
-.masthead__brand-name { font-style: italic; color: var(--brand-dark); }
+
+.masthead__title { min-width: 0; }
+.masthead__title h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.masthead__brand-name { font-style: normal; color: var(--accent); }
 .masthead__tagline { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 
 .masthead__status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
 
 /* ---------- cards ----------------------------------------------------- */
-.wrap { display: grid; gap: 18px; }
+.wrap { display: grid; gap: 18px; align-items: start; }
 
-.card {
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 18px 20px;
+.card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
 }
-.card__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.card__head h2 { margin: 0; font-size: 20px; color: var(--ink); }
+
 .label {
   font-size: 12px;
   text-transform: uppercase;
@@ -84,7 +65,6 @@ body {
   color: var(--muted);
   font-weight: 700;
 }
-.card h2 { margin: 2px 0 0; font-size: 20px; color: var(--brand-dark); }
 
 /* ---------- metadata -------------------------------------------------- */
 .meta {
@@ -95,9 +75,9 @@ body {
   padding: 0;
   list-style: none;
 }
-.meta div { padding: 8px 10px; border-radius: 6px; background: var(--bg); }
+.meta div { padding: 8px 10px; border-radius: 6px; background: var(--surface-inset); }
 .meta dt { font-size: 12px; color: var(--muted); font-weight: 700; }
-.meta dd { margin: 2px 0 0; font-size: 15px; }
+.meta dd { margin: 2px 0 0; font-size: 15px; overflow-wrap: anywhere; }
 
 /* ---------- discount band --------------------------------------------- */
 .discount-row { display: contents; }
@@ -113,88 +93,100 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   padding: 12px 14px;
   border-radius: 8px;
-  background: var(--brand-soft);
-  color: var(--brand-dark);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
   font-size: 14px;
 }
-.stat b { font-size: 17px; }
+.stat b { color: var(--accent); font-size: 17px; }
 
 /* ---------- Gulf-Arabic draft ----------------------------------------- */
 .draft {
   margin: 0;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-left: 4px solid var(--gold);
-  background: var(--gold-soft);
+  border-left: 3px solid var(--accent);
+  background: var(--surface-inset);
   border-radius: 0 8px 8px 0;
-  font-family: "Segoe UI", Tahoma, Arial, "Noto Sans Arabic", sans-serif;
+  font-family: var(--font-body);
   font-size: 15px;
   white-space: pre-line;
+  overflow-wrap: anywhere;
 }
-.draft-list {
-  margin: 10px 0 0;
-  padding-left: 22px;
-}
+.draft-list { margin: 10px 0 0; padding-left: 22px; }
 .draft-list li { margin: 6px 0; }
 
 /* ---------- decision form --------------------------------------------- */
 .decision-form { margin-top: 14px; }
-.form-text { margin: 0 0 14px; }
+.form-text { margin: 0 0 14px; color: var(--ink-soft); }
 .decision-group { display: flex; gap: 14px; flex-wrap: wrap; }
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 12px 18px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--paper);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
   cursor: pointer;
   font-size: 14px;
   font-weight: 600;
-  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  transition: border-color 0.15s, background 0.15s;
 }
-.pill:hover { border-color: var(--brand); }
+.pill:hover { border-color: var(--accent); }
 .pill input { display: none; }
-.pill[for] { cursor: pointer; }
 .pill small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
-.pill:has(input:checked) { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15); }
+.pill:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
 
 .form-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 14px; }
 .btn {
+  width: auto;
   font-size: 15px;
   font-weight: 700;
   padding: 12px 20px;
-  border-radius: 8px;
-  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
   cursor: pointer;
   transition: background 0.15s, transform 0.1s;
 }
+.btn:hover { background: var(--surface-3); }
 .btn:active { transform: translateY(1px); }
 .btn--primary {
-  background: var(--brand);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: #FFFFFF;
-  border-color: var(--brand-dark);
 }
-.btn--primary:hover { background: var(--brand-dark); }
+.btn--primary:hover { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .form-hint { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
-.saved-note { margin: 0 0 14px; padding: 12px 14px; background: var(--ok-soft); border: 1px solid var(--ok); border-radius: 8px; color: var(--ok); font-size: 14px; }
+.saved-note {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  color: var(--accent-strong);
+  font-size: 14px;
+}
 
 /* ---------- saved decision banner ------------------------------------ */
-.card--decision { border-color: var(--brand); background: var(--brand-soft); }
-.card--decision .card__head { border-bottom: 1px solid rgba(15, 118, 110, 0.25); }
-.card--decision .form-text { color: var(--brand-dark); }
+.card--decision { border-color: var(--accent-line); background: var(--surface); }
+.card--decision .card__head { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.card--decision .form-text { color: var(--ink-soft); }
 
 /* ---------- audit log ------------------------------------------------- */
-.audit-list {
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
+.audit-list { margin: 12px 0 0; padding: 0; list-style: none; }
 .audit-list li {
   display: flex;
   flex-wrap: wrap;
@@ -202,46 +194,43 @@ body {
   align-items: baseline;
   padding: 8px 10px;
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--surface-inset);
   font-size: 13px;
 }
 .audit-list li + li { border-top: 1px dashed var(--line); }
 
 .muted { color: var(--muted); }
-footer {
+footer.page-foot {
   margin-top: 28px;
   text-align: center;
   font-size: 12px;
   color: var(--muted);
 }
-footer code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+footer.page-foot code { background: var(--surface-inset); padding: 1px 5px; border-radius: 4px; }
+footer.page-foot a { color: var(--accent-strong); }
 
 /* ---------- status badges ------------------------------------------- */
 .badge {
   display: inline-block;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.4px;
+  background: var(--surface-3);
+  color: var(--ink-soft);
 }
-.badge--PENDING_APPROVAL { background: var(--gold-soft); color: var(--gold); }
-.badge--APPROVED { background: var(--ok-soft); color: var(--ok); }
+.badge--PENDING_APPROVAL { background: var(--warn-soft, rgba(255, 208, 138, 0.14)); color: var(--warn); }
+.badge--APPROVED { background: var(--accent-soft); color: var(--accent-strong); }
 .badge--REJECTED { background: var(--danger-soft); color: var(--danger); }
 .badge--DISPATCHED,
 .badge--PARTIALLY_PAID,
 .badge--RECONCILED,
 .badge--DRAFTED,
 .badge--RISK_SCORED,
-.badge--INGESTED { background: var(--brand-soft); color: var(--brand-dark); }
+.badge--INGESTED { background: var(--accent-soft); color: var(--accent-strong); }
 
-@media (max-width: 560px) {
-  .masthead { flex-direction: column; align-items: flex-start; }
-  .meta { grid-template-columns: 1fr; }
-  .decision-group { flex-direction: column; }
-}
-
-/* decision history (/history) */
+/* ---------- decision history (/history) ------------------------------ */
 .history-table {
   width: 100%;
   border-collapse: collapse;
@@ -253,31 +242,61 @@ footer code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
   text-align: left;
   vertical-align: top;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+  border-bottom: 1px solid var(--line);
 }
 .history-table thead th {
   font-size: 0.78rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  opacity: 0.72;
+  color: var(--muted);
 }
-.history-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-.history-table .mono {
-  font-size: 0.82rem;
-  overflow-wrap: anywhere;
-}
-.inline-form {
-  display: inline;
-  margin: 0;
-}
+.history-table tbody tr:last-child td { border-bottom: 0; }
+.history-table .mono { font-size: 0.82rem; overflow-wrap: anywhere; }
+.history-table td { overflow-wrap: anywhere; }
+.inline-form { display: inline; margin: 0; }
 .linklike {
   background: none;
   border: 0;
   padding: 0;
   font: inherit;
-  color: var(--accent, #3290ed);
+  color: var(--accent-strong);
   text-decoration: underline;
   cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .page { padding: 16px 14px 40px; }
+  .masthead { align-items: flex-start; flex-direction: column; }
+  .meta { grid-template-columns: 1fr; }
+  .decision-group { flex-direction: column; }
+  .stat-row { grid-template-columns: 1fr; }
+
+  /* The audit trail stacks instead of scrolling sideways: each row becomes a
+     card with its column labels, so the page never exceeds the viewport. */
+  .history-table thead { display: none; }
+  .history-table,
+  .history-table tbody,
+  .history-table tr,
+  .history-table td { display: block; width: 100%; }
+  .history-table tr {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 10px 14px;
+    margin: 0 0 12px;
+  }
+  .history-table td { border: 0; padding: 4px 0; display: flex; justify-content: space-between; gap: 16px; }
+  .history-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    flex: 0 0 auto;
+  }
+  .history-table td.mono { font-size: 0.8rem; }
+  .history-table tr > td[colspan="5"] { display: block; text-align: left; }
+}
+
+@media (max-width: 560px) {
+  .masthead__title h1 { font-size: 19px; }
 }

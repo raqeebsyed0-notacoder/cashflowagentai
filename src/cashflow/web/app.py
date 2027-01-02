@@ -857,11 +857,11 @@ def _history_rows_html(rows: list[dict[str, str]]) -> str:
     for row in rows:
         parts.append(
             "<tr>"
-            f'<td class="mono">{html_escape(row["at"])}</td>'
-            f'<td>{html_escape(row["subject"])}</td>'
-            f'<td><span class="badge">{html_escape(row["decision"])}</span></td>'
-            f'<td>{html_escape(row["actor"])}</td>'
-            f'<td class="muted">{html_escape(row["detail"])}</td>'
+            f'<td class="mono" data-label="When">{html_escape(row["at"])}</td>'
+            f'<td data-label="Subject">{html_escape(row["subject"])}</td>'
+            f'<td><span class="badge" data-label="Decision">{html_escape(row["decision"])}</span></td>'
+            f'<td data-label="Approved by">{html_escape(row["actor"])}</td>'
+            f'<td class="muted" data-label="Detail">{html_escape(row["detail"])}</td>'
             "</tr>"
         )
     return "".join(parts)

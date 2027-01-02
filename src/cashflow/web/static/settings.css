@@ -1,0 +1,24 @@
+/* Qafloor settings: the page frame and its one responsive rule.
+
+   The shared room grid is two columns down to 800px. A full-width input inside
+   a two-column grid takes its min-content width, so on a phone the grid is
+   wider than the screen and the page scrolls sideways. Here the grid becomes
+   one column below 800px and every field is allowed to shrink. */
+
+@media (max-width: 800px) {
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-form fieldset,
+  .settings-grid > * {
+    min-width: 0;
+  }
+
+  .settings-form input[type='text'],
+  .settings-form input[type='url'],
+  .settings-form input[type='password'],
+  .settings-form input[type='number'] {
+    max-width: 100%;
+  }
+}
