@@ -1,0 +1,282 @@
+{
+  "home": "/tmp/qf-real7",
+  "base_url": "https://openrouter.ai/api/v1",
+  "model_prefix": "fake-",
+  "model": "deepseek/deepseek-v4.1-flash-1214",
+  "agents_md": "/tmp/qf-real7/AGENTS.md",
+  "agents_md_sha256": "f774060a6ceca151d3197c46fdba49af7cb1c97fc91f6fcbee7f2887005d363c",
+  "skills": [
+    "cfo-cash-flow-analyst",
+    "cfo-financial-analyst",
+    "cfo-financial-strategy",
+    "cfo-forecasting",
+    "cfo-lead",
+    "cfo-operations",
+    "cfo-payables",
+    "cfo-receivables",
+    "cfo-risk-analyst",
+    "cfo-verification"
+  ],
+  "patched_skills": [
+    "cfo-cash-flow-analyst",
+    "cfo-financial-analyst",
+    "cfo-financial-strategy",
+    "cfo-forecasting",
+    "cfo-lead",
+    "cfo-operations",
+    "cfo-payables",
+    "cfo-receivables",
+    "cfo-risk-analyst",
+    "cfo-verification"
+  ],
+  "tenant_id": "qf-5cf961017aa5a03e",
+  "memory_dir": "/tmp/qf-real7/memory",
+  "sandbox_env": "/tmp/qf-real7/sandbox.env",
+  "profiles": {
+    "lead": {
+      "title": "CFO Lead",
+      "skills": [
+        "cfo-lead",
+        "cfo-financial-strategy"
+      ],
+      "toolsets": [
+        "delegation",
+        "memory",
+        "session_search",
+        "skills",
+        "qafloor"
+      ],
+      "delegates": true,
+      "disabled_toolsets": [],
+      "tools": [],
+      "qafloor_tools": [
+        "qfloor_forecast",
+        "qfloor_actions",
+        "qfloor_prepare",
+        "qfloor_simulate",
+        "qfloor_read_file",
+        "qfloor_recompute"
+      ],
+      "mcp_server": "qafloor",
+      "soul_sha256": "c669f835266a8c7c5e00ac34783dbbf9594f5eecab885243bebbde46d566bb25",
+      "agents_md": "/tmp/qf-real7/AGENTS.md"
+    },
+    "cash": {
+      "title": "Cash",
+      "skills": [
+        "cfo-cash-flow-analyst",
+        "cfo-financial-analyst"
+      ],
+      "toolsets": [
+        "session_search",
+        "skills",
+        "qafloor"
+      ],
+      "delegates": false,
+      "disabled_toolsets": [
+        "delegation"
+      ],
+      "tools": [
+        "read_file",
+        "write_file",
+        "skill_view"
+      ],
+      "qafloor_tools": [
+        "qfloor_forecast",
+        "qfloor_actions",
+        "qfloor_prepare",
+        "qfloor_simulate",
+        "qfloor_read_file",
+        "qfloor_recompute"
+      ],
+      "mcp_server": "qafloor",
+      "soul_sha256": "5afe3da5814481cda1b492da7799f71ed31f26da4cb88ee8d6ed0304eda0fc2c",
+      "agents_md": "/tmp/qf-real7/AGENTS.md"
+    },
+    "invoices": {
+      "title": "Invoices",
+      "skills": [
+        "cfo-receivables",
+        "cfo-payables"
+      ],
+      "toolsets": [
+        "session_search",
+        "skills",
+        "qafloor"
+      ],
+      "delegates": false,
+      "disabled_toolsets": [
+        "delegation"
+      ],
+      "tools": [
+        "read_file",
+        "write_file",
+        "skill_view"
+      ],
+      "qafloor_tools": [
+        "qfloor_forecast",
+        "qfloor_actions",
+        "qfloor_prepare",
+        "qfloor_simulate",
+        "qfloor_read_file",
+        "qfloor_recompute"
+      ],
+      "mcp_server": "qafloor",
+      "soul_sha256": "d86b7d47a2c751a4968cabdf36baf45cc10bec844211e95b2b914ae74c58d959",
+      "agents_md": "/tmp/qf-real7/AGENTS.md"
+    },
+    "forecast": {
+      "title": "Forecast",
+      "skills": [
+        "cfo-forecasting",
+        "cfo-risk-analyst"
+      ],
+      "toolsets": [
+        "session_search",
+        "skills",
+        "qafloor"
+      ],
+      "delegates": false,
+      "disabled_toolsets": [
+        "delegation"
+      ],
+      "tools": [
+        "read_file",
+        "write_file",
+        "skill_view"
+      ],
+      "qafloor_tools": [
+        "qfloor_forecast",
+        "qfloor_actions",
+        "qfloor_prepare",
+        "qfloor_simulate",
+        "qfloor_read_file",
+        "qfloor_recompute"
+      ],
+      "mcp_server": "qafloor",
+      "soul_sha256": "3b667514068b827be0ef0d0d8d4e20a535e0cdafce28cc9970630c02fe7eb88d",
+      "agents_md": "/tmp/qf-real7/AGENTS.md"
+    },
+    "controller": {
+      "title": "Controller",
+      "skills": [
+        "cfo-verification",
+        "cfo-operations"
+      ],
+      "toolsets": [
+        "session_search",
+        "skills",
+        "qafloor"
+      ],
+      "delegates": false,
+      "disabled_toolsets": [
+        "delegation"
+      ],
+      "tools": [
+        "read_file",
+        "write_file",
+        "skill_view"
+      ],
+      "qafloor_tools": [
+        "qfloor_forecast",
+        "qfloor_actions",
+        "qfloor_prepare",
+        "qfloor_simulate",
+        "qfloor_read_file",
+        "qfloor_recompute"
+      ],
+      "mcp_server": "qafloor",
+      "soul_sha256": "e15cb62c2ee739b24583d086ba6c815878182735b4b74bdffabfca7c5f61f2ef",
+      "agents_md": "/tmp/qf-real7/AGENTS.md"
+    }
+  },
+  "delegation": {
+    "backend": "profile_routes",
+    "plugin": "advanced-delegation",
+    "lead_only": true,
+    "allowlist": [
+      "cash",
+      "invoices",
+      "forecast",
+      "controller"
+    ]
+  },
+  "tool_allowlist": {
+    "lead": [
+      "delegation",
+      "memory",
+      "session_search",
+      "skills",
+      "qafloor"
+    ],
+    "specialists": [
+      "session_search",
+      "skills",
+      "qafloor"
+    ],
+    "forbidden": [
+      "terminal",
+      "web",
+      "browser",
+      "execute_code",
+      "code",
+      "delegate_task",
+      "computer"
+    ],
+    "forbidden_tool_names_authoritative": [
+      "terminal",
+      "web",
+      "browser",
+      "execute_code",
+      "code",
+      "delegate_task",
+      "memory",
+      "session_search",
+      "skills",
+      "computer"
+    ],
+    "specialist_tools": [
+      "read_file",
+      "write_file",
+      "skill_view"
+    ],
+    "book_recompute_tool": "qfloor_recompute"
+  },
+  "qafloor_tools": [
+    "qfloor_forecast",
+    "qfloor_actions",
+    "qfloor_prepare",
+    "qfloor_simulate",
+    "qfloor_read_file",
+    "qfloor_recompute"
+  ],
+  "qafloor_mcp_server": {
+    "command": "python3",
+    "args": [
+      "-m",
+      "cashflow.mcp_server"
+    ],
+    "env": {
+      "PYTHONPATH": "/home/euphoria/euphoria-v2/work/product/Qafloor/app-worktrees/qf-team-20270102/src"
+    },
+    "enabled": true
+  },
+  "chain": {
+    "order": [
+      "lead",
+      "cash",
+      "invoices",
+      "forecast",
+      "controller",
+      "lead"
+    ],
+    "parallel": [
+      "cash",
+      "invoices",
+      "forecast"
+    ],
+    "controller_before_screen": true,
+    "retry_down_once": true,
+    "small_question_skips_controller": false
+  }
+}

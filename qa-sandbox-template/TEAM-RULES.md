@@ -1,7 +1,7 @@
 # Qafloor sandbox team rules
 
-These rules are shared by five agents: cfo-lead, cash, receivable, forecast
-and controller. They read this one file.
+These rules are shared by five agents: lead, cash, invoices, forecast and
+controller. They read this one file.
 
 ## Who talks to the customer
 
@@ -11,7 +11,7 @@ directly.
 
 ## What each agent reads
 
-Cash only reads cash data. Receivable reads the money owed and the money
+Cash only reads cash data. Invoices reads the money owed and the money
 owed to us. Forecast reads what happens next. Controller reads the check
 before anything reaches the customer. Each agent works only in its own area.
 

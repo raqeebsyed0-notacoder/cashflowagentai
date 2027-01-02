@@ -104,8 +104,11 @@ def validate_route(manifest: dict, profile: str) -> str:
 def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
           plugin_source: Path, tenant_id: str | None = None,
           check: bool = False,
-          app_root: str | Path = "/app") -> dict:
+          app_root: str | Path = "/app",
+          model_override: str | None = None,
+          api_key: str | None = None) -> dict:
     home = home.resolve()
+    api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
     existing = home.exists() and any(home.iterdir())
     if check and existing:
         # A caller that builds twice into one home (the verify test) already has
@@ -181,9 +184,18 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         pdir = home / "profiles" / name
         pdir.mkdir(parents=True)
         (pdir / "SOUL.md").write_text(profile.soul, encoding="utf-8")
-        cfg = profile_config(name, base_url, f"{model_prefix}{name}", app_root)
+        cfg = profile_config(
+            name, base_url, model_override or f"{model_prefix}{name}", app_root
+        )
         cfg.setdefault("agent", {})["tenant_id"] = tenant_id
         cfg["agent"]["sandbox_home"] = str(home)
+        if api_key:
+            cfg.setdefault("providers", {})["openrouter"] = {
+                "base_url": base_url,
+                "api_key": api_key,
+                "api_mode": "chat_completions",
+            }
+            cfg["model"]["provider"] = "openrouter"
         (pdir / "config.yaml").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
         # Each profile receives its own two skills. AGENTS.md stays at home level.
         pskills = pdir / "skills"
@@ -209,6 +221,7 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         "home": str(home),
         "base_url": base_url,
         "model_prefix": model_prefix,
+        "model": model_override,
         "agents_md": str(agents),
         "agents_md_sha256": agents_hash,
         "skills": installed,
@@ -251,12 +264,14 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
     (home / "team-manifest.json").chmod(0o640)
     (home / "profiles" / "lead" / "config.yaml").chmod(0o444)
     if check:
-        verify(home, base_url, model_prefix, skills_source, plugin_source, app_root=app_root)
+        verify(home, base_url, model_prefix, skills_source, plugin_source,
+               app_root=app_root, model_override=model_override)
     return manifest
 
 
 def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
-           plugin_source: Path, app_root: str | Path = "/app") -> dict:
+           plugin_source: Path, app_root: str | Path = "/app",
+           model_override: str | None = None) -> dict:
     manifest = json.loads((home / "team-manifest.json").read_text(encoding="utf-8"))
     problems = []
     expected_server = qafloor_mcp_server(app_root)
@@ -333,6 +348,15 @@ def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         problems.append("manifest forbidden != SPECIALIST_FORBIDDEN")
     if tool_allow.get("book_recompute_tool") != BOOK_RECOMPUTE_TOOL:
         problems.append("manifest book_recompute_tool != qfloor_recompute")
+    for name in ("lead", *AGENTS):
+        cfg = json.loads((home / "profiles" / name / "config.yaml").read_text(encoding="utf-8"))
+        want = model_override or f"{model_prefix}{name}"
+        if cfg.get("model", {}).get("default") != want:
+            problems.append(
+                f"{name}: model {cfg.get('model', {}).get('default')!r} != {want!r}"
+            )
+    if model_override and manifest.get("model") != model_override:
+        problems.append("manifest model does not match the override")
     if BOOK_RECOMPUTE_TOOL not in manifest.get("qafloor_tools", []):
         problems.append("manifest qafloor_tools lacks qfloor_recompute")
     if manifest.get("qafloor_mcp_server") != expected_server:
@@ -423,6 +447,8 @@ def main() -> int:
                         help="build home; required unless the command is verify")
     parser.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     parser.add_argument("--model-prefix", default="fake-")
+    parser.add_argument("--model", default=None,
+                        help="one real model id for every profile; overrides the per-profile prefix")
     parser.add_argument("--skills-source", type=Path, default=DEFAULT_SKILLS_SOURCE,
                         help="folder of the ten cfo-* role skills (default: the repo's skills/cfo)")
     parser.add_argument("--plugin-source", type=Path, default=None,
@@ -443,9 +469,9 @@ def main() -> int:
         home = args.home or fresh_scratch_home()
         manifest = build(home, args.base_url, args.model_prefix, args.skills_source,
                         plugin_source, tenant_id=args.tenant_id,
-                        app_root=args.app_root)
+                        app_root=args.app_root, model_override=args.model)
         verify(home, args.base_url, args.model_prefix, args.skills_source, plugin_source,
-               app_root=args.app_root)
+               app_root=args.app_root, model_override=args.model)
         print_summary(manifest, check="PASS")
         return 0
 
@@ -453,7 +479,7 @@ def main() -> int:
         parser.error("--home is required unless the command is verify")
     manifest = build(args.home, args.base_url, args.model_prefix, args.skills_source,
                     plugin_source, tenant_id=args.tenant_id, check=args.check,
-                    app_root=args.app_root)
+                    app_root=args.app_root, model_override=args.model)
     print_summary(manifest)
     return 0
 

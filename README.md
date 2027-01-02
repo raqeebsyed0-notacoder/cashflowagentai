@@ -582,6 +582,10 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── qa-sandbox-template/TEAM-RULES.md
 ├── qa-template/confined_read.py
 ├── src/cashflow/qa_scope.py
+├── qa-sandbox-template/create_proof_sandbox.py
+├── qa-sandbox-template/team-manifest.json
+├── qa-sandbox-template/worker_cli.py
+├── src/cashflow/manager.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

@@ -580,6 +580,7 @@ class SandboxManager:
         plan: str = PLAN_1GB,
         command: str | None = None,
         reserved: bool = False,
+        env: dict[str, str] | None = None,
     ) -> SandboxRecord:
         if plan not in (PLAN_1GB, PLAN_2GB):
             raise SandboxError(f"unknown plan {plan}")
@@ -600,6 +601,14 @@ class SandboxManager:
         tag = uuid.uuid4().hex[:12]
         volume_name = f"qf-{tag}-data"
         created_request = time.monotonic()
+        service_env = {
+            "QF_CUSTOMER_ID": customer_id,
+            "QF_HIRE_ID": hire_id or "",
+            "QF_DEMO": "1" if demo else "0",
+            "QF_TEMPLATE_SHA256": self.template.agents_md_sha256,
+        }
+        if env:
+            service_env.update({str(k): str(v) for k, v in env.items()})
         volume = self.client.create_volume(
             self.project,
             {
@@ -619,12 +628,7 @@ class SandboxManager:
             template=self.template,
             command=command,
             name=f"qf-{tag}",
-            env={
-                "QF_CUSTOMER_ID": customer_id,
-                "QF_HIRE_ID": hire_id or "",
-                "QF_DEMO": "1" if demo else "0",
-                "QF_TEMPLATE_SHA256": self.template.agents_md_sha256,
-            },
+            env=service_env,
         )
         payload = spec.payload()
         self.created_payloads.append(payload)

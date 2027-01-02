@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Qafloor Manager service.
+
+One service in the qafloor-sandboxes project. It holds the Northflank token and
+the OpenRouter key as its own secrets, creates and runs sandboxes through the
+existing SandboxManager, runs the expiry sweep, and signs every request it sends
+to the website with its Ed25519 key.
+
+The website verifies a manager request over method, path, body, time and a
+one-time nonce. The manager never prints a secret. The admin API is internal;
+the create path is the same SandboxManager.create the service exposes.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import secrets as pysecrets
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from cashflow.web.sandbox import (  # noqa: E402
+    AGENTS,
+    PLAN_1GB,
+    PROFILE_TOOLSETS,
+    ROLE_SKILLS,
+    HttpNorthflankClient,
+    SandboxManager,
+    SandboxError,
+    TemplateManifest,
+    ProfileSpec,
+)
+
+PROJECT = os.environ.get("QF_PROJECT", "qafloor-sandboxes")
+PUBLIC_KEY_PATH = Path(os.environ.get("QF_PUBLIC_KEY", "/app/manager-public-key.pem"))
+PRIVATE_KEY_PATH = Path(os.environ.get("QF_PRIVATE_KEY", "/app/manager-private-key.pem"))
+IDLE_SECONDS = int(os.environ.get("QF_IDLE_SECONDS", "1200"))
+MAX_ALIVE = int(os.environ.get("QF_MAX_ALIVE", "12"))
+JUDGE_READY = int(os.environ.get("QF_JUDGE_READY", "2"))
+
+
+def load_private_key() -> Ed25519PrivateKey:
+    if PRIVATE_KEY_PATH.exists():
+        return Ed25519PrivateKey.from_private_bytes(
+            base64.b64decode(PRIVATE_KEY_PATH.read_text().strip())
+        )
+    key = Ed25519PrivateKey.generate()
+    PRIVATE_KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    PRIVATE_KEY_PATH.write_text(base64.b64encode(key.private_bytes_raw()).decode())
+    PRIVATE_KEY_PATH.chmod(0o600)
+    return key
+
+
+def load_public_key() -> Ed25519PublicKey:
+    if PUBLIC_KEY_PATH.exists():
+        return Ed25519PublicKey.from_public_bytes(
+            base64.b64decode(PUBLIC_KEY_PATH.read_text().strip())
+        )
+    key = load_private_key()
+    PUBLIC_KEY_PATH.write_text(base64.b64encode(key.public_key().public_bytes_raw()).decode())
+    PUBLIC_KEY_PATH.chmod(0o644)
+    return key.public_key()
+
+
+def signed_headers(private_key: Ed25519PrivateKey, method: str, path: str, body: bytes) -> dict[str, str]:
+    """Sign method, path, body, time and a one-time nonce."""
+    timestamp = str(int(time.time()))
+    nonce = pysecrets.token_hex(16)
+    signed = "\n".join([method, path, timestamp, nonce, body.decode("utf-8", "replace")]).encode()
+    return {
+        "X-QF-Timestamp": timestamp,
+        "X-QF-Nonce": nonce,
+        "X-QF-Signature": base64.b64encode(private_key.sign(signed)).decode(),
+    }
+
+
+def verify_headers(private_key_public: Ed25519PublicKey, headers: dict[str, str], body: bytes,
+                   seen_nonces: set[str] | None = None) -> tuple[bool, str]:
+    timestamp = headers.get("X-QF-Timestamp", "")
+    nonce = headers.get("X-QF-Nonce", "")
+    signature = headers.get("X-QF-Signature", "")
+    if not timestamp or not nonce or not signature:
+        return False, "missing signature header"
+    try:
+        if abs(int(time.time()) - int(timestamp)) > 60:
+            return False, "stale timestamp"
+    except ValueError:
+        return False, "bad timestamp"
+    if seen_nonces is not None:
+        if nonce in seen_nonces:
+            return False, "replayed nonce"
+        seen_nonces.add(nonce)
+    signed = "\n".join(
+        [headers.get("X-QF-Method", ""), headers.get("X-QF-Path", ""), timestamp, nonce,
+         body.decode("utf-8", "replace")]
+    ).encode()
+    try:
+        private_key_public.verify(base64.b64decode(signature), signed)
+    except Exception:  # noqa: BLE001
+        return False, "bad signature"
+    return True, ""
+
+
+def template() -> TemplateManifest:
+    manifest = json.loads(Path("/app/qa-sandbox-template/team-manifest.json").read_text())
+    profiles = {
+        name: ProfileSpec(
+            name=name,
+            skills=ROLE_SKILLS[name],
+            toolsets=PROFILE_TOOLSETS[name],
+            delegates=(name == "lead"),
+        )
+        for name in ("lead", *AGENTS)
+    }
+    return TemplateManifest(
+        name="qf-five-agent-v1",
+        skills=tuple(manifest["skills"]),
+        profiles=profiles,
+        agents_md_sha256=manifest["agents_md_sha256"],
+        delegation_backend="profile_routes",
+        delegation_profiles=AGENTS,
+    )
+
+
+class Manager:
+    def __init__(self) -> None:
+        self.client = HttpNorthflankClient(os.environ["QAFLOOR_NORTHFLANK_TOKEN"])
+        self.sandboxes = SandboxManager(
+            self.client,
+            project=PROJECT,
+            template=template(),
+            max_alive=MAX_ALIVE,
+            judge_ready=JUDGE_READY,
+        )
+        self.private_key = load_private_key()
+        self.public_key = load_public_key()
+        self.seen_nonces: set[str] = set()
+        self._stop = threading.Event()
+        threading.Thread(target=self._sweep, daemon=True).start()
+
+    def _sweep(self) -> None:
+        while not self._stop.wait(60):
+            try:
+                self._sweep_once()
+            except Exception as exc:  # noqa: BLE001
+                print(f"sweep error: {type(exc).__name__}", flush=True)
+
+    def _sweep_once(self) -> None:
+        now = time.time()
+        for record in list(self.sandboxes.records()):
+            if record.demo and now - record.created_at > 86400:
+                try:
+                    self.sandboxes.wipe(record.service_id)
+                except SandboxError:
+                    pass
+            elif now - record.created_at > IDLE_SECONDS:
+                try:
+                    self.sandboxes.pause(record.service_id)
+                except SandboxError:
+                    pass
+
+    def create(self, body: dict[str, Any]) -> dict[str, Any]:
+        env = body.get("env") or {}
+        record = self.sandboxes.create(
+            customer_id=body["customer_id"],
+            hire_id=body.get("hire_id"),
+            demo=bool(body.get("demo", False)),
+            plan=body.get("plan", PLAN_1GB),
+            command=body.get("command"),
+            env={str(k): str(v) for k, v in env.items()},
+        )
+        return {
+            "service_id": record.service_id,
+            "volume_id": record.volume_id,
+            "customer_id": record.customer_id,
+            "plan": record.plan,
+            "birth_seconds": record.birth_seconds,
+        }
+
+    def list(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "service_id": r.service_id,
+                "customer_id": r.customer_id,
+                "plan": r.plan,
+                "created_at": r.created_at,
+            }
+            for r in self.sandboxes.records()
+        ]
+
+
+MANAGER: Manager | None = None
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "QafloorManager/1"
+
+    def _send(self, code: int, payload: dict[str, Any]) -> None:
+        data = json.dumps(payload, default=str).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path == "/health":
+            self._send(200, {"ok": True, "project": PROJECT, "sweep": "running"})
+        elif self.path == "/v1/public-key":
+            self._send(200, {"public_key_b64": base64.b64encode(
+                MANAGER.public_key.public_bytes_raw()).decode()})
+        elif self.path == "/v1/sandboxes":
+            self._send(200, {"sandboxes": MANAGER.list()})
+        else:
+            self._send(404, {"error": "not found"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length)
+        if self.path == "/v1/sandboxes":
+            ok, reason = verify_headers(
+                MANAGER.public_key,
+                {
+                    "X-QF-Method": "POST",
+                    "X-QF-Path": self.path,
+                    **{k: v for k, v in self.headers.items() if k.lower().startswith("x-qf-")},
+                },
+                body,
+                seen_nonces=MANAGER.seen_nonces,
+            )
+            # The manager signs its own calls; the admin token is the separate
+            # internal guard for calls that do not carry a manager signature.
+            if not ok and self.headers.get("X-QF-Admin-Token") != os.environ.get("QF_ADMIN_TOKEN"):
+                self._send(401, {"error": reason})
+                return
+            try:
+                self._send(200, MANAGER.create(json.loads(body or b"{}")))
+            except SandboxError as exc:
+                self._send(409, {"error": str(exc)})
+            except Exception as exc:  # noqa: BLE001
+                self._send(500, {"error": type(exc).__name__})
+        else:
+            self._send(404, {"error": "not found"})
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        print(f"{self.address_string()} {fmt % args}", flush=True)
+
+
+def main() -> int:
+    global MANAGER
+    MANAGER = Manager()
+    port = int(os.environ.get("QF_PORT", "8080"))
+    print(f"manager ready on :{port} project {PROJECT}", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
