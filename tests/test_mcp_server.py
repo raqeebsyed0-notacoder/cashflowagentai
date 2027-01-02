@@ -58,7 +58,7 @@ async def call(tmp_path, fn):
             return await fn(session, env)
 
 
-def test_exactly_four_tools_no_approve(tmp_path):
+def test_five_tools_no_approve(tmp_path):
     async def run(session, env):
         tools = await session.list_tools()
         return [t.name for t in tools.tools]
@@ -67,6 +67,7 @@ def test_exactly_four_tools_no_approve(tmp_path):
     assert sorted(names) == [
         "list_actions",
         "prepare_pack",
+        "qfloor_recompute",
         "run_forecast",
         "simulate_send",
     ]

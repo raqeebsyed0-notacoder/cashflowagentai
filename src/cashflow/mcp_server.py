@@ -1,12 +1,17 @@
-"""CashFlow MCP server. Four tools, no approval tool.
+"""CashFlow MCP server. Five tools, no approval tool.
 
-Sample data only, simulated sending only. Every figure comes from the
-timeline and demo case code. The agent using these tools cannot approve
+Sample data for the forecast and pack tools; a customer book for
+qfloor_recompute. Every figure comes from the timeline, demo case or
+verification.recompute code. The agent using these tools cannot approve
 anything: approval is written only by the separate director command
 (cashflow.director_approve), a labelled stand-in for the portal, which
 binds approval to pack_id plus content hash. simulate_send refuses
 without that approval, refuses if the pack changed after approval, and
 works once.
+
+qfloor_recompute takes a customer book path and an area and returns the
+engine figure for that area with the rows it came from. It computes no
+number itself and never falls back to sample data.
 
 State (packs, approvals, sends) lives in a runtime JSON file, default
 data/mcp_state.json in the repo, overridable with CASHFLOW_MCP_STATE_FILE.
@@ -43,6 +48,7 @@ from mcp.server.mcpserver import MCPServer
 from . import demo_case
 from .analysis.vat import DEFAULT_VAT_RATE, vat_breakdown_inclusive
 from .audit import AuditTrail, default_audit_path
+from .qfloor_book import recompute_book
 from .timeline import early_collection
 
 __all__ = [
@@ -376,6 +382,37 @@ def list_actions() -> dict:
         "director_cap_percent": str(DIRECTOR_CAP_PERCENT),
         "actions": actions,
     }
+
+
+def _book_ref(book_path: str) -> str:
+    """A short reference to the book for the audit trail, never the path."""
+    return hashlib.sha256(str(book_path).encode("utf-8")).hexdigest()[:16]
+
+
+@mcp.tool()
+@_guarded("qfloor_recompute")
+def qfloor_recompute(book_path: str, area: str) -> dict:
+    """Recompute one figure area for a customer book through the engine.
+
+    book_path is the customer's book file; area is one of cash_position,
+    receivables, payables, margin, risk or forecast. Every number comes from
+    verification.recompute over that book's rows, and the result carries the
+    rows the figure was computed from. A book missing an input is refused with
+    the reason, never answered with a default figure.
+    """
+    result = recompute_book(book_path, area)
+    if result.get("ok"):
+        audit_log(
+            "qfloor_recompute", "ok",
+            area=area, book_ref=_book_ref(book_path),
+            rows=result.get("book", {}).get("rows"),
+        )
+    else:
+        audit_log(
+            "qfloor_recompute", "refused",
+            area=area, book_ref=_book_ref(book_path), reason=result.get("reason", ""),
+        )
+    return result
 
 
 @mcp.tool()

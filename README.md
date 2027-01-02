@@ -544,6 +544,8 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── src/cashflow/web/templates/chain_demo.html
 ├── tests/qa_dashboard/test_dashboard.py
 ├── tests/qa_sandbox/test_sandbox.py
+├── src/cashflow/qfloor_book.py
+├── tests/qa_sandbox/test_book_tool.py
 ├── frontend/src/components/HeroA.tsx
 ├── frontend/src/hero-run.json
 ├── tests/qa_web/test_hero.py

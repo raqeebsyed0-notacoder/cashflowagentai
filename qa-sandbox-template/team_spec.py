@@ -13,6 +13,7 @@ may use fewer agents but never skips the Controller.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 LEAD_SOUL = """# CFO Lead
 
@@ -219,6 +220,8 @@ ROLE_SKILLS = {
 
 # Qafloor's own tools inside the sandbox. Numbers come from Qafloor's code over
 # the customer's files, packs and uploaded files. There is no other tool.
+# qfloor_recompute is the book-aware one: it takes the customer's book path and
+# an area and returns verification.recompute's figure with its source rows.
 QAFLOOR_TOOLS = (
     "qfloor_forecast",
     "qfloor_actions",
@@ -228,8 +231,34 @@ QAFLOOR_TOOLS = (
     "qfloor_recompute",
 )
 
-def profile_config(name: str, base_url: str, model: str) -> dict:
+# The book-aware recompute tool, under the name the Controller's skill uses.
+# It takes the customer book path and an area and returns the recomputed figure
+# with its source rows; see src/cashflow/qfloor_book.py.
+BOOK_RECOMPUTE_TOOL = "qfloor_recompute"
+
+# The one Qafloor MCP server every profile attaches. Same command and env for
+# all five, so a specialist and the Controller call the same tool surface. The
+# app runs from /app with PYTHONPATH=/app/src (the Dockerfile); build_team.py
+# takes --app-root so a build can point at another checkout.
+QAFLOOR_MCP_SERVER_NAME = "qafloor"
+
+
+def qafloor_mcp_server(app_root: str | Path = "/app") -> dict:
+    """The Qafloor MCP server entry, identical on all five profiles."""
+    root = Path(app_root)
+    return {
+        "command": "python3",
+        "args": ["-m", "cashflow.mcp_server"],
+        "env": {"PYTHONPATH": str(root / "src")},
+        "enabled": True,
+    }
+
+def profile_config(name: str, base_url: str, model: str,
+                   app_root: str | Path = "/app") -> dict:
     """One profile config: its own model endpoint, its tool allow-list, its chain place.
+
+    Every profile carries the same Qafloor MCP server entry, so all five agents
+    call the same tool surface. The Lead's delegation is the only difference.
 
     H2 note: the Lead keeps ``gateway.multiplex_profiles`` true and
     ``delegation.backend: profile_routes`` exactly as the Founder ordered on
@@ -247,6 +276,7 @@ def profile_config(name: str, base_url: str, model: str) -> dict:
             "api_mode": "chat_completions",
         },
         "toolsets": list(profile.toolsets),
+        "mcp_servers": {QAFLOOR_MCP_SERVER_NAME: qafloor_mcp_server(app_root)},
     }
     if profile.tools or profile.disabled_toolsets:
         config["agent"] = {}

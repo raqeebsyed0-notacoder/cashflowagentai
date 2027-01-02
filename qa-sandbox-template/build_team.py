@@ -39,14 +39,17 @@ from patch_skills import patch_tree as patch_skills  # noqa: E402
 from patch_skills2 import patch_tree as patch_skills2  # noqa: E402
 from team_spec import (  # noqa: E402
     AGENTS,
+    BOOK_RECOMPUTE_TOOL,
     DELEGATION_ALLOWLIST,
     FORBIDDEN_TOOLS,
     PROFILES,
+    QAFLOOR_MCP_SERVER_NAME,
     QAFLOOR_TOOLS,
     ROLE_SKILLS,
     SPECIALIST_FORBIDDEN,
     SPECIALIST_TOOLS,
     profile_config,
+    qafloor_mcp_server,
 )
 
 AGENTS_MD_PATH = Path(__file__).resolve().with_name("TEAM-RULES.md")
@@ -100,12 +103,16 @@ def validate_route(manifest: dict, profile: str) -> str:
 
 def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
           plugin_source: Path, tenant_id: str | None = None,
-          check: bool = False) -> dict:
+          check: bool = False,
+          app_root: str | Path = "/app") -> dict:
     home = home.resolve()
-    if check:
-        return verify(home, base_url, model_prefix, skills_source, plugin_source)
-
-    if home.exists() and any(home.iterdir()):
+    existing = home.exists() and any(home.iterdir())
+    if check and existing:
+        # A caller that builds twice into one home (the verify test) already has
+        # a build here; check it rather than refusing to rebuild.
+        return verify(home, base_url, model_prefix, skills_source, plugin_source,
+                      app_root=app_root)
+    if existing:
         raise SystemExit(f"refusing to build into non-empty home: {home}")
     # An existing empty home is fine: a caller made it with mktemp -d. Only a
     # home with content in it is refused above.
@@ -174,7 +181,7 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         pdir = home / "profiles" / name
         pdir.mkdir(parents=True)
         (pdir / "SOUL.md").write_text(profile.soul, encoding="utf-8")
-        cfg = profile_config(name, base_url, f"{model_prefix}{name}")
+        cfg = profile_config(name, base_url, f"{model_prefix}{name}", app_root)
         cfg.setdefault("agent", {})["tenant_id"] = tenant_id
         cfg["agent"]["sandbox_home"] = str(home)
         (pdir / "config.yaml").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
@@ -193,6 +200,7 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
             "disabled_toolsets": list(profile.disabled_toolsets),
             "tools": list(profile.tools),
             "qafloor_tools": list(QAFLOOR_TOOLS),
+            "mcp_server": QAFLOOR_MCP_SERVER_NAME,
             "soul_sha256": sha256(pdir / "SOUL.md"),
             "agents_md": str(agents),
         }
@@ -221,8 +229,10 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
             "forbidden": list(SPECIALIST_FORBIDDEN),
             "forbidden_tool_names_authoritative": list(FORBIDDEN_TOOLS),
             "specialist_tools": list(SPECIALIST_TOOLS),
+            "book_recompute_tool": BOOK_RECOMPUTE_TOOL,
         },
         "qafloor_tools": list(QAFLOOR_TOOLS),
+        "qafloor_mcp_server": qafloor_mcp_server(app_root),
         "chain": {
             "order": ["lead", "cash", "invoices", "forecast", "controller", "lead"],
             "parallel": ["cash", "invoices", "forecast"],
@@ -240,13 +250,16 @@ def build(home: Path, base_url: str, model_prefix: str, skills_source: Path,
     (home / "AGENTS.md").chmod(0o640)
     (home / "team-manifest.json").chmod(0o640)
     (home / "profiles" / "lead" / "config.yaml").chmod(0o444)
+    if check:
+        verify(home, base_url, model_prefix, skills_source, plugin_source, app_root=app_root)
     return manifest
 
 
 def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
-           plugin_source: Path) -> dict:
+           plugin_source: Path, app_root: str | Path = "/app") -> dict:
     manifest = json.loads((home / "team-manifest.json").read_text(encoding="utf-8"))
     problems = []
+    expected_server = qafloor_mcp_server(app_root)
     tenant = manifest.get("tenant_id")
     if not tenant:
         problems.append("manifest has no tenant_id")
@@ -318,6 +331,24 @@ def verify(home: Path, base_url: str, model_prefix: str, skills_source: Path,
         problems.append("manifest forbidden_tool_names_authoritative != FORBIDDEN_TOOLS")
     if tool_allow.get("forbidden") != list(SPECIALIST_FORBIDDEN):
         problems.append("manifest forbidden != SPECIALIST_FORBIDDEN")
+    if tool_allow.get("book_recompute_tool") != BOOK_RECOMPUTE_TOOL:
+        problems.append("manifest book_recompute_tool != qfloor_recompute")
+    if BOOK_RECOMPUTE_TOOL not in manifest.get("qafloor_tools", []):
+        problems.append("manifest qafloor_tools lacks qfloor_recompute")
+    if manifest.get("qafloor_mcp_server") != expected_server:
+        problems.append(
+            "manifest qafloor_mcp_server != expected "
+            + json.dumps(expected_server, sort_keys=True)
+        )
+    for name in ("lead", *AGENTS):
+        attached = json.loads(
+            (home / "profiles" / name / "config.yaml").read_text(encoding="utf-8")
+        ).get("mcp_servers")
+        if attached != {QAFLOOR_MCP_SERVER_NAME: expected_server}:
+            problems.append(
+                f"{name}: MCP servers {attached!r} != the one Qafloor server "
+                + json.dumps(expected_server, sort_keys=True)
+            )
     if lead_cfg.get("gateway", {}).get("multiplex_profiles") is not True:
         problems.append("lead gateway.multiplex_profiles != true")
     for name in AGENTS:
@@ -398,6 +429,9 @@ def main() -> int:
                         help="advanced-delegation plugin source (default: $HERMES_HOME/plugins)")
     parser.add_argument("--tenant-id", default=None,
                         help="fix the tenant id for this sandbox (default: generate one)")
+    parser.add_argument("--app-root", type=Path, default=Path("/app"),
+                        help="the app checkout root the MCP server runs from "
+                             "(default /app, the Dockerfile path)")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
 
@@ -408,15 +442,18 @@ def main() -> int:
     if args.command == "verify":
         home = args.home or fresh_scratch_home()
         manifest = build(home, args.base_url, args.model_prefix, args.skills_source,
-                        plugin_source, tenant_id=args.tenant_id)
-        verify(home, args.base_url, args.model_prefix, args.skills_source, plugin_source)
+                        plugin_source, tenant_id=args.tenant_id,
+                        app_root=args.app_root)
+        verify(home, args.base_url, args.model_prefix, args.skills_source, plugin_source,
+               app_root=args.app_root)
         print_summary(manifest, check="PASS")
         return 0
 
     if args.home is None:
         parser.error("--home is required unless the command is verify")
     manifest = build(args.home, args.base_url, args.model_prefix, args.skills_source,
-                    plugin_source, tenant_id=args.tenant_id, check=args.check)
+                    plugin_source, tenant_id=args.tenant_id, check=args.check,
+                    app_root=args.app_root)
     print_summary(manifest)
     return 0
 
