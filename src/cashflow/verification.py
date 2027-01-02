@@ -32,11 +32,21 @@ import importlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import date
-from decimal import Decimal
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
+from .timeline import CashEvent, Invoice, build_timeline, early_collection
+
 AREAS = ("cash_position", "receivables", "payables", "margin", "risk", "forecast")
+
+# Decision approval policy. The book carries the invoice and the proposed early
+# date; these are the engine's rules, not book data: a 30 day late case, a 7
+# day confirmation window and a 2 percent director cap.
+DECISION_LATE_DAYS = 30
+DECISION_CONFIRM_WINDOW_DAYS = 7
+DECISION_DIRECTOR_CAP_PERCENT = Decimal("2")
+DECISION_HORIZON_DAYS = 90
 
 AREA_SPECIALIST = {
     "cash_position": "cash-flow-analyst",
@@ -181,6 +191,294 @@ def recompute(area: str, dataset: dict | None = None) -> dict:
             **report,
         }
     return {"area": area, "value": report}
+
+
+def _fils(amount: object) -> int:
+    """Money string or Decimal to integer fils, half up."""
+    return int(
+        (Decimal(str(amount)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    )
+
+
+def _invoice_object(invoice: dict, start: date) -> Invoice:
+    """One book invoice into the engine's frozen Invoice shape."""
+    return Invoice(
+        invoice_id=str(invoice["invoice_id"]),
+        total_fils=_fils(invoice["total"]),
+        due_day=(date.fromisoformat(str(invoice["due_date"])) - start).days,
+        line_items_fils=tuple(
+            _fils(item) for item in (invoice.get("line_items") or [])
+        ),
+    )
+
+
+def _matched_invoice(dataset: dict) -> dict | None:
+    """The largest invoice that matches a receivable on amount and due date."""
+    receivables = {str(row["id"]): row for row in dataset.get("receivables") or []}
+    best = None
+    for invoice in dataset.get("invoices") or []:
+        receivable = receivables.get(str(invoice.get("receivable_id", "")))
+        if receivable is None:
+            continue
+        if Decimal(str(invoice["total"])) != Decimal(str(receivable["amount"])):
+            continue
+        if str(invoice["due_date"]) != str(receivable["due_date"]):
+            continue
+        if best is None or Decimal(str(invoice["total"])) > Decimal(str(best["total"])):
+            best = invoice
+    return best
+
+
+def _timeline(
+    dataset: dict,
+    start: date,
+    *,
+    invoice: dict | None = None,
+    shift_days: int = 0,
+    pay_day: int | None = None,
+    discount_fils: int = 0,
+) -> object:
+    """Dated timeline from the book's receivables and payables.
+
+    The matched invoice moves with ``shift_days``, or is paid early on
+    ``pay_day`` at a discount of ``discount_fils``. The invoice is metadata on
+    its receivable, so the receipt is never counted twice. Events outside the
+    90 day horizon are ignored, not moved.
+    """
+    opening = _fils(dataset["cash_accounts"][0]["balance"])
+    target = invoice["receivable_id"] if invoice else None
+    events = []
+    for row in dataset.get("receivables") or []:
+        due = date.fromisoformat(str(row["due_date"]))
+        amount = Decimal(str(row["amount"]))
+        if target is not None and str(row["id"]) == str(target):
+            due = due + timedelta(days=shift_days)
+            if pay_day is not None:
+                due = start + timedelta(days=pay_day)
+                amount = Decimal(str(row["amount"])) - Decimal(discount_fils) / 100
+        events.append(
+            CashEvent(
+                day=(due - start).days,
+                amount_fils=_fils(amount),
+                label=f"Receivable {row['id']}",
+                source_id=str(row["id"]),
+            )
+        )
+    for row in dataset.get("payables") or []:
+        events.append(
+            CashEvent(
+                day=(date.fromisoformat(str(row["due_date"])) - start).days,
+                amount_fils=-_fils(row["amount"]),
+                label=f"Payable {row['id']}",
+                source_id=str(row["id"]),
+            )
+        )
+    return build_timeline(
+        opening, events, invoices=[], horizon_days=DECISION_HORIZON_DAYS
+    )
+
+
+def _timeline_low(timeline: object) -> str:
+    return str(
+        (Decimal(timeline.lowest_fils) / 100).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+    )
+
+
+def _first_negative_date(timeline: object, start: date) -> str | None:
+    if timeline.first_negative_day is None:
+        return None
+    return (start + timedelta(days=timeline.first_negative_day)).isoformat()
+
+
+def _earliest_negative(*timelines: object) -> int:
+    """First negative day across timelines; all must have a shortfall."""
+    days = [
+        timeline.first_negative_day
+        for timeline in timelines
+        if timeline.first_negative_day is not None
+    ]
+    return min(days)
+
+
+def _decision_base(**overrides) -> dict:
+    """One decision object shape for every branch, so scorers see one schema."""
+    result = {
+        "required": False,
+        "invoice_id": None,
+        "action_id": "none",
+        "decision_deadline": None,
+        "effective_date": None,
+        "cost": "0.00",
+        "receipt": None,
+        "low_point_without_offer": None,
+        "low_point_with_offer": None,
+        "first_negative_date_without_offer": None,
+        "first_negative_date_with_offer": None,
+        "confirmation_window_days": DECISION_CONFIRM_WINDOW_DAYS,
+        "proposed_early_payment_date": None,
+        "reason": "",
+        "basis": "",
+    }
+    result.update(overrides)
+    return result
+
+
+def decision_approval_point(dataset: dict) -> dict:
+    """The Director's decision approval point from the book's dated rows.
+
+    The on-time case is the invoice at its due date, the late case moves the
+    same invoice 30 days later, and the early case pays it on the customer's
+    proposed early date at the 2 percent director cap. The decision deadline
+    is 7 days before that date, the engine's confirmation window. If the early
+    payment still leaves a shortfall, the engine prices no action and the
+    deadline is the day before the first shortfall in the worse of the two
+    cases. No model, no clock and no arithmetic outside the engine's own
+    timeline and early_collection.
+    """
+    start = date.fromisoformat(str(dataset["as_of"]))
+    invoice = _matched_invoice(dataset)
+    if invoice is None:
+        return _decision_base(
+            reason=(
+                "No invoice matches a receivable, so the engine prices no "
+                "approval point."
+            ),
+            basis="engine: cashflow.timeline.build_timeline",
+        )
+
+    base = _timeline(dataset, start)
+    late = _timeline(dataset, start, invoice=invoice, shift_days=DECISION_LATE_DAYS)
+
+    def shortfall(timeline: object) -> bool:
+        return timeline.first_negative_day is not None
+
+    def first_negative(timeline: object) -> str | None:
+        return _first_negative_date(timeline, start)
+
+    if not shortfall(base) and not shortfall(late):
+        return _decision_base(
+            invoice_id=invoice["invoice_id"],
+            low_point_without_offer=_timeline_low(base),
+            reason=(
+                "No shortfall in the on-time case or the 30 day late case; "
+                "no approval point inside the horizon."
+            ),
+            basis=(
+                "engine: cashflow.timeline.build_timeline, on-time and "
+                f"{DECISION_LATE_DAYS} day late cases"
+            ),
+        )
+
+    proposed = invoice.get("proposed_early_payment_date")
+    if not proposed:
+        return _decision_base(
+            required=True,
+            invoice_id=invoice["invoice_id"],
+            decision_deadline=(
+                start + timedelta(days=_earliest_negative(base, late) - 1)
+            ).isoformat(),
+            low_point_without_offer=_timeline_low(late),
+            first_negative_date_without_offer=first_negative(late),
+            reason=(
+                "The invoice carries no proposed early payment date, so the "
+                "engine has no offer to price."
+            ),
+            basis=(
+                "engine: cashflow.timeline.build_timeline; early_collection "
+                "needs a proposed early payment date"
+            ),
+        )
+
+    early_day = (date.fromisoformat(str(proposed)) - start).days
+    effective_day = max(0, early_day)
+    offer = early_collection(
+        _invoice_object(invoice, start),
+        pay_day=effective_day,
+        discount_percent=DECISION_DIRECTOR_CAP_PERCENT,
+        cap_percent=DECISION_DIRECTOR_CAP_PERCENT,
+    )
+    if offer.blocked or offer.event is None:
+        return _decision_base(
+            required=True,
+            invoice_id=invoice["invoice_id"],
+            decision_deadline=(
+                start + timedelta(days=_earliest_negative(base, late) - 1)
+            ).isoformat(),
+            low_point_without_offer=_timeline_low(late),
+            first_negative_date_without_offer=first_negative(late),
+            proposed_early_payment_date=proposed,
+            reason=(
+                f"The proposed discount exceeds the director cap "
+                f"{DECISION_DIRECTOR_CAP_PERCENT}%; the engine blocks it."
+            ),
+            basis=(
+                "engine: cashflow.timeline.early_collection blocked at the "
+                f"director cap {DECISION_DIRECTOR_CAP_PERCENT}%"
+            ),
+        )
+
+    early = _timeline(
+        dataset,
+        start,
+        invoice=invoice,
+        pay_day=effective_day,
+        discount_fils=offer.discount_fils,
+    )
+    if shortfall(early):
+        return _decision_base(
+            required=True,
+            invoice_id=invoice["invoice_id"],
+            decision_deadline=(
+                start + timedelta(days=_earliest_negative(base, late) - 1)
+            ).isoformat(),
+            low_point_without_offer=_timeline_low(late),
+            first_negative_date_without_offer=first_negative(late),
+            low_point_with_offer=_timeline_low(early),
+            first_negative_date_with_offer=first_negative(early),
+            proposed_early_payment_date=proposed,
+            reason=(
+                "The proposed early payment at the director cap does not "
+                "prevent the shortfall; the engine prices no other action."
+            ),
+            basis=(
+                "engine: cashflow.timeline.build_timeline and early_collection "
+                f"at cap {DECISION_DIRECTOR_CAP_PERCENT}%"
+            ),
+        )
+
+    deadline_day = max(0, early_day - DECISION_CONFIRM_WINDOW_DAYS)
+    cost = (Decimal(offer.discount_fils) / 100).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    receipt = (Decimal(offer.receipt_fils) / 100).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    return _decision_base(
+        required=True,
+        invoice_id=invoice["invoice_id"],
+        action_id="offer_early_payment_2pct",
+        decision_deadline=(start + timedelta(days=deadline_day)).isoformat(),
+        effective_date=(start + timedelta(days=effective_day)).isoformat(),
+        cost=str(cost),
+        receipt=str(receipt),
+        low_point_without_offer=_timeline_low(late),
+        low_point_with_offer=_timeline_low(early),
+        first_negative_date_without_offer=first_negative(late),
+        first_negative_date_with_offer=None,
+        proposed_early_payment_date=proposed,
+        reason=(
+            "The early payment at the director cap prevents the shortfall; "
+            "the Director must decide before the confirmation window closes."
+        ),
+        basis=(
+            "engine: cashflow.timeline.build_timeline and early_collection "
+            f"at cap {DECISION_DIRECTOR_CAP_PERCENT}%; late case shifts the "
+            f"invoice {DECISION_LATE_DAYS} days; confirmation window "
+            f"{DECISION_CONFIRM_WINDOW_DAYS} days"
+        ),
+    )
 
 
 def leaves(value: object) -> list[str]:
