@@ -433,14 +433,38 @@ def _sandbox_data_wiper(tenant_id, *, reason, actor, is_demo):
     )
 
 
-def _build_sandbox_manager():
-    """The process-wide Northflank manager: one project, one image, one template.
+def _manager_configured() -> bool:
+    """True when the portal is wired to the Manager service.
 
-    One instance is shared by the expiry sweep and the director routes, because
-    each keeps its own record set and writes the same state file; the sweep must
-    see sandboxes a request created.
+    The Manager holds the Northflank token and the model key. The portal holds
+    neither, so the sandbox backend is the Manager's, not a local one.
+    """
+    if not os.environ.get("QAFLOOR_MANAGER_URL"):
+        return False
+    try:
+        from cashflow.web.manager_client import load_private_key
+
+        load_private_key()
+    except Exception:  # noqa: BLE001 - a missing key is not a working Manager
+        return False
+    return True
+
+
+def _build_sandbox_manager():
+    """The process-wide sandbox backend: one project, one template.
+
+    With a Manager configured, this is the Manager adapter: every create, list
+    and wipe goes over the signed HTTP API and the token stays in the Manager.
+    Without one, it is the local Northflank manager, the only path that exists
+    before a Manager does.
     """
     from cashflow.web import sandbox
+
+    if _manager_configured():
+        from cashflow.web.manager_client import ManagerClient
+        from cashflow.web.manager_sandbox import ManagerSandboxAdapter
+
+        return ManagerSandboxAdapter(ManagerClient())
 
     token = os.environ.get("QAFLOOR_NORTHFLANK_TOKEN") or sandbox.read_demo_env(
         "QAFLOOR_NORTHFLANK_TOKEN")
@@ -4990,7 +5014,17 @@ def main() -> None:
     sweep_store = None
     sweep_thread = None
     sweep_stop = None
-    if os.environ.get("QAFLOOR_SWEEP", "1") != "0":
+    if _manager_configured():
+        # The Manager owns the lifecycle: it pauses after 20 minutes idle and
+        # wipes expiry. A second sweeper here would race it on the same services.
+        from cashflow.expiry_sweep import mark_sweep_degraded
+
+        mark_sweep_degraded(
+            "delegated to the Manager; it pauses idle sandboxes and wipes expiry"
+        )
+        sweep_store = sweep_thread = sweep_stop = None
+        logger.info("qafloor expiry sweep delegated to the Manager")
+    elif os.environ.get("QAFLOOR_SWEEP", "1") != "0":
         from cashflow.expiry_sweep import (
             interval_from_env,
             mark_sweep_degraded,
