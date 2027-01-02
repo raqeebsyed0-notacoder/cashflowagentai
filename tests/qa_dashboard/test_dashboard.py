@@ -48,6 +48,9 @@ def base(tmp_path_factory):
     env["HOST"] = "127.0.0.1"
     env["QAFLOOR_CHAIN_MEMORY_DIR"] = str(directory)
     env["QAFLOOR_SWEEP"] = "0"
+    # The startup gate requires a pinned CSRF secret outside test mode; this
+    # fixture runs the real app on loopback and is a test run by definition.
+    env["CASHFLOW_TEST_MODE"] = "1"
     proc = subprocess.Popen(
         [sys.executable, str(APP)],
         env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
