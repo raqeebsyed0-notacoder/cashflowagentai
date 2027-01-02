@@ -91,11 +91,21 @@ def signed_headers(private_key: Ed25519PrivateKey, method: str, path: str, body:
     }
 
 
+def _header(headers: dict[str, str], name: str) -> str:
+    if name in headers:
+        return headers[name]
+    lowered = name.lower()
+    for key, value in headers.items():
+        if key.lower() == lowered:
+            return value
+    return ""
+
+
 def verify_headers(private_key_public: Ed25519PublicKey, headers: dict[str, str], body: bytes,
                    seen_nonces: set[str] | None = None) -> tuple[bool, str]:
-    timestamp = headers.get("X-QF-Timestamp", "")
-    nonce = headers.get("X-QF-Nonce", "")
-    signature = headers.get("X-QF-Signature", "")
+    timestamp = _header(headers, "X-QF-Timestamp")
+    nonce = _header(headers, "X-QF-Nonce")
+    signature = _header(headers, "X-QF-Signature")
     if not timestamp or not nonce or not signature:
         return False, "missing signature header"
     try:
@@ -108,7 +118,7 @@ def verify_headers(private_key_public: Ed25519PublicKey, headers: dict[str, str]
             return False, "replayed nonce"
         seen_nonces.add(nonce)
     signed = "\n".join(
-        [headers.get("X-QF-Method", ""), headers.get("X-QF-Path", ""), timestamp, nonce,
+        [_header(headers, "X-QF-Method"), _header(headers, "X-QF-Path"), timestamp, nonce,
          body.decode("utf-8", "replace")]
     ).encode()
     try:
