@@ -258,7 +258,7 @@ def test_notify_smtp_path_uses_env_and_hides_password_on_failure():
 def test_bridge_has_no_approve_command():
     bridge = _load_bridge()
     assert set(bridge.COMMAND_TO_TOOL) == {
-        "forecast", "actions", "prepare", "simulate"
+        "forecast", "actions", "prepare", "simulate", "read"
     }
     with pytest.raises(SystemExit) as excinfo:
         bridge.build_parser().parse_args(["approve", "--pack-id", "pack-1"])
@@ -319,7 +319,7 @@ def test_qa_rules_cover_the_contract():
         "free model lane",
         "own Nous",
         "never approves",
-        "Four tools only",
+        "Five tools only",
         "Quota",
         "Stop conditions",
     ):
