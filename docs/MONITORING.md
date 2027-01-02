@@ -24,11 +24,9 @@ https://web--qafloor-beta-portal--7kbbg2g652k6.code.run.
 | 3 | GET /dashboard/ | 302 with Location /room | Routing broke, or the dashboard is served without the redirect |
 | 4 | GET /static/qafloor-dashboard/fonts.css | 200 with content-type text/css | The asset path is broken or the server errors |
 | 5 | TLS certificate on the live host | Valid, notAfter 2027-02-11 | Expired, or fewer than 30 days left, or the wrong certificate |
-| 6 | GET /ready | 200 and body exactly ok when every component passes; 503 naming the failing component when one does | A component is missing, the sweep is stopped, stale or erroring, or the tenant DB or audit file is unavailable |
+| 6 | GET /ready | 200 and body exactly ok while the tenant DB and audit are usable; 503 naming the failed serving component otherwise | The tenant DB or audit file is unavailable, so the portal cannot serve its tenant data. The expiry sweep is not part of this probe: a stopped, stale or erroring sweep shows as degraded on /health and never restarts the platform |
 
-Probe 2 is checked without any cookie and without following a redirect. Probe 3 is
-checked without following the redirect, so the 302 and its Location are visible.
-Probe 6 is checked the same way: no cookie, no redirect.
+Probe 6 is checked the same way: no cookie, no redirect. The sweep state is read from /health, which answers 200 with "degraded: sweep <reason>" when the sweep is stopped, stale or erroring, and "ok" when it is running and current. A missing Northflank token stops the sweep on purpose and shows the same degraded line with the reason, while /ready stays 200.
 
 ## Checks by hand
 

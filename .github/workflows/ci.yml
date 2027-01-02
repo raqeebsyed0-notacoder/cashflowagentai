@@ -105,21 +105,26 @@ jobs:
           for path in / /health /login /terms; do
             test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8123$path")" = 200
           done
-          # /ready reports the expiry sweep. The runner has no Northflank token,
-          # and the app fails closed by not starting the sweep rather than
-          # delete tenants without wiping their sandboxes, so that exact
-          # startup reason is the expected 503 here. Any other readiness
-          # failure still fails the job.
-          ready_code="$(curl -s -o /tmp/qf-ready.body -w '%{http_code}' http://127.0.0.1:8123/ready)"
-          if [ "$ready_code" = 503 ]; then
-            if ! docker logs qafloor-ci 2>&1 | grep -q "expiry sweep not started: the Northflank sandbox manager is unavailable"; then
-              echo "/ready is 503 without the documented missing-Northflank reason:"
-              cat /tmp/qf-ready.body
+          # /ready is serving readiness, not sweep readiness. The runner has no
+          # Northflank token, so the sweep cannot start: the app must stay up
+          # with /ready 200 and /health 200 degraded naming the missing
+          # manager, and must still refuse to delete tenants without wiping
+          # their sandboxes. A 503 on /ready here is the restart loop the
+          # live site showed, so it fails the job.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8123/ready)" = 200
+          health_body="$(curl -sS http://127.0.0.1:8123/health)"
+          case "$health_body" in
+            "degraded: sweep stopped: Northflank sandbox manager unavailable"*) ;;
+            *)
+              echo "/health does not report the missing-Northflank degrade: $health_body"
               docker logs qafloor-ci
               exit 1
-            fi
-          else
-            test "$ready_code" = 200
+              ;;
+          esac
+          if ! docker logs qafloor-ci 2>&1 | grep -q "expiry sweep degraded: Northflank sandbox manager unavailable"; then
+            echo "the boot log does not record the degraded sweep:"
+            docker logs qafloor-ci
+            exit 1
           fi
           curl -fsS http://127.0.0.1:8123/ | grep -qi qafloor
           # The auth boundary must stay closed.

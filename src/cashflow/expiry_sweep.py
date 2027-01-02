@@ -48,6 +48,12 @@ _STATUS: dict[str, Any] = {
     "interval": None,
     "ticks": 0,
     "error_ticks": 0,
+    # Why the sweep is not running on purpose: the Northflank sandbox
+    # manager is unavailable, or the operator disabled it. A stopped sweep
+    # with a reason is a degraded state, not a silent one, and /health
+    # reports it so the site stays up instead of failing readiness.
+    "degraded_reason": None,
+    "deferred": 0,
 }
 
 
@@ -70,8 +76,24 @@ def reset_sweep_status() -> None:
                 "interval": None,
                 "ticks": 0,
                 "error_ticks": 0,
+                "degraded_reason": None,
+                "deferred": 0,
             }
         )
+
+
+def mark_sweep_degraded(reason: str, *, deferred: int = 0) -> None:
+    """Record that the sweep will not run, and why, without starting it.
+
+    Used when the Northflank sandbox manager is unavailable: a deletion
+    without its wipe would orphan a running service, so the sweep stays off
+    and says so. /ready stays 200 because the portal serves; /health reports
+    the reason and the number of expired hires waiting for a wipe.
+    """
+    with _STATUS_LOCK:
+        _STATUS["running"] = False
+        _STATUS["degraded_reason"] = reason
+        _STATUS["deferred"] = int(deferred)
 
 
 def interval_from_env(default: float = DEFAULT_INTERVAL_SECONDS) -> float:

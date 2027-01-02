@@ -76,7 +76,7 @@ from cashflow.tenancy import (  # noqa: E402
 )
 from cashflow.notify import HireNotifier  # noqa: E402
 from cashflow.audit import AuditTrail, default_audit_path  # noqa: E402
-from cashflow.health import health_response, liveness_response, prepare_storage  # noqa: E402
+from cashflow.health import liveness_response, prepare_storage, readiness_response  # noqa: E402
 from cashflow.paths import tenant_db_path  # noqa: E402
 from cashflow.import_csv import DATA_LABELS, preview_csv  # noqa: E402
 from cashflow.files import files_basis  # noqa: E402
@@ -996,8 +996,10 @@ class Handler(BaseHTTPRequestHandler):
             status, body = liveness_response()
             self._send(status, body, "text/plain; charset=utf-8")
         elif path == "/ready":
-            # Readiness for monitors: 503 with the failing component names.
-            status, body = health_response()
+            # Serving readiness: 200 while the tenant DB and audit are usable.
+            # The expiry sweep is reported by /health, never this path, so a
+            # sweep that cannot run does not restart the platform.
+            status, body = readiness_response()
             self._send(status, body, "text/plain; charset=utf-8")
         elif path == "/import":
             # The import is a POST-only state-free preview; GET must not
@@ -4921,6 +4923,33 @@ def _is_demo_tenant(tenant_id: str) -> bool:
         store.close()
 
 
+def _deferred_phrase(count: int) -> str:
+    """One clause for /health: what is waiting when the sweep cannot run."""
+    if count < 0:
+        return "expired hires not countable"
+    if count == 0:
+        return "no expired hires waiting"
+    return f"{count} expired hire(s) not deleted"
+
+
+def _count_expired_hires(db_path: str) -> int:
+    """Count active expired hires for the degraded sweep notice.
+
+    Read only and failure free: a database that cannot be read reports -1
+    rather than blocking startup or failing /ready.
+    """
+    try:
+        from cashflow.tenancy import TenantStore
+
+        store = TenantStore(db_path)
+        try:
+            return store.count_expired_active()
+        finally:
+            store.close()
+    except Exception:  # noqa: BLE001 - the count is a notice, not a gate
+        return -1
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="CashFlowEngine approval screen (stdlib-only)")
     parser.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"), help="bind address (default 127.0.0.1)")
@@ -4951,21 +4980,22 @@ def main() -> None:
     # Automatic expiry: a tenant who never opens /hire still loses their
     # sandbox on the day their hire ends. The sweep runs in this process,
     # so it dies with the portal and restarts with it. Disable with
-    # QAFLOOR_SWEEP=0 only for a deliberate single-run/manual setup.
+    # QAFLOOR_SWEEP=0 only for a deliberate single-run/manual setup; /health
+    # then reports why the sweep is off, and /ready stays 200 because the
+    # portal serves.
     db_path = str(tenant_db_path())
     storage_problems = prepare_storage()
     for problem in storage_problems:
         logger.error("qafloor storage problem at startup: %s", problem)
-    # Automatic expiry: a tenant who never opens /hire still loses their
-    # sandbox on the day their hire ends. The sweep runs in this process,
-    # so it dies with the portal and restarts with it. Disable with
-    # QAFLOOR_SWEEP=0 only for a deliberate single-run/manual setup; /health
-    # then reports 503 because the sweep is not running.
     sweep_store = None
     sweep_thread = None
     sweep_stop = None
     if os.environ.get("QAFLOOR_SWEEP", "1") != "0":
-        from cashflow.expiry_sweep import interval_from_env, start_sweep_thread
+        from cashflow.expiry_sweep import (
+            interval_from_env,
+            mark_sweep_degraded,
+            start_sweep_thread,
+        )
         from cashflow.tenancy import TenantStore
         interval = interval_from_env()
         try:
@@ -4976,11 +5006,23 @@ def main() -> None:
                              type(exc).__name__, exc)                  # portal
                 sandbox_manager = None
             if sandbox_manager is None:
-                # Fail closed: without Northflank the sweep must not delete
-                # tenants and leave their sandboxes running.
-                logger.error("qafloor expiry sweep not started: the Northflank "
-                             "sandbox manager is unavailable, and an expired "
-                             "hire must not leave a service and volume running")
+                # Fail closed for deletion, not for availability. Without
+                # Northflank the sweep must not delete tenants and leave
+                # their sandboxes running, so it stays off. But a missing
+                # token is not an outage: /ready must stay 200 while the
+                # portal serves, and /health names what is waiting. Failing
+                # /ready here only restarts a platform that cannot fix it.
+                deferred = _count_expired_hires(db_path)
+                mark_sweep_degraded(
+                    "Northflank sandbox manager unavailable; "
+                    + _deferred_phrase(deferred),
+                    deferred=deferred,
+                )
+                logger.warning(
+                    "qafloor expiry sweep degraded: Northflank sandbox manager "
+                    "unavailable; %s",
+                    _deferred_phrase(deferred),
+                )
                 sweep_store = None
                 sweep_thread = None
                 sweep_stop = None
@@ -4994,11 +5036,14 @@ def main() -> None:
         except Exception as exc:  # noqa: BLE001
             logger.error("qafloor expiry sweep not started: %s: %s",
                          type(exc).__name__, exc)
+            mark_sweep_degraded(f"sweep start failed: {type(exc).__name__}")
             sweep_store = None
             sweep_thread = None
             sweep_stop = None
     else:
+        from cashflow.expiry_sweep import mark_sweep_degraded
         logger.info("qafloor expiry sweep disabled (QAFLOOR_SWEEP=0)")
+        mark_sweep_degraded("disabled by QAFLOOR_SWEEP=0")
     # Telegram: each tenant's own bot is polled from this process, so a message
     # gets the same answer and the same memory as the portal chat. The poller
     # owns the per-bot offset, so a message is answered once. Disable with

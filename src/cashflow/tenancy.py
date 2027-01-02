@@ -1372,6 +1372,21 @@ class TenantStore:
                 )
         return self._deliver_receipt(tenant_id, receipt)
 
+    def count_expired_active(self) -> int:
+        """Active hires whose expiry has passed, without deleting anything.
+
+        The sweep needs this when it cannot wipe a sandbox: it reports how
+        many expired hires are waiting instead of deleting the hire and
+        orphaning the service. Read only, safe to call on every boot.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM hires WHERE status = 'active'"
+                " AND expires_at <= ?",
+                (self._now(),),
+            ).fetchone()
+        return int(row[0])
+
     def expire_due_tenants(self, limit: int | None = None) -> list[dict]:
         """Delete every tenant whose active hire has expired, oldest first.
 

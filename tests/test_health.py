@@ -5,12 +5,16 @@ there as "no healthy upstream" and takes the whole site offline. These tests
 start a real server on a loopback port and check both endpoints. /health
 returns 200 "ok" when the tenant DB, audit file and sweep are healthy, and
 200 "degraded: <component> <reason>" when one is missing, stopped, stale or
-erroring. /ready returns 200 "ok" or 503 naming the component. The reply
-carries no tenant data.
+erroring. /ready returns 200 "ok" while the tenant DB and audit are
+usable, or 503 naming a failed serving component; the sweep is not part of
+it. The reply carries no tenant data.
 
-Isolation: each test gets a throwaway tenant DB and audit file under tmp_path
-and a real sweep thread with a short interval, stopped in teardown. The
-suite-wide CASHFLOW_AUDIT_FILE pin in conftest.py is overridden per test.
+The sweep is reported on /health, not /ready: a stopped, stale or erroring
+sweep keeps /ready at 200 because the portal serves, and shows up in the
+/health body as "degraded: sweep ...". Isolation: each test gets a throwaway
+tenant DB and audit file under tmp_path and a real sweep thread with a short
+interval, stopped in teardown. The suite-wide CASHFLOW_AUDIT_FILE pin in
+conftest.py is overridden per test.
 """
 
 from __future__ import annotations
@@ -106,30 +110,69 @@ def test_health_503_when_audit_missing(env) -> None:
     assert "audit missing" in body
 
 
-def test_health_503_when_sweep_stopped(env) -> None:
+def test_health_stays_200_when_the_sweep_stops(env) -> None:
+    # The sweep is optional for serving. A stopped sweep must not fail
+    # /ready, or the platform restarts a process that cannot fix it.
     env["stop"].set()
     assert wait_until(lambda: sweep_status()["running"] is False)
     status, _headers, body = request(env["port"], path="/ready")
-    assert status == 503
-    assert "sweep stopped" in body
+    assert status == 200, body
+    assert body.strip() == "ok"
+    hstatus, _headers, hbody = request(env["port"], path="/health")
+    assert hstatus == 200
+    assert hbody.startswith("degraded: sweep stopped"), hbody
 
 
-def test_health_503_when_sweep_tick_is_stale(env, monkeypatch) -> None:
+def test_ready_ok_with_no_sweep_thread_at_all(env) -> None:
+    # The regression this protects: before, a sweep that never started made
+    # /ready 503 and the platform restarted the container in a loop.
+    reset_sweep_status()
+    status, _headers, body = request(env["port"], path="/ready")
+    assert status == 200, body
+    assert body.strip() == "ok"
+    hstatus, _headers, hbody = request(env["port"], path="/health")
+    assert hstatus == 200
+    assert hbody.startswith("degraded: sweep stopped"), hbody
+
+
+def test_ready_ok_and_health_reports_the_degraded_sweep_reason(env) -> None:
+    from cashflow.expiry_sweep import mark_sweep_degraded
+
+    mark_sweep_degraded(
+        "Northflank sandbox manager unavailable; no expired hires waiting",
+        deferred=0,
+    )
+    status, _headers, body = request(env["port"], path="/ready")
+    assert status == 200, body
+    assert body.strip() == "ok"
+    hstatus, _headers, hbody = request(env["port"], path="/health")
+    assert hstatus == 200
+    assert "degraded: sweep stopped: Northflank sandbox manager unavailable" in hbody, hbody
+
+
+def test_health_stays_200_when_the_sweep_tick_is_stale(env, monkeypatch) -> None:
     # The sweep ticks every 60s; age the last tick past the 2x interval grace
-    # without waiting for a tick that never comes.
+    # without waiting for a tick that never comes. Stale is a degradation,
+    # not a readiness failure: /ready stays 200 and /health names it.
     monkeypatch.setitem(expiry_sweep._STATUS, "last_tick", time.time() - 100000)
     status, _headers, body = request(env["port"], path="/ready")
-    assert status == 503
-    assert "sweep stale" in body
+    assert status == 200, body
+    assert body.strip() == "ok"
+    hstatus, _headers, hbody = request(env["port"], path="/health")
+    assert hstatus == 200
+    assert "sweep stale" in hbody, hbody
 
 
-def test_health_503_when_last_sweep_tick_errored(env, monkeypatch) -> None:
+def test_health_stays_200_when_the_last_sweep_tick_errored(env, monkeypatch) -> None:
     monkeypatch.setitem(
         expiry_sweep._STATUS, "last_error", "deletion sweep: RuntimeError: boom"
     )
     status, _headers, body = request(env["port"], path="/ready")
-    assert status == 503
-    assert "sweep last_tick_error" in body
+    assert status == 200, body
+    assert body.strip() == "ok"
+    hstatus, _headers, hbody = request(env["port"], path="/health")
+    assert hstatus == 200
+    assert "sweep last_tick_error" in hbody, hbody
 
 
 def test_health_body_carries_no_tenant_data(env) -> None:
@@ -181,9 +224,86 @@ def test_health_report_lists_every_failed_component(env, monkeypatch) -> None:
     assert report["checks"]["sweep"]["reason"] == "stopped"
 
 
-def test_reset_sweep_status_clears_the_probe(env) -> None:
+def test_reset_sweep_status_clears_the_sweep_probe(env) -> None:
+    env["stop"].set()
+    assert wait_until(lambda: sweep_status()["running"] is False)
     reset_sweep_status()
     assert sweep_status()["running"] is False
     status, _headers, body = request(env["port"], path="/ready")
-    assert status == 503
-    assert "sweep stopped" in body
+    assert status == 200, body
+    assert body.strip() == "ok"
+    hstatus, _headers, hbody = request(env["port"], path="/health")
+    assert hstatus == 200
+    assert "degraded: sweep stopped" in hbody
+
+
+def _free_port() -> int:
+    import socket
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def test_qafloor_sweep_zero_boots_and_reports_disabled(tmp_path) -> None:
+    """The app must boot with QAFLOOR_SWEEP=0 and say why on /health.
+
+    Regression: the disabled path crashed with UnboundLocalError before it
+    could mark the status, so the process exited instead of serving. This
+    starts the real server the way main does, with a throwaway DB.
+    """
+    import os
+    import signal
+    import subprocess
+    import sys
+    import time
+    import urllib.request
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[1]
+    port = _free_port()
+    env = dict(os.environ)
+    env.update({
+        "PYTHONPATH": str(repo / "src"),
+        "QAFLOOR_TENANT_DB": str(tmp_path / "tenants.db"),
+        "CASHFLOW_AUDIT_FILE": str(tmp_path / "audit.jsonl"),
+        "HOST": "127.0.0.1",
+        "PORT": str(port),
+        "QAFLOOR_SWEEP": "0",
+    })
+    env.pop("QAFLOOR_NORTHFLANK_TOKEN", None)
+    log = (tmp_path / "server.log").open("w")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "cashflow.web.app"],
+        env=env, stdout=log, stderr=subprocess.STDOUT,
+    )
+    try:
+        deadline = time.time() + 15
+        body = ""
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/ready", timeout=2
+                ) as response:
+                    assert response.status == 200
+                    body = response.read().decode()
+                    break
+            except OSError:
+                time.sleep(0.2)
+        else:
+            raise AssertionError(f"server did not answer /ready: {body}")
+        assert body.strip() == "ok"
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/health", timeout=3
+        ) as response:
+            assert response.status == 200
+            health = response.read().decode()
+        assert health.startswith(
+            "degraded: sweep stopped: disabled by QAFLOOR_SWEEP=0"
+        ), health
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=5)
+        log.close()

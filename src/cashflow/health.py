@@ -2,21 +2,25 @@
 
 The hosting platform treats a 503 on /health as "no healthy upstream" and
 takes the whole site offline, so /health stays 200 while the process answers.
-It carries the component report in the body: "ok" when the tenant DB, audit
-file and expiry sweep are healthy, and "degraded: <component> <reason>" when
-one is not.
+It carries the full component report in the body: "ok" when the tenant DB,
+audit file and expiry sweep are healthy, and "degraded: <component> <reason>"
+when one is not.
 
-/ready is the readiness probe for monitors and deploys. It returns 200 "ok"
-only when all three components pass, and 503 "unhealthy: <component>
-<reason>" naming every failed component otherwise.
+/ready is the serving probe for monitors and deploys. It returns 200 "ok"
+while the portal can serve, which means the tenant DB and the audit file are
+usable. The expiry sweep is deliberately not part of it: a sweep that cannot
+run is a degradation to report on /health, not a reason to take the site
+offline. Restarting the platform cannot install a missing Northflank token,
+so failing /ready on a stopped sweep only produces a restart loop.
 
 The reply carries component names and short reason codes only. No tenant data,
 no file contents and no paths, so both endpoints stay public and data-free.
 
-The expiry sweep publishes its last tick and last error through
-cashflow.expiry_sweep, which the background thread updates after every pass.
-/ready fails when the sweep is not running, has not tick yet, is stale or its
-last tick errored, so a sweep that silently stops also fails readiness.
+The expiry sweep publishes its last tick, last error, deferred count and a
+degraded reason through cashflow.expiry_sweep, which the background thread
+updates after every pass. /health reports the sweep as ok when it is running,
+current and error-free, and as "degraded: sweep <reason>" when it is stopped,
+stale, erroring or intentionally off with a reason.
 """
 
 from __future__ import annotations
@@ -75,8 +79,13 @@ def _audit_check() -> dict[str, Any]:
 
 
 def _sweep_check() -> dict[str, Any]:
-    """The expiry sweep must be running, current and error-free."""
+    """The sweep state, for /health. Readiness never depends on it."""
     status = sweep_status()
+    reason = status.get("degraded_reason")
+    if reason:
+        # Off on purpose (no sandbox manager, or disabled) or off after a
+        # crash. Both are reported, neither is silent.
+        return {"ok": False, "reason": f"stopped: {reason}"}
     if not status.get("running"):
         return {"ok": False, "reason": "stopped"}
     last_tick = status.get("last_tick")
@@ -98,11 +107,27 @@ def health_report() -> dict[str, Any]:
     """Check all three components and return the full report.
 
     The report is internal: it carries booleans and reason codes, never data.
+    /health uses it, so a stopped sweep shows up as degraded there.
     """
     checks = {
         "tenant_db": _tenant_db_check(),
         "audit": _audit_check(),
         "sweep": _sweep_check(),
+    }
+    failed = [name for name, check in checks.items() if not check["ok"]]
+    return {"ok": not failed, "checks": checks, "failed": failed}
+
+
+def readiness_report() -> dict[str, Any]:
+    """Check what a serving instance must have: the tenant DB and audit.
+
+    The expiry sweep is absent by design. It is optional for serving, and a
+    sweep that is stopped, stale or off is a degradation /health reports, not
+    a reason to fail readiness and restart a platform that cannot fix it.
+    """
+    checks = {
+        "tenant_db": _tenant_db_check(),
+        "audit": _audit_check(),
     }
     failed = [name for name, check in checks.items() if not check["ok"]]
     return {"ok": not failed, "checks": checks, "failed": failed}
@@ -114,14 +139,14 @@ def _detail(report: dict[str, Any]) -> str:
     )
 
 
-def health_response() -> tuple[int, str]:
-    """Readiness answer for GET /ready: 503 with the failing components.
+def readiness_response() -> tuple[int, str]:
+    """Readiness answer for GET /ready: 200 while the portal serves.
 
-    Never used as the process liveness probe. The hosting platform probes
-    /health; a 503 there takes every route offline with "no healthy upstream",
-    so readiness lives on its own path for monitors.
+    200 "ok" when the tenant DB and audit file are usable. 503 "unhealthy:
+    <component> <reason>" naming every failed serving component otherwise.
+    The expiry sweep never gates this; /health carries its state.
     """
-    report = health_report()
+    report = readiness_report()
     if report["ok"]:
         return 200, "ok"
     return 503, f"unhealthy: {_detail(report)}"
@@ -133,7 +158,8 @@ def liveness_response() -> tuple[int, str]:
     Body is "ok" when every component is ready and "degraded: <detail>" when
     one is not, with component names and reason codes only. A degraded body
     must never turn the platform probe red, because the platform answers 503
-    for the whole site when a probe fails.
+    for the whole site when a probe fails. The sweep is one of those
+    components, so a stopped sweep reads "degraded: sweep ...".
     """
     report = health_report()
     if report["ok"]:
