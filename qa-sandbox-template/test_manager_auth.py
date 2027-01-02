@@ -112,7 +112,9 @@ def main() -> int:
             time.sleep(3)
             status, body = call(f"/v1/sandboxes/{service_id}/wipe", "POST", b"{}", {})
             results.append(("unsigned wipe refused", status == 401, status))
-            status, body = signed(f"/v1/sandboxes/{service_id}/wipe", {})
+            status, body = signed(f"/v1/sandboxes/{service_id}/wipe", {"is_demo": True})
+            if status != 200:
+                print("wipe body:", json.dumps(body)[:400])
             results.append(("signed wipe works", status == 200 and body.get("wiped") is True, status))
         status, body = call("/v1/sandboxes/unknown/wipe", "POST", b"{}", {})
         results.append(("unsigned wipe on unknown refused", status == 401, status))

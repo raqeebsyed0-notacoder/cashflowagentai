@@ -257,15 +257,20 @@ class Manager:
             "birth_seconds": record.birth_seconds,
         }
 
-    def wipe(self, service_id: str) -> dict[str, Any]:
+    def wipe(self, service_id: str, hire_ends_at: float | None = None,
+             is_demo: bool | None = None) -> dict[str, Any]:
+        """Wipe one sandbox. The gate admits an ended hire or a demo/test copy;
+        the caller passes hire_ends_at or is_demo so the wipe is never silent
+        about why it is allowed.
+        """
         record = next((r for r in self.sandboxes.records() if r.service_id == service_id), None)
         if record is None:
             raise SandboxError(f"unknown sandbox {service_id}")
         receipt = self.sandboxes.wipe_sandboxes(
             record.customer_id,
             reason="manager wipe",
-            hire_ends_at=None,
-            is_demo=record.demo,
+            hire_ends_at=hire_ends_at,
+            is_demo=record.demo if is_demo is None else is_demo,
             actor="manager",
             sandbox_id=service_id,
         )
@@ -424,8 +429,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(401, {"error": reason})
                 return
             service_id = self.path.split("/")[4]
+            payload = json.loads(body or b"{}")
             try:
-                self._send(200, MANAGER.wipe(service_id))
+                self._send(200, MANAGER.wipe(
+                    service_id,
+                    hire_ends_at=payload.get("hire_ends_at"),
+                    is_demo=payload.get("is_demo"),
+                ))
             except Exception as exc:  # noqa: BLE001
                 self._send(500, {"error": type(exc).__name__})
         elif self.path.startswith("/v1/sandboxes/") and self.path.endswith("/runs"):
