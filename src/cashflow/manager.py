@@ -178,13 +178,103 @@ class Manager:
             command=body.get("command"),
             env={str(k): str(v) for k, v in env.items()},
         )
+        try:
+            service = self.client.get_service(PROJECT, record.service_id)
+            name = service.get("name") or record.service_id
+        except Exception:  # noqa: BLE001
+            name = record.service_id
         return {
             "service_id": record.service_id,
+            "name": name,
+            "service_name": name,
             "volume_id": record.volume_id,
             "customer_id": record.customer_id,
             "plan": record.plan,
             "birth_seconds": record.birth_seconds,
         }
+
+    def wipe(self, service_id: str) -> dict[str, Any]:
+        receipt = self.sandboxes.wipe(service_id)
+        return {"wiped": True, "service_id": service_id, "receipt": receipt}
+
+    def run_command(self, body: dict[str, Any]) -> str:
+        """One worker run inside a fresh sandbox; the JSONL events are its logs."""
+        book_b64 = body["book_b64"]
+        command = (
+            "/bin/bash -c \"echo "
+            + base64.b64encode(
+                (
+                    "set -euo pipefail\nmkdir -p /app\ncd /app\n"
+                    "python3 - <<'PY'\n"
+                    "import io, os, pathlib, shutil, tarfile, urllib.request\n"
+                    "commit = os.environ['QF_REPO_COMMIT']\n"
+                    "url = f'https://github.com/raqeebsyed0-notacoder/Qafloor/archive/{commit}.tar.gz'\n"
+                    "data = urllib.request.urlopen(url, timeout=180).read()\n"
+                    "tarfile.open(fileobj=io.BytesIO(data)).extractall('/tmp/qfrepo')\n"
+                    "src = next(p for p in pathlib.Path('/tmp/qfrepo').iterdir() if p.is_dir())\n"
+                    "shutil.copytree(src, '/app/qf', dirs_exist_ok=True)\n"
+                    "PY\n"
+                    "export HERMES_HOME=/app/team-home QAFLOOR_SANDBOX_HOME=/app/team-home QAFLOOR_APP_SRC=/app/qf/src\n"
+                    "python3 /app/qf/qa-sandbox-template/build_team.py --home /app/team-home "
+                    "--base-url https://openrouter.ai/api/v1 --model \"$QF_MODEL\" "
+                    "--plugin-source /app/qf/qa-sandbox-template/vendor --app-root /app/qf > /tmp/build.log 2>&1\n"
+                    "python3 - <<'PY2'\n"
+                    "import base64, os, pathlib\n"
+                    "pathlib.Path('/tmp/book.json').write_bytes(base64.b64decode(os.environ['QF_BOOK_B64']))\n"
+                    "PY2\n"
+                    "python3 /app/qf/qa-sandbox-template/worker_cli.py --book /tmp/book.json "
+                    "--question \"$QF_QUESTION\" --home /app/team-home --tag run\n"
+                ).decode()
+            ).decode()
+            + " | base64 -d > /tmp/qf-run.sh && bash /tmp/qf-run.sh\""
+        )
+        env = {
+            "OPENROUTER_API_KEY": os.environ["QAFLOOR_DEMO_OPENROUTER_KEY"],
+            "QF_MODEL": os.environ.get("QF_MODEL", "deepseek/deepseek-v4.1-flash-1214"),
+            "QF_REPO_COMMIT": os.environ.get("QF_REPO_COMMIT", "3ec5452c4c2277ea1ace7962ddae42d69a8d7772"),
+            "QF_BOOK_B64": book_b64,
+            "QF_QUESTION": body["question"],
+        }
+        record = self.sandboxes.create(
+            customer_id=body.get("customer_id", "qf-run"),
+            hire_id=body.get("hire_id"),
+            demo=True,
+            plan=body.get("plan", PLAN_1GB),
+            command=command,
+            env=env,
+        )
+        try:
+            service = self.client.get_service(PROJECT, record.service_id)
+            name = service.get("name") or record.service_id
+        except Exception:  # noqa: BLE001
+            name = record.service_id
+        return {
+            "run_id": record.service_id,
+            "service_id": record.service_id,
+            "name": name,
+            "service_name": name,
+        }
+
+    def events(self, run_id: str) -> list[dict[str, Any]]:
+        raw = self._logs(run_id)
+        events: list[dict[str, Any]] = []
+        for line in raw.splitlines():
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                continue
+        return events
+
+    def _logs(self, service_id: str) -> str:
+        token = os.environ["QAFLOOR_NORTHFLANK_TOKEN"]
+        url = f"https://api.northflank.com/v1/projects/{PROJECT}/services/{service_id}/logs"
+        req = urllib.request.Request(url, method="GET")
+        req.add_header("Authorization", "Bearer " + token)
+        with urllib.request.urlopen(req, timeout=30) as response:
+            return response.read().decode(errors="replace")
 
     def list(self) -> list[dict[str, Any]]:
         return [
@@ -220,6 +310,9 @@ class Handler(BaseHTTPRequestHandler):
                 MANAGER.public_key.public_bytes_raw()).decode()})
         elif self.path == "/v1/sandboxes":
             self._send(200, {"sandboxes": MANAGER.list()})
+        elif self.path.startswith("/v1/runs/"):
+            run_id = self.path.split("/")[-1]
+            self._send(200, {"run_id": run_id, "events": MANAGER.events(run_id)})
         else:
             self._send(404, {"error": "not found"})
 
@@ -246,6 +339,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, MANAGER.create(json.loads(body or b"{}")))
             except SandboxError as exc:
                 self._send(409, {"error": str(exc)})
+            except Exception as exc:  # noqa: BLE001
+                self._send(500, {"error": type(exc).__name__})
+        elif self.path.startswith("/v1/sandboxes/") and self.path.endswith("/wipe"):
+            service_id = self.path.split("/")[4]
+            try:
+                self._send(200, MANAGER.wipe(service_id))
+            except Exception as exc:  # noqa: BLE001
+                self._send(500, {"error": type(exc).__name__})
+        elif self.path.startswith("/v1/sandboxes/") and self.path.endswith("/runs"):
+            try:
+                self._send(200, MANAGER.run_command(json.loads(body or b"{}")))
             except Exception as exc:  # noqa: BLE001
                 self._send(500, {"error": type(exc).__name__})
         else:
