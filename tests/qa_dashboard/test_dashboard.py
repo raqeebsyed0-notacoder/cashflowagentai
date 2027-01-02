@@ -418,7 +418,8 @@ def test_rendered_screen_has_no_overflow_and_no_console_error(base, width):
     playwright = pytest.importorskip("playwright.sync_api")
     with playwright.sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": width, "height": 900})
+        context = browser.new_context(viewport={"width": width, "height": 900})
+        page = context.new_page()
         errors = []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda exc: errors.append(str(exc)))
@@ -443,5 +444,20 @@ def test_rendered_screen_has_no_overflow_and_no_console_error(base, width):
             page.wait_for_timeout(400)
             assert page.locator("#approve-btn").is_disabled()
             assert "Approved, work done once" in page.locator("#approve-btn").inner_text()
+            # The poll must keep working when the session cookie is dropped
+            # but the run cookie the page was given remains: no 401, no
+            # console error, and the chain still renders.
+            run_cookie = next(
+                (cookie for cookie in context.cookies() if cookie["name"] == "qfd_run"),
+                None,
+            )
+            assert run_cookie, "the page must carry its run cookie"
+            context.clear_cookies()
+            context.add_cookies([run_cookie])
+            page.wait_for_timeout(4000)
+            # The approval added one event to the chain; the page must still
+            # render all of them after the cookie drop.
+            assert page.locator("#timeline li").count() == 15
+            assert errors == [], f"console errors after the cookie drop: {errors[:3]}"
             assert "The Director approved this run" in page.locator("#approve-note").inner_text()
         browser.close()

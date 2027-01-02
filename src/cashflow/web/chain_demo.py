@@ -33,6 +33,7 @@ from cashflow.files.reader import REFUSAL_PREFIX, Document, read_bytes
 from cashflow.qa_scope import has_data_basis, is_meta, refusal as out_of_scope_refusal
 
 COOKIE = "qfd_session"
+RUN_COOKIE = "qfd_run"
 MAX_UPLOAD = 20 * 1024 * 1024
 DEFAULT_QUESTION = (
     "Can this business afford to expand without a cash crisis?"
@@ -338,7 +339,7 @@ def handle_chain_demo_get(handler) -> None:
         # Start the real run now, in a thread, so the page can show it arriving.
         run = STORE.start(DEFAULT_QUESTION, session["tenant"])
         cookies.append(
-            f"qfd_run={run.run_id}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax"
+            f"{RUN_COOKIE}={run.run_id}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax"
         )
     body = _page(handler, session, run)
     handler._send(200, body, cookies=cookies or None)
@@ -346,10 +347,18 @@ def handle_chain_demo_get(handler) -> None:
 
 def handle_chain_run_get(handler, run_id: str) -> None:
     session = _session(handler)
-    if session is None:
-        handler._send_json(401, {"error": "no session"})
-        return
     run = STORE.get(run_id)
+    if session is None:
+        # The page keeps its run id in the HttpOnly qfd_run cookie it was
+        # given with the run. If the session cookie was dropped but that
+        # cookie still names the run being polled, answer the run: the
+        # cookie is set by this server for this visitor and cannot name
+        # another run, so an outsider without it is still refused.
+        if handler._cookies().get(RUN_COOKIE, "") != run_id or run is None:
+            handler._send_json(401, {"error": "no session"})
+            return
+        handler._send_json(200, run.public())
+        return
     if run is None or run.tenant_id != session["tenant"]:
         handler._send_json(404, {"error": "not found"})
         return

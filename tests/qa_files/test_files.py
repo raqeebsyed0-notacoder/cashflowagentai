@@ -853,10 +853,20 @@ def test_upload_is_kept_as_parsed_data_not_as_a_file(client, tmp_path):
     # cannot race the writer.
     state_path = tmp_path / "chat.tenant-test-1.json"
     deadline = time.monotonic() + 5
-    while not state_path.exists() and time.monotonic() < deadline:
+    state = ""
+    while time.monotonic() < deadline:
+        if state_path.exists():
+            state = state_path.read_text()
+            # The writer replaces the file atomically, but waiting for the
+            # text (not just the name) means a slow file system cannot hand
+            # us an empty or half-written thread.
+            if "This is what I understood" in state:
+                break
         time.sleep(0.02)
-    state = state_path.read_text() if state_path.exists() else ""
-    assert "This is what I understood" in state
+    assert "This is what I understood" in state, (
+        "the chat thread did not reach the disk within 5s "
+        f"(state_len={len(state)})"
+    )
     assert "secret-sales.csv" in state
     assert not (tmp_path / "secret-sales.csv").exists()
     assert sorted(p.name for p in tmp_path.iterdir() if not p.name.endswith(".lock")) == ["chat.tenant-test-1.json"]
