@@ -117,7 +117,7 @@ def verify_headers(private_key_public: Ed25519PublicKey, headers: dict[str, str]
 
 
 def template() -> TemplateManifest:
-    manifest = json.loads(Path("/app/qa-sandbox-template/team-manifest.json").read_text())
+    manifest = json.loads(Path(os.environ.get("QF_TEMPLATE_MANIFEST", "/app/qa-sandbox-template/team-manifest.json")).read_text())
     profiles = {
         name: ProfileSpec(
             name=name,
