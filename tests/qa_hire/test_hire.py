@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import logging
 import sqlite3
 import sys
 import threading
@@ -766,24 +767,46 @@ def test_test_hire_still_accepts_any_day_up_to_365(store):
     assert result["billing"] == "test_sample"
 
 
-def test_csrf_secret_is_required_at_startup_outside_test_mode(monkeypatch):
-    """F-12: the server must not start without a pinned CSRF secret."""
+def _startup_secret_warnings(caplog) -> list:
+    """The startup records that name the CSRF secret, in order."""
+    return [
+        record
+        for record in caplog.records
+        if "CASHFLOW_CSRF_SECRET" in record.getMessage()
+    ]
+
+
+def test_csrf_secret_is_optional_outside_test_mode(monkeypatch, caplog):
+    """F-12: the server starts without a pinned secret, warns once, keeps 32+."""
     monkeypatch.delenv("CASHFLOW_CSRF_SECRET", raising=False)
     monkeypatch.delenv("CASHFLOW_TEST_MODE", raising=False)
-    with pytest.raises(RuntimeError) as exc:
-        web_app._require_csrf_secret_at_startup()
-    assert "CASHFLOW_CSRF_SECRET" in str(exc.value)
+
+    with caplog.at_level(logging.WARNING):
+        web_app._check_csrf_secret_at_startup()  # must not raise
+    missing = _startup_secret_warnings(caplog)
+    assert len(missing) == 1, [record.getMessage() for record in caplog.records]
+    assert "is not set" in missing[0].getMessage()
 
     monkeypatch.setenv("CASHFLOW_CSRF_SECRET", "short-secret")
-    with pytest.raises(RuntimeError):
-        web_app._require_csrf_secret_at_startup()
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        web_app._check_csrf_secret_at_startup()
+    short = _startup_secret_warnings(caplog)
+    assert len(short) == 1, [record.getMessage() for record in caplog.records]
+    assert f"{len('short-secret')} characters" in short[0].getMessage()
 
     monkeypatch.setenv("CASHFLOW_CSRF_SECRET", "x" * 32)
-    web_app._require_csrf_secret_at_startup()
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        web_app._check_csrf_secret_at_startup()
+    assert _startup_secret_warnings(caplog) == []
 
     monkeypatch.setenv("CASHFLOW_TEST_MODE", "1")
     monkeypatch.delenv("CASHFLOW_CSRF_SECRET", raising=False)
-    web_app._require_csrf_secret_at_startup()
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        web_app._check_csrf_secret_at_startup()
+    assert caplog.records == []
 
 
 def test_demo_banner_follows_server_state_not_a_param(web):

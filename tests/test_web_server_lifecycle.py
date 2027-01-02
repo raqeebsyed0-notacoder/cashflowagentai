@@ -38,6 +38,9 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
+import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -369,3 +372,100 @@ def test_concurrent_approve_and_reject_agree_with_the_receipt(tmp_path: Path) ->
         assert late.status == 409, f"a later submit was accepted: {late.status}"
         assert receipt_records(receipt)[invoice_id] == record, "the refused late submit rewrote the receipt"
         assert live.session.invoice.status == record["status"]
+
+
+# --------------------------------------------------------------------------- #
+# startup gate: the strict build boots without a pinned CSRF secret
+# --------------------------------------------------------------------------- #
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+_BOOT_PROBE = (
+    "import json, logging\n"
+    "messages = []\n"
+    "class _Collect(logging.Handler):\n"
+    "    def emit(self, record):\n"
+    "        messages.append(record.getMessage())\n"
+    "logging.getLogger().addHandler(_Collect())\n"
+    "logging.getLogger().setLevel(logging.WARNING)\n"
+    "import cashflow.web.app as web\n"
+    "web._check_csrf_secret_at_startup()\n"
+    "print('RESULT ' + json.dumps({\n"
+    "    'length': len(web._CSRF_SECRET),\n"
+    "    'hex': all(c in '0123456789abcdef' for c in web._CSRF_SECRET),\n"
+    "    'warnings': [message for message in messages if 'qafloor startup:' in message],\n"
+    "}))\n"
+)
+
+
+def _boot_with_csrf_env(secret: str | None) -> dict:
+    """Import the app in a fresh interpreter and return its boot facts.
+
+    A fresh process is the only way to see the per-process secret the app
+    generates at boot: the module-level value is fixed when the module loads.
+    The probe collects log records instead of parsing formatted output, so a
+    formatter that wraps long lines cannot hide or duplicate the warning.
+    """
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key != "CASHFLOW_CSRF_SECRET"
+    }
+    env.pop("CASHFLOW_TEST_MODE", None)
+    if secret is not None:
+        env["CASHFLOW_CSRF_SECRET"] = secret
+    src = str(REPO_ROOT / "src")
+    env["PYTHONPATH"] = src + (
+        os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", _BOOT_PROBE],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+        cwd=str(REPO_ROOT),
+    )
+    assert result.returncode == 0, result.stderr
+    line = next(
+        (line for line in result.stdout.splitlines() if line.startswith("RESULT ")),
+        None,
+    )
+    assert line is not None, result.stdout
+    return json.loads(line[len("RESULT "):])
+
+
+@pytest.mark.parametrize(
+    "secret, expected_length, warns",
+    [
+        (None, 64, True),
+        ("short-secret", 64, True),
+        ("x" * 32, 32, False),
+    ],
+)
+def test_strict_build_boots_without_a_pinned_secret(secret, expected_length, warns):
+    """The strict build boots with no CASHFLOW_CSRF_SECRET, warns once, and
+    keeps a 32+ value.
+
+    A missing or short value yields a 64-hex per-process secret and exactly
+    one startup warning. A 32+ value is used as is, is not hex, and boots
+    with no warning. CASHFLOW_TEST_MODE is not set, so the gate is the real
+    strict path.
+    """
+    payload = _boot_with_csrf_env(secret)
+    assert payload["length"] == expected_length, payload
+    if expected_length == 64:
+        assert payload["hex"] is True, payload
+    else:
+        assert payload["hex"] is False, payload
+
+    warnings = payload["warnings"]
+    if warns:
+        assert len(warnings) == 1, warnings
+        assert "CASHFLOW_CSRF_SECRET" in warnings[0]
+        if secret is None:
+            assert "is not set" in warnings[0]
+        else:
+            assert f"{len(secret)} characters" in warnings[0]
+    else:
+        assert warnings == [], warnings

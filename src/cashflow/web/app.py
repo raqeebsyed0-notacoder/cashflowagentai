@@ -241,11 +241,11 @@ def _load_csrf_secret() -> str:
 
 
 def _csrf_secret_startup_problem() -> str | None:
-    """Return why the CSRF secret is not usable, or None when it is.
+    """Return why the CSRF secret is not pinned, or None when it is.
 
-    Outside a test run the server must not start without a pinned secret of
-    at least 32 characters: a per-process random secret invalidates every
-    open page on restart and can differ between workers.
+    A missing secret or a value under 32 characters is not fatal: the server
+    starts with a random 64-hex per-process secret. It is a warning, not a
+    refusal, so a deploy target that has not set the secret can still boot.
     """
     raw = os.environ.get("CASHFLOW_CSRF_SECRET", "")
     secret = raw.strip()
@@ -263,24 +263,27 @@ def _is_test_mode() -> bool:
         "1", "true", "yes", "on")
 
 
-def _require_csrf_secret_at_startup() -> None:
-    """Fail the start when the CSRF secret is missing or too short."""
+def _check_csrf_secret_at_startup() -> None:
+    """Log one warning when the CSRF secret is not pinned, or return quietly.
+
+    The strict build boots without CASHFLOW_CSRF_SECRET by generating a random
+    64-hex per-process secret. A pinned 32+ value is used as is with no
+    warning. A short value is ignored and replaced by the per-process secret,
+    and both cases warn once, here, so a boot logs at most one warning.
+    """
     if _is_test_mode():
         return
     problem = _csrf_secret_startup_problem()
     if problem is not None:
-        raise RuntimeError(
-            f"qafloor startup: {problem}. Set CASHFLOW_CSRF_SECRET to at "
-            f"least 32 characters, or CASHFLOW_TEST_MODE=1 for tests.")
+        logging.getLogger(__name__).warning(
+            f"qafloor startup: {problem}. Generating a random 64-hex "
+            "per-process secret; set CASHFLOW_CSRF_SECRET to at least 32 "
+            "characters to keep tokens stable across restarts."
+        )
 
 
 _CSRF_ENV_SECRET = _load_csrf_secret()
 if len(_CSRF_ENV_SECRET) < 32:
-    if _CSRF_ENV_SECRET:
-        logging.getLogger(__name__).warning(
-            "CASHFLOW_CSRF_SECRET is shorter than 32 characters; ignoring it "
-            "and using a per-process secret"
-        )
     _CSRF_ENV_SECRET = ""
 _CSRF_SECRET = _CSRF_ENV_SECRET or os.urandom(32).hex()
 
@@ -4867,9 +4870,9 @@ def main() -> None:
     )
     logger = logging.getLogger("qafloor.web")
 
-    # Fail closed: without a pinned CSRF secret every restart would throw away
-    # the tokens of everyone with an open page. Tests opt out explicitly.
-    _require_csrf_secret_at_startup()
+    # Startup gate: a missing or short CSRF secret warns once and the app
+    # boots with a random per-process secret; a 32+ value keeps tokens stable.
+    _check_csrf_secret_at_startup()
 
     # Origin/host check: refuse non-loopback without explicit opt-in.
     _check_origin_bind_address(args.host)
