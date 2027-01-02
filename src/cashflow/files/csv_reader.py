@@ -6,7 +6,7 @@ import csv
 import io
 import re
 
-from .reader import Document, Number
+from .reader import REFUSAL_PREFIX, SUPPORTED_LABEL, Document, Number, looks_like_text
 
 _NUMBER = re.compile(r"^[+-]?\d[\d,]*(?:\.\d+)?$")
 _THOUSANDS = re.compile(r"^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$")
@@ -91,6 +91,13 @@ def _clean_header(header: list[str]) -> list[str]:
 def read_csv(data: bytes, name: str) -> Document:
     """Read a CSV file into one grid."""
     text = _decode(data)
+    if not looks_like_text(text):
+        # A .csv name does not make binary data a table. Refuse it plainly
+        # instead of reading replacement characters as cells.
+        document = Document(kind="csv", name=name, size_bytes=len(data))
+        document.refusal = (REFUSAL_PREFIX + SUPPORTED_LABEL +
+                           ". This file is not a text or CSV file.")
+        return document
     lines = text.splitlines()
     delimiter = _sniff_delimiter(lines[0]) if lines else ","
     raw, blank_lines = _table(text, delimiter)

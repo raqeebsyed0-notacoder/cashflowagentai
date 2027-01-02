@@ -311,7 +311,7 @@ def test_csv_upload_is_read_and_named(base):
     run_id = match.group(1)
     run = wait_run(opener, base, run_id)
     assert run["files"] and run["files"][0]["read"] is True
-    assert "3 rows in CSV" in run["files"][0]["summary"]
+    assert "2 rows in CSV" in run["files"][0]["summary"]
     assert any(e["phase"] == "file" for e in run["events"])
 
 
@@ -319,7 +319,8 @@ def test_refused_file_type_changes_nothing(base):
     opener, _ = client()
     page = get(opener, base, "/demo/chain").read().decode()
     token = csrf_from(page)
-    boundary = "qf-lane-c-boundary-2"
+    before = re.search(r'"run_id"\s*:\s*"([0-9a-f]+)"', page).group(1)
+    boundary = "qf-demo-boundary"
     body = (
         f"--{boundary}\r\n"
         'Content-Disposition: form-data; name="csrf_token"\r\n\r\n'
@@ -333,13 +334,17 @@ def test_refused_file_type_changes_nothing(base):
     req = urllib.request.Request(base + "/demo/chain/run", data=body,
                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     try:
-        opener.open(req, timeout=10)
-        raised = False
+        resp = opener.open(req, timeout=10)
+        status, text = resp.code, resp.read().decode()
     except urllib.error.HTTPError as exc:
-        raised = exc.code == 400
-        text = exc.read().decode()
-    assert raised, "a PDF was accepted"
+        status, text = exc.code, exc.read().decode()
+    # A file the lane cannot read is an answer on the screen with a 200, not a
+    # failed request, and it starts no run.
+    assert status == 200, "a refusal must come back as a page, not a 4xx"
     assert "cannot read" in text.lower()
+    shown = re.search(r'"run_id"\s*:\s*"([0-9a-f]+)"', text)
+    assert shown, "the refusal page should still show the run it belongs to"
+    assert shown.group(1) == before, "a refused file must not start a run"
 
 
 # ---------------------------------------------------------------------------

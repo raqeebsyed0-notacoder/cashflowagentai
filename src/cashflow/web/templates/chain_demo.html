@@ -20,6 +20,7 @@
   </header>
 
   <div class="stack">
+    <div class="banner upload-notice" role="alert">{{NOTICE}}</div>
     <section class="card" aria-labelledby="chat-h">
       <h2 id="chat-h">Ask the team</h2>
       <p class="muted tight">One question, one run. The chain works and the Controller checks every figure.</p>
@@ -28,7 +29,7 @@
         <input type="hidden" name="csrf_token" value="{{CSRF}}">
         <textarea name="question" id="question" placeholder="Ask a cash, invoice or forecast question" required>{{DEFAULT_QUESTION}}</textarea>
         <div class="fileline">
-          <label class="small" for="file">Attach a file (CSV or JSON, up to 20 MB)</label>
+          <label class="small" for="file">Attach a file (CSV, Excel, Word, PDF, JSON or a photo, up to 20 MB)</label>
           <input type="file" id="file" name="file">
         </div>
         <div class="row">
@@ -156,7 +157,7 @@
             <ul class="plain-list">
               <li>The live call: the Call lane is not built yet.</li>
               <li>The Telegram bot: the Telegram lane is not built yet.</li>
-              <li>PDF, Word, Excel and photo reading: the file lane is not merged here. This screen reads CSV and JSON and refuses the rest plainly.</li>
+              <li>PDF, Word, Excel, JSON and photo reading: the same file lane as the chat page. A file it cannot read is refused plainly on this screen.</li>
               <li>No real money moves. Approve runs the simulated work once.</li>
             </ul>
           </div>

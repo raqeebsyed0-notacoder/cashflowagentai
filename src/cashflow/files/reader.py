@@ -176,18 +176,23 @@ def _sniff_kind(data: bytes, name: str) -> str:
             text = data.decode(encoding)
         except UnicodeDecodeError:
             continue
-        if _looks_like_text(text):
+        if looks_like_text(text):
             return "csv"
+    # A .csv name that is not text is refused by the CSV reader with its own
+    # reason, rather than by the generic unknown-type refusal.
+    if str(name or "").lower().endswith(".csv"):
+        return "csv"
     return "unknown"
 
 
-def _looks_like_text(text: str, threshold: float = 0.90) -> bool:
+def looks_like_text(text: str, threshold: float = 0.92) -> bool:
     """True when the string is mostly printable characters.
 
     Control bytes inside an otherwise valid UTF-8 sequence are the tell: a
-    binary file decodes, but it is not a table.
+    binary file decodes, but it is not a table. A NUL byte never belongs in
+    text, and a short file has no room for one to be a typo.
     """
-    if not text:
+    if not text or "\x00" in text:
         return False
     printable = sum(1 for character in text if ord(character) >= 32 or character in "\n\r\t")
     return printable / len(text) >= threshold
