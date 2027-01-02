@@ -75,7 +75,8 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name qafloor-ci -p 8123:8123 \
-            -e CASHFLOW_CSRF_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" qafloor:ci
+            -e CASHFLOW_CSRF_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" \
+            -e CASHFLOW_TEST_MODE=1 qafloor:ci
           for _ in $(seq 1 30); do
             if curl -fsS -o /dev/null http://127.0.0.1:8123/health; then
               break
