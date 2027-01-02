@@ -18,6 +18,7 @@ import asyncio
 import json
 import os
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -73,7 +74,7 @@ BOOK = {
 
 def write_book(tmp_path: Path, book: dict | None = None) -> Path:
     path = tmp_path / "customer-book.json"
-    path.write_text(json.dumps(book or BOOK), encoding="utf-8")
+    path.write_text(json.dumps(book if book is not None else BOOK), encoding="utf-8")
     return path
 
 
@@ -155,7 +156,7 @@ def test_unknown_area_is_refused(tmp_path):
 
     assert out["ok"] is False
     assert "unknown area" in out["reason"]
-    assert "cash_position, receivables, payables, margin, risk, forecast" in out["reason"]
+    assert "cash_position, receivables, payables, margin, risk, forecast, decision_approval_point" in out["reason"]
 
 
 def test_forecast_is_refused_without_forecast_assumptions(tmp_path):
@@ -310,7 +311,10 @@ def test_built_controller_skill_names_the_book_path_and_area(tmp_path):
     flat = " ".join(skill.split())
 
     assert "book path and one area" in flat
-    assert "cash_position, receivables, payables, margin, risk or forecast" in flat
+    assert (
+        "cash_position, receivables, payables, margin, risk, forecast or "
+        "decision_approval_point" in flat
+    )
     assert "do not substitute a default" in flat
 
 
@@ -323,3 +327,178 @@ def test_build_verify_passes_with_the_book_tool_attached(tmp_path):
 
     assert manifest["qafloor_mcp_server"]["env"]["PYTHONPATH"] == str(SRC / "src")
     assert manifest["tool_allowlist"]["book_recompute_tool"] == "qfloor_recompute"
+
+
+# =====================================================================
+# 5. The decision approval point
+# =====================================================================
+
+# The QF-002 book: 120,000 cash, payroll and rent before the invoice, and an
+# invoice that states a proposed early payment date. The early payment at the
+# director cap prevents the shortfall, so the decision is required.
+DECISION_BOOK = {
+    "label": "Customer book: Northwind Trading (test fixture)",
+    "as_of": "2026-11-01",
+    "currency": "SAR",
+    "cash_balance": "120000.00",
+    "receivables": [
+        {"id": "AR-001", "client": "Al Noor Retail", "amount": "90000.00",
+         "due_date": "2026-10-15"},
+        {"id": "AR-002", "client": "Gulf Build Co", "amount": "90000.00",
+         "due_date": "2026-11-20", "invoice_id": "INV-002"},
+        {"id": "AR-003", "client": "Marina Foods", "amount": "40000.00",
+         "due_date": "2026-12-15"},
+    ],
+    "payables": [
+        {"id": "AP-001", "supplier": "Staff Payroll", "category": "payroll",
+         "amount": "80000.00", "due_date": "2026-11-05"},
+        {"id": "AP-002", "supplier": "National Rent", "category": "rent",
+         "amount": "50000.00", "due_date": "2026-11-10"},
+        {"id": "AP-003", "supplier": "Utilities Co", "category": "utilities",
+         "amount": "30000.00", "due_date": "2026-11-15"},
+    ],
+    "invoices": [
+        {"invoice_id": "INV-002", "receivable_id": "AR-002",
+         "total": "90000.00", "due_date": "2026-11-20",
+         "line_items": ["90000.00"],
+         "proposed_early_payment_date": "2026-11-10"},
+    ],
+    "costs": {
+        "monthly_revenue": "250000.00",
+        "cost_of_sales": "160000.00",
+        "operating_expenses": "60000.00",
+    },
+}
+
+RECORDED_CASES = json.loads(
+    (REPO / "eval" / "scenarios.json").read_text(encoding="utf-8")
+)
+
+
+def test_decision_approval_point_on_a_book_that_states_an_approval_rule(tmp_path):
+    book_path = write_book(tmp_path, DECISION_BOOK)
+    out = recompute_book(book_path, "decision_approval_point")
+
+    assert out["ok"] is True
+    assert out["area"] == "decision_approval_point"
+    block = out["figure"]
+    assert block["required"] is True
+    assert block["invoice_id"] == "INV-002"
+    assert block["action_id"] == "offer_early_payment_2pct"
+    assert block["decision_deadline"] == "2026-11-03"
+    assert block["effective_date"] == "2026-11-10"
+    assert block["cost"] == "1800.00"
+    assert block["receipt"] == "88200.00"
+    assert block["low_point_without_offer"] == "-40000.00"
+    assert block["low_point_with_offer"] == "40000.00"
+    assert block["first_negative_date_without_offer"] == "2026-11-10"
+    assert block["first_negative_date_with_offer"] is None
+    assert block["confirmation_window_days"] == 7
+    assert block["proposed_early_payment_date"] == "2026-11-10"
+
+
+@pytest.mark.parametrize(
+    "scenario", RECORDED_CASES, ids=[case["id"] for case in RECORDED_CASES]
+)
+def test_decision_approval_point_matches_the_recorded_case(tmp_path, scenario):
+    book_path = write_book(tmp_path, scenario["input"])
+    out = recompute_book(book_path, "decision_approval_point")
+
+    assert out["ok"] is True, out.get("reason")
+    assert out["figure"] == scenario["expected"]["decision_approval_point"]
+
+
+def test_decision_approval_point_without_an_invoice_list_is_refused(tmp_path):
+    broken = json.loads(json.dumps(DECISION_BOOK))
+    del broken["invoices"]
+
+    out = recompute_book(write_book(tmp_path, broken), "decision_approval_point")
+
+    assert out["ok"] is False
+    assert out["refused"] is True
+    assert "invoices" in out["reason"]
+    assert "figure" not in out
+
+
+def test_decision_approval_point_without_receivables_or_payables_is_refused(tmp_path):
+    for key in ("receivables", "payables"):
+        broken = json.loads(json.dumps(DECISION_BOOK))
+        del broken[key]
+
+        out = recompute_book(write_book(tmp_path, broken), "decision_approval_point")
+
+        assert out["ok"] is False
+        assert out["refused"] is True
+        assert key in out["reason"]
+        assert "figure" not in out
+
+
+def test_decision_approval_point_without_invoices_is_not_required(tmp_path):
+    book = json.loads(json.dumps(DECISION_BOOK))
+    book["invoices"] = []
+
+    out = recompute_book(write_book(tmp_path, book), "decision_approval_point")
+
+    assert out["ok"] is True
+    block = out["figure"]
+    assert block["required"] is False
+    assert block["invoice_id"] is None
+    assert block["decision_deadline"] is None
+    assert block["reason"] == (
+        "No invoice matches a receivable, so the engine prices no approval point."
+    )
+
+
+def test_decision_approval_point_without_a_proposed_date_prices_no_action(tmp_path):
+    book = json.loads(json.dumps(DECISION_BOOK))
+    del book["invoices"][0]["proposed_early_payment_date"]
+
+    out = recompute_book(write_book(tmp_path, book), "decision_approval_point")
+
+    assert out["ok"] is True
+    block = out["figure"]
+    assert block["required"] is True
+    assert block["action_id"] == "none"
+    assert block["effective_date"] is None
+    assert block["cost"] == "0.00"
+    assert block["first_negative_date_without_offer"] == "2026-11-10"
+    assert block["decision_deadline"] == (
+        date.fromisoformat(block["first_negative_date_without_offer"]) - timedelta(days=1)
+    ).isoformat()
+
+
+def test_decision_approval_point_source_rows_include_the_invoice(tmp_path):
+    out = recompute_book(write_book(tmp_path, DECISION_BOOK), "decision_approval_point")
+
+    assert [row["invoice_id"] for row in out["source_rows"]["invoices"]] == ["INV-002"]
+    assert [row["id"] for row in out["source_rows"]["receivables"]] == [
+        "AR-001",
+        "AR-002",
+        "AR-003",
+    ]
+
+
+def test_mcp_server_returns_the_decision_approval_point(tmp_path):
+    book_path = write_book(tmp_path, DECISION_BOOK)
+
+    out = _call_tool(
+        tmp_path,
+        "qfloor_recompute",
+        {"book_path": str(book_path), "area": "decision_approval_point"},
+    )
+
+    assert out["ok"] is True
+    assert out["figure"]["required"] is True
+    assert out["figure"]["decision_deadline"] == "2026-11-03"
+    assert out["figure"]["cost"] == "1800.00"
+
+
+def test_eval_runner_decision_still_matches_the_recorded_expected():
+    """The recorded expected blocks are the oracle before this change."""
+    sys.path.insert(0, str(REPO / "eval"))
+    import runner
+
+    for scenario in RECORDED_CASES:
+        assert runner.compute_decision(scenario) == scenario[
+            "expected"
+        ]["decision_approval_point"], scenario["id"]

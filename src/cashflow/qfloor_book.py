@@ -13,8 +13,9 @@ Book shape (the file the customer uploads or the one the portal stores):
     cash_balance  decimal string, opening cash
     receivables[] id, client, amount, due_date, optional invoice_id and line_items
     payables[]    id, supplier, category, amount, due_date
-    invoices[]    metadata for the decision block. verification.recompute does
-                  not read invoices, so they are not part of this tool's output
+    invoices[]    metadata for the decision block. The decision block is
+                  computed from these rows by verification, so the book tool
+                  returns it as the area decision_approval_point
     costs         monthly_revenue, cost_of_sales, operating_expenses
 
 There is no sample-data fallback and no invented default. A book missing a
@@ -37,6 +38,10 @@ TOOL_NAME = "qfloor_recompute"
 
 AREAS = verification.AREAS
 
+# The book tool covers the six analysis areas plus the decision approval point,
+# which is computed from the same book by verification's own timeline code.
+BOOK_AREAS = AREAS + ("decision_approval_point",)
+
 REQUIRED_BOOK_KEYS = ("as_of", "currency", "cash_balance", "costs")
 COST_KEYS = ("monthly_revenue", "cost_of_sales", "operating_expenses")
 
@@ -48,6 +53,13 @@ AREA_SOURCE_COLLECTIONS = {
     "margin": ("costs",),
     "risk": ("cash_accounts", "receivables", "payables", "costs"),
     "forecast": ("forecast_assumptions", "receivables", "payables", "costs"),
+    "decision_approval_point": (
+        "cash_accounts",
+        "receivables",
+        "payables",
+        "costs",
+        "invoices",
+    ),
 }
 
 
@@ -128,6 +140,17 @@ def book_dataset(book: dict) -> dict:
         {"id": "CASH-001", "label": "book cash", "balance": str(book["cash_balance"])}
     ]
     costs = {key: str(book["costs"][key]) for key in COST_KEYS}
+    invoices = [
+        {
+            "invoice_id": row["invoice_id"],
+            "receivable_id": row["receivable_id"],
+            "total": str(row["total"]),
+            "due_date": row["due_date"],
+            "line_items": [str(item) for item in row.get("line_items") or []],
+            "proposed_early_payment_date": row.get("proposed_early_payment_date"),
+        }
+        for row in book.get("invoices", [])
+    ]
     return {
         "label": str(book.get("label") or "customer book"),
         "sample": False,
@@ -137,6 +160,7 @@ def book_dataset(book: dict) -> dict:
         "receivables": receivables,
         "payables": payables,
         "costs": costs,
+        "invoices": invoices,
     }
 
 
@@ -150,8 +174,8 @@ def _rows_for(dataset: dict, collection: str):
 
 def source_rows(area: str, dataset: dict) -> dict:
     """The book rows one area's figure was computed from."""
-    if area not in AREAS:
-        raise BookError(f"unknown area {area!r}; expected one of {', '.join(AREAS)}")
+    if area not in BOOK_AREAS:
+        raise BookError(f"unknown area {area!r}; expected one of {', '.join(BOOK_AREAS)}")
     return {
         collection: _rows_for(dataset, collection)
         for collection in AREA_SOURCE_COLLECTIONS[area]
@@ -167,13 +191,30 @@ def recompute_book(book_path: str | Path, area: str) -> dict:
     try:
         book = load_book(book_path)
         dataset = book_dataset(book)
-        if area not in AREAS:
-            raise BookError(f"unknown area {area!r}; expected one of {', '.join(AREAS)}")
-        if area == "forecast" and not dataset.get("forecast_assumptions"):
+        if area not in BOOK_AREAS:
             raise BookError(
-                "area forecast needs forecast_assumptions, which this book does not carry"
+                f"unknown area {area!r}; expected one of {', '.join(BOOK_AREAS)}"
             )
-        figure = verification.recompute(area, dataset)
+        if area == "decision_approval_point":
+            for key in ("receivables", "payables"):
+                if key not in book or not isinstance(book[key], list):
+                    raise BookError(
+                        f"area decision_approval_point needs {key}, which this "
+                        "book does not carry"
+                    )
+            if "invoices" not in book or not isinstance(book["invoices"], list):
+                raise BookError(
+                    "area decision_approval_point needs invoices, which this "
+                    "book does not carry"
+                )
+            figure = verification.decision_approval_point(dataset)
+        else:
+            if area == "forecast" and not dataset.get("forecast_assumptions"):
+                raise BookError(
+                    "area forecast needs forecast_assumptions, which this book "
+                    "does not carry"
+                )
+            figure = verification.recompute(area, dataset)
         return {
             "ok": True,
             "tool": TOOL_NAME,

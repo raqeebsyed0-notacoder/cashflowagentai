@@ -395,10 +395,10 @@ def qfloor_recompute(book_path: str, area: str) -> dict:
     """Recompute one figure area for a customer book through the engine.
 
     book_path is the customer's book file; area is one of cash_position,
-    receivables, payables, margin, risk or forecast. Every number comes from
-    verification.recompute over that book's rows, and the result carries the
-    rows the figure was computed from. A book missing an input is refused with
-    the reason, never answered with a default figure.
+    receivables, payables, margin, risk, forecast or decision_approval_point.
+    Every number comes from verification over that book's rows, and the result
+    carries the rows the figure was computed from. A book missing an input is
+    refused with the reason, never answered with a default figure.
     """
     result = recompute_book(book_path, area)
     if result.get("ok"):
