@@ -98,7 +98,7 @@ PY
 python3 /tmp/qf/qa-sandbox-template/build_team.py \\
   --home /tmp/qf-home \\
   --base-url https://openrouter.ai/api/v1 \\
-  --model "${QF_MODEL:-deepseek/deepseek-v4.1-flash-1214}" \\
+  --model "${{QF_MODEL:-deepseek/deepseek-v4.1-flash-1214}}" \\
   --plugin-source /tmp/qf/qa-sandbox-template/vendor \\
   --app-root /tmp/qf > /tmp/build.log 2>&1
 echo "BUILD_EXIT=$?"
