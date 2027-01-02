@@ -193,6 +193,14 @@ _BRAIN_KEY_INFO=b"qafl/tenant-brain/v1"
 _TELEGRAM_KEY_INFO=b"qafl/telegram/v1"
 _TELEGRAM_MASTER_ENV = "QAFLOOR_TELEGRAM_MASTER_KEY"
 
+#: The brain domain cipher cache and the lock that guards it. The hire suite
+#: resets ``_fernet`` between test data directories, so the name must exist.
+#: The master it was derived from is remembered so a key rotation re-derives
+#: instead of handing out the old cipher.
+_fernet: Fernet | None = None
+_fernet_master: bytes | None = None
+_fernet_lock = threading.Lock()
+
 
 def _derive_key(master: bytes, info: bytes) -> bytes:
     return HKDF(
@@ -237,7 +245,18 @@ def _telegram_master() -> bytes:
 
 
 def _brain_key() -> Fernet:
-    return _fernet_for(_master_key(), _BRAIN_KEY_INFO)
+    #: The brain domain cipher, cached so a test can reset it with the same
+    #: ``_fernet = None`` the single-key build used. The key is derived from
+    #: the brain master and the brain domain info, never the Telegram domain.
+    #: A rotated brain master re-derives instead of reusing the old cipher.
+    global _fernet, _fernet_master
+    master = _master_key()
+    if _fernet is None or _fernet_master != master:
+        with _fernet_lock:
+            if _fernet is None or _fernet_master != master:
+                _fernet = _fernet_for(master, _BRAIN_KEY_INFO)
+                _fernet_master = master
+    return _fernet
 
 
 def _telegram_key() -> Fernet:
