@@ -76,6 +76,18 @@ def test_root_serves_the_qafloor_hero(live: int) -> None:
     assert "prod.spline.design" in headers.get("content-security-policy", "")
 
 
+def test_landing_header_carries_sign_up_next_to_sign_in(live: int) -> None:
+    status, _headers, body = get(live, "/")
+    assert status == 200
+    assert 'href="/signup"' in body, "the header must offer sign up"
+    assert 'href="/login"' in body, "the header must keep sign in"
+    assert body.index('href="/signup"') < body.index('href="/login"'), (
+        "sign up must sit next to sign in, not after it"
+    )
+    # Both are plain header links, not buttons that submit anything.
+    assert body.count("<form") == 0, "the header must not carry a form"
+
+
 def test_index_html_is_the_landing_page(live: int) -> None:
     status, _headers, body = get(live, "/index.html")
     assert status == 200

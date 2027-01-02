@@ -118,6 +118,17 @@ def test_login_page_keeps_both_forms_and_the_demo_link(live):
     assert 'role="alert"' not in body, "a clean GET shows no error"
 
 
+def test_login_page_offers_sign_up_for_no_invite(live):
+    status, _headers, body = get(live, "/login")
+    assert status == 200
+    assert 'href="/signup"' in body, "the sign in page must offer sign up"
+    assert "No invite yet?" in body
+    # The link sits above the two forms, not beside them.
+    assert body.index('href="/signup"') < body.index('name="director_token"')
+    # It is a plain text link in the page's own type, not a third form.
+    assert body.count('name="csrf_token"') == 2
+
+
 def test_director_sign_in_still_redirects(live):
     status, _headers, page = get(live, "/login")
     assert status == 200

@@ -88,6 +88,7 @@ def test_root_serves_the_landing_page(tmp_path: Path) -> None:
             assert status == 200, f"{path} did not serve the landing page: {status}"
             assert "QA FLOOR" in body, f"{path} has no Qafloor hero"
             assert "Open the demo" in body, f"{path} has no primary CTA"
+            assert 'href="/signup"' in body, f"{path} has no sign up link"
             assert "Director session cookie required" not in body
         # Anonymous: the dashboard hands off to sign in, not to a bare 401.
         # A signed-in visitor is redirected to /room (FP-06 tests).

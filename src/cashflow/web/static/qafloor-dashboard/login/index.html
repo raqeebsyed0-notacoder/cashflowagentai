@@ -161,6 +161,9 @@ input:focus-visible{outline:2px solid #ffffff;outline-offset:2px;border-color:rg
 .demo{margin:0;text-align:center;font-size:14px;line-height:1.6;color:var(--muted);max-width:52ch}
 .demo a{color:#ffffff;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .demo a:hover{color:var(--green)}
+.signup{margin:0;text-align:center;font-size:14px;line-height:1.6;color:var(--muted);max-width:52ch}
+.signup a{color:#ffffff;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.signup a:hover{color:var(--green)}
 .foot{margin:0;text-align:center;font-size:12px;line-height:1.6;color:var(--faint)}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){
@@ -184,6 +187,7 @@ input:focus-visible{outline:2px solid #ffffff;outline-offset:2px;border-color:rg
     <p class="lede">Director: enter the director token. Tenant: use the email and password you set when you accepted your invite.</p>
   </header>
   {{ERROR}}
+  <p class="signup">No invite yet? <a href="/signup">Sign up</a></p>
   <div class="cards">
     <section class="card" aria-labelledby="director-heading">
       <div class="card-head">

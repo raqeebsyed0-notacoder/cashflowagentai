@@ -48,7 +48,13 @@ export default function Landing() {
               Sample answer
             </a>
           </nav>
-          <div className="flex items-center justify-end">
+          <div className="flex items-center gap-3">
+            <a
+              href="/signup"
+              className="text-[13px] font-semibold text-[#0F172A] transition-colors hover:text-[#1D4ED8]"
+            >
+              Sign up
+            </a>
             <a
               href="/login"
               className="rounded-full border border-[#DCE4F7] px-4 py-2 text-[13px] font-semibold text-[#0F172A] transition-colors hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
