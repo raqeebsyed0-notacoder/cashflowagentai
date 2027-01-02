@@ -240,6 +240,40 @@ def _load_csrf_secret() -> str:
     return raw.strip() if raw.strip() else ""
 
 
+def _csrf_secret_startup_problem() -> str | None:
+    """Return why the CSRF secret is not usable, or None when it is.
+
+    Outside a test run the server must not start without a pinned secret of
+    at least 32 characters: a per-process random secret invalidates every
+    open page on restart and can differ between workers.
+    """
+    raw = os.environ.get("CASHFLOW_CSRF_SECRET", "")
+    secret = raw.strip()
+    if not secret:
+        return "CASHFLOW_CSRF_SECRET is not set"
+    if len(secret) < 32:
+        return (f"CASHFLOW_CSRF_SECRET is {len(secret)} characters; "
+                "it needs at least 32")
+    return None
+
+
+def _is_test_mode() -> bool:
+    """True when this process is a test run and may skip the startup gate."""
+    return os.environ.get("CASHFLOW_TEST_MODE", "").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def _require_csrf_secret_at_startup() -> None:
+    """Fail the start when the CSRF secret is missing or too short."""
+    if _is_test_mode():
+        return
+    problem = _csrf_secret_startup_problem()
+    if problem is not None:
+        raise RuntimeError(
+            f"qafloor startup: {problem}. Set CASHFLOW_CSRF_SECRET to at "
+            f"least 32 characters, or CASHFLOW_TEST_MODE=1 for tests.")
+
+
 _CSRF_ENV_SECRET = _load_csrf_secret()
 if len(_CSRF_ENV_SECRET) < 32:
     if _CSRF_ENV_SECRET:
@@ -2740,10 +2774,37 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             store.close()
 
+    def _demo_action_tenant_id(self) -> str | None:
+        """The demo tenant this request may act on, or None.
+
+        A signed-in browser acts on the tenant in its session: if that tenant
+        is not a demo tenant the request is refused, whatever the form body
+        says. An anonymous browser uses its demo cookie. The form's hidden
+        tenant field is never read for authorization.
+        """
+        principal = self._signed_in_tenant()
+        if principal is not None:
+            tenant_id = principal["tenant_id"]
+            store = _tenant_store()
+            if store is None:
+                return None
+            try:
+                tenant = store.get_tenant(tenant_id)
+                if tenant is not None and tenant["demo"]:
+                    return tenant_id
+            except Exception:  # noqa: BLE001 - fail closed
+                return None
+            finally:
+                store.close()
+            return None
+        return self._demo_tenant_id()
+
     def _ensure_demo_tenant(self) -> str | None:
         """Create a demo tenant on first view and return its id."""
         existing = self._demo_tenant_id()
         if existing:
+            # Keep the cookie header current so a reload can render the page.
+            self._demo_cookie = self._demo_cookie_header(existing)
             return existing
         store = _tenant_store()
         if store is None:
@@ -2766,7 +2827,7 @@ class Handler(BaseHTTPRequestHandler):
         return [f"qd_demo={tenant_id}; HttpOnly; SameSite=Strict; "
                 f"Path=/; Max-Age=2592000{secure}"]
 
-    def _render_birth(self, tenant_id: str, *, moved: bool = False,
+    def _render_birth(self, tenant_id: str, *,
                      error: str = "", cookies: list[str] | None = None) -> None:
         store = _tenant_store()
         if store is None:
@@ -2780,6 +2841,11 @@ class Handler(BaseHTTPRequestHandler):
             receipt = store.deletion_receipt(tenant_id)
         finally:
             store.close()
+        # The banner is a fact about the hire, not about the request: it shows
+        # only when the hire is at its last day, so a moved parameter can
+        # neither invent it nor hide it.
+        moved = (hire.get("status") == "active"
+                 and int(hire.get("days_remaining") or 0) <= 1)
         body = birth_ui.birth_page(steps, hire, notice, tenant_id=tenant_id,
                                   moved=moved, receipt=receipt, error=error)
         self._send(200, render_template("birth.html", BIRTH_BODY=body),
@@ -2816,11 +2882,11 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             store.close()
         # The request already carries the demo cookie, so nothing is set again.
-        self._render_birth(tenant_id, moved=True)
+        self._render_birth(tenant_id)
 
     def handle_demo_action_post(self) -> None:
         """POST /demo/action: continue the hire, or stop it and take the deletion."""
-        tenant_id = self._demo_tenant_id()
+        tenant_id = self._demo_action_tenant_id()
         if tenant_id is None:
             self._send(403, "<html><body><h1>403 forbidden</h1></body></html>")
             return
@@ -2938,7 +3004,7 @@ class Handler(BaseHTTPRequestHandler):
 
         Signed-in owner or director only. The tenant comes from the session
         cookie, never from the URL, so a tenant cannot ask for another
-        tenant's data. Rate limited per IP and per tenant, and one
+        tenant's data. Rate limited per tenant from the session, and one
         tenant.exported audit entry with no payload. HEAD is refused because
         a download writes that audit entry and a probe must not.
         """
@@ -2946,10 +3012,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send(405, "<html><body><h1>405 method not allowed</h1>"
                            "<p>Use GET /export to download your data.</p>"
                            "</body></html>")
-            return
-        ip = self.client_address[0]
-        if _rate_limited(f"export:ip:{ip}", 60, 60):
-            self._send(429, "<html><body><h1>429 rate limited</h1></body></html>")
             return
         principal = self._signed_in_tenant()
         if principal is None:
@@ -2961,6 +3023,9 @@ class Handler(BaseHTTPRequestHandler):
                            "</body></html>")
             return
         tenant_id = principal["tenant_id"]
+        # The limit belongs to the tenant, not to the IP: tenants behind one
+        # proxy or one CGNAT address must not block each other. The old
+        # shared per-IP ceiling is gone; the per-tenant ceiling stands.
         if _rate_limited(f"export:tenant:{tenant_id}", 10, 60):
             self._send(429, "<html><body><h1>429 rate limited</h1>"
                            "<p>Too many downloads. Try again shortly.</p>"
@@ -4801,6 +4866,10 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     logger = logging.getLogger("qafloor.web")
+
+    # Fail closed: without a pinned CSRF secret every restart would throw away
+    # the tokens of everyone with an open page. Tests opt out explicitly.
+    _require_csrf_secret_at_startup()
 
     # Origin/host check: refuse non-loopback without explicit opt-in.
     _check_origin_bind_address(args.host)

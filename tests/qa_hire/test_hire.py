@@ -686,3 +686,119 @@ def test_simulated_clock_refuses_through_the_web_for_a_real_tenant(web):
     assert status == 200
     assert client.cookies.get("qd_demo") != real["id"]
     assert web.store.hire_status(real["id"])["days_remaining"] == 7
+
+def _set_demo_days(web, tenant_id: str, days: int) -> None:
+    """Put a demo hire at ``days`` days left, the way the clock would."""
+    import time
+
+    now = time.time()
+    with sqlite3.connect(web.db) as conn:
+        conn.execute(
+            "UPDATE hires SET started_at = ?, expires_at = ? WHERE tenant_id = ?",
+            (now - (7 - days) * DAY, now + days * DAY, tenant_id))
+        conn.execute("UPDATE tenants SET expires_at = ? WHERE id = ?",
+                     (now + days * DAY, tenant_id))
+
+
+def _signup_client(web, email: str, name: str = "Acme Co"):
+    client = Client(web.port)
+    status, _, _ = client.post("/signup", {
+        "company": name,
+        "email": email,
+        "password": PASSWORD,
+        "days": "7",
+    })
+    assert status == 302
+    return client
+
+
+def test_demo_action_refuses_a_signed_in_tenant_who_names_another_tenant(web):
+    """F-4: the tenant comes from the session, never from the form body."""
+    real = _signup_client(web, "real@example.com", "Real Customer")
+    # The real tenant also looked at the demo, so it carries a demo cookie.
+    real.get("/demo/birth")
+    assert "qd_demo" in real.cookies
+
+    demo_client = Client(web.port)
+    demo_client.get("/demo/birth")
+    demo_id = demo_client.cookies["qd_demo"]
+    before = web.store.hire_status(demo_id)
+    assert before["status"] == "active"
+
+    # Signed in as a real tenant, naming the demo tenant in the form body.
+    status, _, body = real.post("/demo/action",
+                               {"action": "end", "tenant": demo_id})
+    assert status == 403, body[:200]
+    after = web.store.hire_status(demo_id)
+    assert after["status"] == before["status"] == "active"
+
+
+def test_export_rate_limit_is_per_tenant_not_per_ip(web):
+    """F-7: a shared IP no longer caps the tenants behind it."""
+    # The old per-IP ceiling was 60 exports an hour. Seven tenants each using
+    # their own ten-export ceiling reach it in aggregate, and the next tenant
+    # on the same IP was refused. Every tenant must get its own ten, and a
+    # tenant after them must still get through.
+    clients = [_signup_client(web, f"t{i}@example.com", f"Tenant {i}")
+               for i in range(7)]
+    for client in clients:
+        for _ in range(10):
+            status, _, body = client.get("/export")
+            assert status == 200, body[:200]
+    eighth = _signup_client(web, "eighth@example.com", "Eighth Co")
+    status, _, body = eighth.get("/export")
+    assert status == 200, body[:200]
+
+
+def test_paid_hire_rejects_a_non_catalogue_day_with_a_plan_error(store):
+    """F-11: a paid hire must not get a day that is not in the plan catalogue."""
+    tenant = store.create_tenant("Paid Co")
+    with pytest.raises(ValueError) as exc:
+        store.hire_tenant(tenant["id"], 45, billing="paid")
+    assert "plan" in str(exc.value).lower()
+
+
+def test_test_hire_still_accepts_any_day_up_to_365(store):
+    """F-11: the labelled test/sample hire keeps the 1-365 range."""
+    tenant = store.create_tenant("Test Co")
+    result = store.hire_tenant(tenant["id"], 45)
+    assert result["hire_days"] == 45
+    assert result["billing"] == "test_sample"
+
+
+def test_csrf_secret_is_required_at_startup_outside_test_mode(monkeypatch):
+    """F-12: the server must not start without a pinned CSRF secret."""
+    monkeypatch.delenv("CASHFLOW_CSRF_SECRET", raising=False)
+    monkeypatch.delenv("CASHFLOW_TEST_MODE", raising=False)
+    with pytest.raises(RuntimeError) as exc:
+        web_app._require_csrf_secret_at_startup()
+    assert "CASHFLOW_CSRF_SECRET" in str(exc.value)
+
+    monkeypatch.setenv("CASHFLOW_CSRF_SECRET", "short-secret")
+    with pytest.raises(RuntimeError):
+        web_app._require_csrf_secret_at_startup()
+
+    monkeypatch.setenv("CASHFLOW_CSRF_SECRET", "x" * 32)
+    web_app._require_csrf_secret_at_startup()
+
+    monkeypatch.setenv("CASHFLOW_TEST_MODE", "1")
+    monkeypatch.delenv("CASHFLOW_CSRF_SECRET", raising=False)
+    web_app._require_csrf_secret_at_startup()
+
+
+def test_demo_banner_follows_server_state_not_a_param(web):
+    """F-15: the banner shows only when the hire is at its last day."""
+    client = Client(web.port)
+    client.get("/demo/birth")
+    demo_id = client.cookies["qd_demo"]
+    assert demo_id
+
+    _set_demo_days(web, demo_id, 3)
+    status, _, body = client.get("/demo/birth")
+    assert status == 200
+    assert "Simulated clock moved" not in body.decode()
+
+    _set_demo_days(web, demo_id, 1)
+    status, _, body = client.get("/demo/birth")
+    assert status == 200
+    assert "Simulated clock moved" in body.decode()

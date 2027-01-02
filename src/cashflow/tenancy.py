@@ -612,11 +612,22 @@ class TenantStore:
         optional: without one the notices are recorded as skipped with reason
         "no_recipient" and the deletion still happens.
         """
+        from .plans import PLAN_DAYS
+
         if isinstance(days, bool) or not isinstance(days, int) or days < 1:
             raise ValueError("days must be a positive int")
         if billing != "test_sample":
+            if days not in PLAN_DAYS:
+                raise ValueError(
+                    "paid hires must use one of the plan days "
+                    f"({', '.join(str(day) for day in PLAN_DAYS)}); "
+                    f"{days} is not a plan")
             raise ValueError("only the labelled test/sample hire is supported; "
                              "there is no payment path")
+        if days not in PLAN_DAYS:
+            logger.warning(
+                "test/sample hire uses %s days, outside the paid catalogue %s",
+                days, sorted(PLAN_DAYS))
         if contact_email is not None:
             contact_email = str(contact_email).strip().lower()
             if not _EMAIL_RE.match(contact_email):
