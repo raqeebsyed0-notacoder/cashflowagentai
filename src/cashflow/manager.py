@@ -137,7 +137,7 @@ def template() -> TemplateManifest:
     )
 
 
-REPO_DEFAULT_COMMIT = "8fb686267e084bf2a393088437571c2a789ebb13"
+REPO_DEFAULT_COMMIT = "9c881d76ef7f6180dd0dbcfb3692ba0bfcf011a6"
 
 
 def worker_run_script(book_b64: str, question: str, commit: str = REPO_DEFAULT_COMMIT) -> str:
