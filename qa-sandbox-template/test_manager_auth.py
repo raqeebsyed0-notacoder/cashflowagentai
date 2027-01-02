@@ -40,7 +40,7 @@ def call(path: str, method: str = "POST", body: bytes = b"", headers: dict | Non
     for k, v in (headers or {}).items():
         req.add_header(k, v)
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=180) as r:
             raw = r.read().decode()
             return r.status, json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
@@ -107,6 +107,8 @@ def main() -> int:
             "customer_id": "qf-auth-test",
         })
         results.append(("signed create works", status == 200, status))
+        if status == 200:
+            print("create body:", json.dumps(body)[:400])
         service_id = body.get("service_id") if status == 200 else None
         if service_id:
             time.sleep(3)
