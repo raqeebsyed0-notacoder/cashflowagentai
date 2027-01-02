@@ -258,7 +258,17 @@ class Manager:
         }
 
     def wipe(self, service_id: str) -> dict[str, Any]:
-        receipt = self.sandboxes.wipe(service_id)
+        record = next((r for r in self.sandboxes.records() if r.service_id == service_id), None)
+        if record is None:
+            raise SandboxError(f"unknown sandbox {service_id}")
+        receipt = self.sandboxes.wipe_sandboxes(
+            record.customer_id,
+            reason="manager wipe",
+            hire_ends_at=None,
+            is_demo=record.demo,
+            actor="manager",
+            sandbox_id=service_id,
+        )
         return {"wiped": True, "service_id": service_id, "receipt": receipt}
 
     def run_command(self, body: dict[str, Any]) -> str:
