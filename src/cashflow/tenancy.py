@@ -1269,7 +1269,8 @@ class TenantStore:
 
     def _wipe_sandbox_for_receipt(self, tenant_id: str, receipt_id: str,
                                   hire_ends_at: float, actor: str,
-                                  is_demo: bool) -> dict:
+                                  is_demo: bool,
+                                  reason: str = "hire_expired") -> dict:
         """Delete the Northflank sandbox and stamp the deletion receipt.
 
         Raises on failure and leaves the receipt unstamped, so the next tick
@@ -1278,8 +1279,9 @@ class TenantStore:
         if self._sandbox_manager is None:
             raise TenancyError("no sandbox manager wired for expiry")
         sandbox_receipt = self._sandbox_manager.wipe_sandboxes(
-            tenant_id, reason="hire_expired", hire_ends_at=hire_ends_at,
+            tenant_id, reason=reason, hire_ends_at=hire_ends_at,
             is_demo=is_demo, actor=actor,
+            allow_customer_cancel=(reason == "customer_cancel"),
         )
         with self._lock, self._conn:
             self._conn.execute(
@@ -1311,8 +1313,30 @@ class TenantStore:
                              row["tenant_id"], exc)
         return finished
 
+    def cancel_tenant(self, tenant_id: str, *, actor: str = "customer",
+                  reason: str = "customer_cancel") -> dict:
+        """The owner or director ends their own hire before it expires.
+
+        The hire is early-ended with a receipt, and the sandbox is wiped even
+        though the end date has not arrived, because the customer is the owner
+        and is asking for the team gone. An operator force on a live hire still
+        does not wipe it; only the customer can cancel their own hire.
+        """
+        with self._lock, self._conn:
+            hire = self._hire_row(tenant_id)
+            if hire is None:
+                raise NotFound(f"no hire for tenant {tenant_id}")
+        return self.expire_tenant(
+            tenant_id,
+            reason=reason,
+            actor=actor,
+            force=True,
+            allow_active_wipe=True,
+        )
+
     def expire_tenant(self, tenant_id: str, *, reason: str = "hire_expired",
-                     actor: str = "system", force: bool = False) -> dict:
+                     actor: str = "system", force: bool = False,
+                     allow_active_wipe: bool = False) -> dict:
         """Delete an expired tenant, its Northflank sandbox and its receipt.
 
         The deletion receipt is emailed to the hire contact after the commit,
@@ -1347,11 +1371,12 @@ class TenantStore:
         if self._sandbox_manager is not None:
             tenant = self._tenant_row(tenant_id)
             is_demo = bool(tenant["demo"])
-            if (not force) or is_demo or hire["expires_at"] <= now:
+            if (not force) or is_demo or hire["expires_at"] <= now \
+                    or allow_active_wipe:
                 try:
                     sandbox_receipt = self._wipe_sandbox_for_receipt(
                         tenant_id, receipt["receipt_id"], hire["expires_at"],
-                        actor=actor, is_demo=is_demo,
+                        actor=actor, is_demo=is_demo, reason=reason,
                     )
                     receipt = dict(receipt, sandbox=sandbox_receipt,
                                    sandbox_wiped=True)

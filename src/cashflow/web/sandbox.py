@@ -769,14 +769,20 @@ class SandboxManager:
 
     # -- wipe -------------------------------------------------------------
     def _check_wipe_gate(self, tenant_id: str, *, hire_ends_at: float | None,
-                         is_demo: bool) -> None:
+                         is_demo: bool,
+                         allow_customer_cancel: bool = False) -> None:
         """The whole point: a live hire is never wiped, and a wiped customer's
         data is gone before the receipt is written.
 
-        There is no force parameter and no bypass. A demo or test copy passes
-        on its own flag; a customer must have an end date that has passed.
+        There is no force parameter and no bypass for an operator. The one
+        exception is a customer cancelling their own hire before its end date:
+        the portal asks with reason customer_cancel and the store has already
+        audited it as the tenant owner's cancel. Anything else, including an
+        operator force on a live hire, still refuses.
         """
         if is_demo:
+            return
+        if allow_customer_cancel:
             return
         if hire_ends_at is None:
             raise WipeRefused("no hire end date to check")
@@ -794,6 +800,7 @@ class SandboxManager:
         is_demo: bool,
         actor: str = "system",
         sandbox_id: str | None = None,
+        allow_customer_cancel: bool = False,
     ) -> dict:
         """Delete the Northflank service and volume for one customer/test copy.
 
@@ -802,7 +809,8 @@ class SandboxManager:
         receipt with the ids that were deleted. A failed delete raises and
         leaves the record in place, so the next attempt finishes the wipe.
         """
-        self._check_wipe_gate(tenant_id, hire_ends_at=hire_ends_at, is_demo=is_demo)
+        self._check_wipe_gate(tenant_id, hire_ends_at=hire_ends_at, is_demo=is_demo,
+                              allow_customer_cancel=allow_customer_cancel)
         targets = [
             r for r in self._records.values()
             if r.customer_id == tenant_id and (sandbox_id is None or r.service_id == sandbox_id)
@@ -843,6 +851,7 @@ class SandboxManager:
         is_demo: bool,
         actor: str = "system",
         sandbox_id: str | None = None,
+        allow_customer_cancel: bool = False,
     ) -> dict:
         """Wipe one customer or test copy, after checking the customer and date.
 
@@ -854,7 +863,8 @@ class SandboxManager:
         the data wiper failed: it carries that error instead of the data
         result, so a wipe is never silent about what it did not do.
         """
-        self._check_wipe_gate(tenant_id, hire_ends_at=hire_ends_at, is_demo=is_demo)
+        self._check_wipe_gate(tenant_id, hire_ends_at=hire_ends_at, is_demo=is_demo,
+                              allow_customer_cancel=allow_customer_cancel)
         data_receipt: dict | None = None
         data_error: str | None = None
         if self._data_wiper is not None:
@@ -867,6 +877,7 @@ class SandboxManager:
         sandbox_receipt = self.wipe_sandboxes(
             tenant_id, reason=reason, hire_ends_at=hire_ends_at,
             is_demo=is_demo, actor=actor, sandbox_id=sandbox_id,
+            allow_customer_cancel=allow_customer_cancel,
         )
         if data_error is not None:
             data_receipt = {"error": data_error}

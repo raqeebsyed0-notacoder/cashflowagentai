@@ -45,8 +45,8 @@ def _notice_block(notice: str | None) -> str:
         return ""
     return (
         "<div class='notice notice--warning' role='status'>"
-        "<p class='eyebrow'>Your hire is ending</p>"
-        f"<p>{_esc(notice)}</p>"
+        "<p class='eyebrow'>From your Lead</p>"
+        f"<p>Your hire is ending. {_esc(notice)}</p>"
         "</div>"
     )
 
@@ -112,30 +112,39 @@ def _hire_card(state: dict) -> str:
     )
 
 
-def _actions(state: dict) -> str:
-    """Continue the hire, or stop it and take the deletion."""
+def _actions(state: dict, csrf: str = "") -> str:
+    """Continue the hire, or stop it early and take the deletion."""
     if state.get("status") != "active":
         return ""
+    stop_token = (f"<input type='hidden' name='csrf_token' value='{_esc(csrf)}'>"
+                  if csrf else "")
     return (
         "<section class='card card--pay'>"
         "<p class='eyebrow'>Continue or stop</p>"
-        "<h2>Pay to keep the team</h2>"
+        "<h2>Pay and continue (test checkout)</h2>"
+        f"<p class='test-mode'>{_esc(billing.TEST_MODE_LABEL)}</p>"
+        "<p class='helper'>Seven more days is AED 56 on the plan price list. "
+        "Nothing is charged in this build: no card, no bank, no real payment, "
+        "and no money moves.</p>"
         "<p class='helper'>Continuing adds the days to the old end date. It "
         "does not start a new hire, so the same team, the same files and the "
-        "same memory carry on. Nothing is charged in this build.</p>"
+        "same memory carry on.</p>"
         "<form method='post' action='/hire' class='inline-form'>"
         "<input type='hidden' name='action' value='renew'>"
         "<input type='hidden' name='days' value='7'>"
-        "<button class='btn btn--primary' type='submit'>Continue the hire</button>"
-        "</form>"
+        "<button class='btn btn--primary' type='submit'>"
+        "Pay and continue</button></form>"
         "<h2>Do not pay</h2>"
-        "<p class='helper'>This deletes the sandbox, the disk, the memory, the "
-        "files, the chat, the packs, the model key and the bot token, and gives "
-        "a deletion receipt. Only do this when you want the team gone.</p>"
+        "<p class='helper'>This stops the hire now, before its end date, and "
+        "deletes the sandbox, the disk, the memory, the files, the chat, the "
+        "packs, the model key and the bot token. It gives a deletion receipt "
+        "and keeps it for your operator. Only do this when you want the team "
+        "gone.</p>"
         "<form method='post' action='/hire' class='inline-form'>"
         "<input type='hidden' name='action' value='end'>"
+        f"{stop_token}"
         "<button class='btn btn--danger' type='submit'>"
-        "Do not pay: delete the sandbox</button></form>"
+        "Do not pay: stop and delete the team</button></form>"
         "</section>"
     )
 
@@ -146,6 +155,7 @@ def _receipt_block(receipt: dict | None) -> str:
     deleted = receipt.get("deleted_counts") or {}
     kept = receipt.get("kept_counts") or {}
     secrets = receipt.get("deleted_secrets") or {}
+    wiped = bool(receipt.get("sandbox_wiped"))
     rows = "".join(
         f"<li>{_esc(table.replace('_', ' '))} <strong>{count}</strong></li>"
         for table, count in sorted(deleted.items())
@@ -154,6 +164,18 @@ def _receipt_block(receipt: dict | None) -> str:
         f"<li>{_esc(key.replace('_', ' '))} <strong>{count}</strong></li>"
         for key, count in sorted(secrets.items())
     )
+    if wiped:
+        sandbox_line = (
+            "<p><strong>Sandbox service and disk:</strong> removed on "
+            "Northflank. The service and its volume are gone.</p>"
+        )
+    else:
+        sandbox_line = (
+            "<p><strong>Sandbox service and disk:</strong> still running. "
+            "The data and this receipt are gone, but no sandbox manager is "
+            "connected, so no service could be removed. An operator must "
+            "remove the sandbox for this tenant.</p>"
+        )
     return (
         "<div class='card card--receipt'>"
         "<p class='eyebrow'>Deletion receipt</p>"
@@ -163,6 +185,7 @@ def _receipt_block(receipt: dict | None) -> str:
         f"<ul class='receipt-list'>{rows}</ul>"
         "<p><strong>Credentials:</strong></p>"
         f"<ul class='receipt-list'>{secret_rows}</ul>"
+        f"{sandbox_line}"
         "<p><strong>Kept for audit:</strong> "
         f"{_esc(kept.get('audit_log_entries', 0))} audit log entries, the hire "
         "record and this receipt. The audit trail survives; the finance data "
@@ -171,6 +194,65 @@ def _receipt_block(receipt: dict | None) -> str:
         "credentials. It belongs to your operator: a deleted tenant is signed "
         "out when it is written, so it is not shown to them.</p>"
         "</div>"
+    )
+
+
+def receipt_page(receipt: dict | None) -> str:
+    """The page a customer sees after stopping their own hire."""
+    if not receipt:
+        return (
+            "<section class='card'>"
+            "<p class='eyebrow'>Deletion confirmed</p>"
+            "<h1>Your team is gone</h1>"
+            "<p>No receipt is available for this hire. If you believe this is "
+            "wrong, contact your operator and quote this page.</p>"
+            "</section>"
+        )
+    deleted = receipt.get("deleted_counts") or {}
+    kept = receipt.get("kept_counts") or {}
+    secrets = receipt.get("deleted_secrets") or {}
+    wiped = bool(receipt.get("sandbox_wiped"))
+    rows = "".join(
+        f"<li>{_esc(table.replace('_', ' '))} <strong>{count}</strong></li>"
+        for table, count in sorted(deleted.items())
+    )
+    secret_rows = "".join(
+        f"<li>{_esc(key.replace('_', ' '))} <strong>{count}</strong></li>"
+        for key, count in sorted(secrets.items())
+    )
+    if wiped:
+        sandbox_line = (
+            "<p><strong>Sandbox service and disk:</strong> removed on "
+            "Northflank. The service and its volume are gone.</p>"
+        )
+    else:
+        sandbox_line = (
+            "<p><strong>Sandbox service and disk:</strong> still running. "
+            "The data and this receipt are gone, but no sandbox manager is "
+            "connected, so no service could be removed. An operator must "
+            "remove the sandbox for this tenant.</p>"
+        )
+    return (
+        "<section class='card card--receipt'>"
+        "<p class='eyebrow'>Deletion confirmed</p>"
+        "<h1>Your team is gone</h1>"
+        f"<p>Receipt <code>{_esc(receipt.get('receipt_id', ''))}</code> was "
+        f"written at {_esc(_when(receipt.get('deleted_at')))}.</p>"
+        "<p><strong>Deleted with the sandbox:</strong></p>"
+        f"<ul class='receipt-list'>{rows}</ul>"
+        "<p><strong>Credentials:</strong></p>"
+        f"<ul class='receipt-list'>{secret_rows}</ul>"
+        f"{sandbox_line}"
+        "<p><strong>Kept for audit:</strong> "
+        f"{_esc(kept.get('audit_log_entries', 0))} audit log entries, the hire "
+        "record and this receipt. The audit trail survives; the finance data "
+        "does not.</p>"
+        "<p class='helper'>You are signed out now. Your operator keeps this "
+        "receipt. The site holds nothing of your team except the audit trail "
+        "and the receipt.</p>"
+        "<p><a class='btn' href='/dashboard'>Back to the workspace</a> "
+        "<a class='btn' href='/demo/birth'>Watch a new demo hire</a></p>"
+        "</section>"
     )
 
 
@@ -194,7 +276,8 @@ def _export_block(state: dict) -> str:
 
 
 def hire_page(state: dict, notice: str | None, receipt: dict | None,
-              error: str = "", *, demo: bool = False) -> str:
+              error: str = "", *, demo: bool = False,
+              csrf: str = "") -> str:
     """The body of /hire for one signed-in tenant."""
     error_html = (f"<div class='notice notice--error' role='alert'>{_esc(error)}</div>"
                   if error else "")
@@ -214,7 +297,7 @@ def hire_page(state: dict, notice: str | None, receipt: dict | None,
         "<h1>Qafloor CFO, per day</h1>"
         f"{_notice_block(notice)}"
         f"{_hire_card(state)}"
-        f"{_actions(state)}"
+        f"{_actions(state, csrf)}"
         f"{error_html}"
         "</section>"
         "<section class='card'>"

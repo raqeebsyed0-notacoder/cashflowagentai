@@ -3058,7 +3058,8 @@ class Handler(BaseHTTPRequestHandler):
             is_demo = bool(store.get_tenant(principal["tenant_id"])["demo"])
         finally:
             store.close()
-        body = hire_ui.hire_page(state, notice, receipt, demo=is_demo)
+        body = hire_ui.hire_page(state, notice, receipt, demo=is_demo,
+                                  csrf=self._csrf())
         self._send(200, render_template("hire.html", HIRE_BODY=body))
 
     def handle_hire_post(self) -> None:
@@ -3083,9 +3084,21 @@ class Handler(BaseHTTPRequestHandler):
         if action not in ("start", "renew", "end"):
             self._send(400, "<html><body><h1>400 unknown action</h1></body></html>")
             return
-        if not 1 <= days <= 365:
-            self._send(400, "<html><body><h1>400 days must be between 1 and 365</h1></body></html>")
+        if action == "end" and not self._csrf_valid(form):
+            # The only destructive action on this page. It needs the session
+            # token, so a cross-site form cannot stop someone's hire.
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Your session expired. Reload the hire page and "
+                           "try again.</p></body></html>")
             return
+        if not 1 <= days <= 365:
+            if action == "end":
+                # Ending needs no duration. A form that omits days still ends
+                # the hire instead of being refused as a bad number.
+                days = 7
+            else:
+                self._send(400, "<html><body><h1>400 days must be between 1 and 365</h1></body></html>")
+                return
         store = _tenant_store()
         if store is None:
             self._send(503, "<html><body><h1>503 hire storage not configured</h1></body></html>")
@@ -3096,7 +3109,18 @@ class Handler(BaseHTTPRequestHandler):
                 store.renew_tenant(principal["tenant_id"], days,
                                    actor=principal["user_id"])
             elif action == "end":
-                store.expire_tenant(principal["tenant_id"])
+                if store.hire_status(principal["tenant_id"])["status"] == "active":
+                    # The owner is ending their own hire before its end date.
+                    # That is a customer cancel, and it wipes the sandbox and
+                    # stamps the receipt. An operator force does not.
+                    receipt = store.cancel_tenant(
+                        principal["tenant_id"],
+                        actor=principal["user_id"],
+                    )
+                else:
+                    receipt = store.expire_tenant(
+                        principal["tenant_id"], reason="hire_expired",
+                    )
             else:
                 store.hire_tenant(principal["tenant_id"], days,
                                   actor=principal["user_id"])
@@ -3118,6 +3142,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         finally:
             store.close()
+        if action == "end":
+            # The team is gone and the session is gone with it. The receipt is
+            # the record, shown once here and kept by the operator.
+            self._send(200, render_template(
+                "hire.html",
+                HIRE_BODY=hire_ui.receipt_page(receipt),
+            ))
+            return
         self._redirect("/hire")
 
     # -- tenant data export ------------------------------------------------- #
@@ -3795,6 +3827,52 @@ class Handler(BaseHTTPRequestHandler):
                 messages = len(record.get("messages", [])) if record else 0
                 quota = store.quota_status(tenant_id)
                 tenant_name = str(tenant.get("name") or "Qafloor tenant")
+                hire = store.hire_status(tenant_id)
+                active = str(hire.get("status") or "") == "active"
+                if hire.get("hire_days") is None:
+                    hire_card = (
+                        "<section class='card card--hire'>"
+                        "<p class='eyebrow'>Your hire</p>"
+                        "<h2>No hire yet</h2>"
+                        "<p class='helper'>Start a hire from your hire page.</p>"
+                        "<p><a class='btn' href='/hire'>Start a hire</a></p>"
+                        "</section>"
+                    )
+                else:
+                    hire_card = (
+                        "<section class='card card--hire'>"
+                        "<p class='eyebrow'>Your hire</p>"
+                        f"<h2>{hire.get('hire_days')} day plan</h2>"
+                        "<dl class='facts'>"
+                        f"<div><dt>Days left</dt><dd>"
+                        f"{hire.get('days_remaining', 0)}</dd></div>"
+                        f"<div><dt>Ends</dt><dd>"
+                        f"{html.escape(str(hire.get('expires_at') or ''), quote=True)}"
+                        "</dd></div>"
+                        f"<div><dt>Status</dt><dd>"
+                        f"{html.escape(str(hire.get('status') or 'none'), quote=True)}"
+                        "</dd></div>"
+                        "</dl>"
+                    )
+                    if active:
+                        hire_card += (
+                            "<form method='post' action='/hire' class='inline-form'>"
+                            "<input type='hidden' name='action' value='end'>"
+                            f"<input type='hidden' name='csrf_token' value='"
+                            f"{html.escape(self._csrf(), quote=True)}'>"
+                            "<button class='btn btn--danger' type='submit'>"
+                            "Stop the hire now</button></form>"
+                            "<p class='helper'>Stopping deletes the team, the "
+                            "files, the chat and the sandbox and gives a "
+                            "deletion receipt. Only stop when you want the "
+                            "team gone.</p>"
+                        )
+                    else:
+                        hire_card += (
+                            "<p class='helper'>This hire is over. The team "
+                            "is deleted and the receipt is kept for your "
+                            "operator.</p>"
+                        )
                 page = render_template(
                     "dashboard_hub.html",
                     TENANT_NAME=html.escape(tenant_name, quote=True),
@@ -3807,6 +3885,7 @@ class Handler(BaseHTTPRequestHandler):
                     MESSAGE_COUNT=str(messages),
                     CREATED_AT=html.escape(str(tenant.get("created_at") or ""), quote=True),
                     EXPIRES_AT=html.escape(str(tenant.get("expires_at") or ""), quote=True),
+                    HIRE_CARD=hire_card,
                     LOGOUT_CSRF=self._csrf(),
                     CSRF=csrf,
                     REAL_DISABLED="" if str(principal.get("role") or "") in (
