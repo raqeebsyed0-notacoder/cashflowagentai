@@ -914,7 +914,7 @@ def _plugin_parent() -> Path:
     override = os.environ.get("QF_PLUGIN_PARENT")
     if override:
         return Path(override)
-    for candidate in (REPO.parents[i] for i in range(1, 8)):
+    for candidate in list(REPO.parents)[:7]:
         plugins = candidate / ".hermes" / "plugins"
         if (plugins / "advanced-delegation").is_dir():
             return plugins
