@@ -99,6 +99,7 @@ class TelegramStatus:
     last_update_at: str | None = None
     pairing_waiting: bool = False
     read_error: bool = False
+    allowed_users_rejected: tuple[str, ...] = ()
 
     def unavailable(self, reason: str) -> "TelegramStatus":
         return TelegramStatus(
@@ -176,6 +177,10 @@ _EXTRA_COLUMNS = (
     ("pairing_expires_at", "TEXT"),
     ("pairing_qr", "TEXT"),
     ("pairing_link", "TEXT"),
+    #: Parts of the allowed ids the user typed that are not numeric ids.
+    #: Stored so the Agent page can show them instead of dropping them
+    #: silently.
+    ("allowed_users_rejected", "TEXT NOT NULL DEFAULT ''"),
 )
 
 
@@ -209,19 +214,38 @@ def looks_like_bot_token(token: str) -> bool:
     return TOKEN_RE.match(str(token or "").strip()) is not None
 
 
-def parse_allowed_users(value: str | list[str] | None) -> tuple[str, ...]:
-    """Keep the numeric ids, drop everything else, keep the order."""
+def parse_allowed_users_detailed(value: str | list[str] | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Split an allowed-users field into the ids kept and the parts rejected.
+
+    Both lists keep the input order and drop duplicates inside themselves. A
+    part is rejected when it is not a whole numeric id, so "abc" and "11a" are
+    named to the person who typed them instead of vanishing.
+    """
     if value is None:
-        return ()
+        return (), ()
     parts = value if isinstance(value, list) else str(value).replace(";", ",").split(",")
-    seen: list[str] = []
+    valid: list[str] = []
+    rejected: list[str] = []
     for part in parts:
         candidate = str(part).strip()
-        if not ID_RE.match(candidate):
+        if not candidate:
             continue
-        if candidate not in seen:
-            seen.append(candidate)
-    return tuple(seen)
+        if not ID_RE.match(candidate):
+            rejected.append(candidate)
+            continue
+        if candidate not in valid:
+            valid.append(candidate)
+    return tuple(valid), tuple(rejected)
+
+
+def parse_allowed_users(value: str | list[str] | None) -> tuple[str, ...]:
+    """Keep the numeric ids, drop everything else, keep the order.
+
+    Kept for the callers that only need the ids. The Agent page and the save
+    path use :func:`parse_allowed_users_detailed` so a rejected part is
+    reported rather than dropped.
+    """
+    return parse_allowed_users_detailed(value)[0]
 
 
 def _clean_chat_id(value: str | None) -> str | None:
@@ -269,9 +293,10 @@ def save_config(
     keep_allowed = allowed_users is None
     keep_chat = chat_id is None
     if not keep_allowed:
-        clean_allowed: tuple[str, ...] = parse_allowed_users(allowed_users)
+        clean_allowed, rejected_allowed = parse_allowed_users_detailed(allowed_users)
     else:
         clean_allowed = ()
+        rejected_allowed = None
     if keep_chat:
         clean_chat: str | None | object = _KEEP
     elif str(chat_id).strip() == "":
@@ -297,6 +322,12 @@ def save_config(
                 if not keep_allowed
                 else (current["allowed_users"] if current is not None else "")
             )
+            rejected_text = (
+                ",".join(rejected_allowed)
+                if not keep_allowed
+                else (current["allowed_users_rejected"]
+                      if current is not None else "")
+            )
             if clean_chat is _KEEP:
                 chat_value = current["chat_id"] if current is not None else None
             else:
@@ -304,17 +335,20 @@ def save_config(
             if current is None:
                 conn.execute(
                     f"INSERT INTO {TABLE} "
-                    "(tenant_id, token_blob, masked_token, allowed_users, chat_id, "
+                    "(tenant_id, token_blob, masked_token, allowed_users, "
+                    "allowed_users_rejected, chat_id, "
                     " bot_username, bot_name, last_test_at, last_test_ok, last_error, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, '', ?)",
-                    (tenant_id, token_blob, masked, allowed_text, chat_value, _now()),
+                    "VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, '', ?)",
+                    (tenant_id, token_blob, masked, allowed_text, rejected_text,
+                     chat_value, _now()),
                 )
             else:
                 conn.execute(
                     f"UPDATE {TABLE} SET token_blob = ?, masked_token = ?, "
-                    "allowed_users = ?, chat_id = ?, updated_at = ? "
-                    "WHERE tenant_id = ?",
-                    (token_blob, masked, allowed_text, chat_value, _now(), tenant_id),
+                    "allowed_users = ?, allowed_users_rejected = ?, chat_id = ?, "
+                    "updated_at = ? WHERE tenant_id = ?",
+                    (token_blob, masked, allowed_text, rejected_text, chat_value,
+                     _now(), tenant_id),
                 )
             if clean_token is not None:
                 # A changed token invalidates the old identity until tested.
@@ -337,10 +371,19 @@ def active_token(tenant_id: str) -> str | None:
         row = _row(conn, tenant_id)
         if row is None or not row["token_blob"]:
             return None
+        blob = row["token_blob"]
         try:
-            return tenant_brain.decrypt_secret(row["token_blob"])
+            return tenant_brain.decrypt_telegram_secret(blob)
         except tenant_brain.BrainError:
-            raise TelegramError("The stored token could not be decrypted. Save it again.") from None
+            # Rows written before the domain split used the shared key.
+            plaintext = tenant_brain.decrypt_secret(blob)
+            conn.execute(
+                f"UPDATE {TABLE} SET token_blob = ?, updated_at = ? "
+                "WHERE tenant_id = ?",
+                (tenant_brain.encrypt_telegram_secret(plaintext), _now(), tenant_id),
+            )
+            conn.commit()
+            return plaintext
     finally:
         conn.close()
 
@@ -417,6 +460,10 @@ def status(tenant_id: str) -> TelegramStatus:
             bot_name=row["bot_name"],
             allowed_users=tuple(
                 part for part in str(row["allowed_users"] or "").split(",") if part
+            ),
+            allowed_users_rejected=tuple(
+                part for part in str(row["allowed_users_rejected"] or "").split(",")
+                if part
             ),
             chat_id=row["chat_id"],
             last_test_at=row["last_test_at"],
@@ -708,11 +755,19 @@ def get_pairing(tenant_id: str) -> tuple[str, str, str | None] | None:
         row = _row(conn, tenant_id)
         if row is None or not row["pairing_id"]:
             return None
-        return (
-            row["pairing_id"],
-            row["pairing_poll_token"] or "",
-            row["pairing_expires_at"],
-        )
+        blob = row["pairing_poll_token"]
+        if isinstance(blob, str):
+            blob = blob.encode()
+        try:
+            return (
+                row["pairing_id"],
+                tenant_brain.decrypt_telegram_secret(blob),
+                row["pairing_expires_at"],
+            )
+        except tenant_brain.BrainError:
+            # An unreadable pairing cannot be used. Return nothing so the
+            # poller stops waiting instead of looping on a bad secret.
+            return None
     finally:
         conn.close()
 
@@ -768,7 +823,9 @@ def save_pairing(
                 f"pairing_qr = excluded.pairing_qr, "
                 f"pairing_link = excluded.pairing_link, "
                 f"updated_at = excluded.updated_at",
-                (tenant_id, _now(), pairing_id, poll_token, expires_at, qr, link),
+                (tenant_id, _now(), pairing_id,
+                 tenant_brain.encrypt_telegram_secret(poll_token),
+                 expires_at, qr, link),
             )
             conn.commit()
         finally:

@@ -17,6 +17,7 @@ or an audit entry.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import secrets
@@ -29,6 +30,8 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 PROVIDER_NOUS = "nous"
 PROVIDER_CUSTOM = "custom"
@@ -183,35 +186,110 @@ def _master_key() -> bytes:
     return key
 
 
-_fernet: Fernet | None = None
-_fernet_lock = threading.Lock()
+#: The two encryption domains. Each is a Fernet key derived from its own
+#: master secret, so rotating one domain never changes the other. Rows written
+#: before the split still decrypt through the legacy single key.
+_BRAIN_KEY_INFO=b"qafl/tenant-brain/v1"
+_TELEGRAM_KEY_INFO=b"qafl/telegram/v1"
+_TELEGRAM_MASTER_ENV = "QAFLOOR_TELEGRAM_MASTER_KEY"
 
 
-def _cipher() -> Fernet:
-    global _fernet
-    if _fernet is None:
-        with _fernet_lock:
-            if _fernet is None:
-                _fernet = Fernet(_master_key())
-    return _fernet
+def _derive_key(master: bytes, info: bytes) -> bytes:
+    return HKDF(
+        algorithm=hashes.SHA256(), length=32, salt=None, info=info
+    ).derive(master)
+
+
+def _fernet_for(master: bytes, info: bytes) -> Fernet:
+    return Fernet(base64.urlsafe_b64encode(_derive_key(master, info)))
+
+
+def _fernet_material(value: str) -> bytes:
+    try:
+        Fernet(value.encode())
+    except Exception:
+        raise BrainConfigError("The master key is not valid Fernet key material.") from None
+    return value.encode()
+
+
+def _telegram_master() -> bytes:
+    """The Telegram domain master, with its own rotation handle.
+
+    ``QAFLOOR_TELEGRAM_MASTER_KEY`` or a 0600 file beside the data. Without
+    either it falls back to the brain master, which keeps old deployments
+    working but shares a rotation with the brain domain.
+    """
+    override = os.environ.get(_TELEGRAM_MASTER_ENV, "").strip()
+    if override:
+        return _fernet_material(override)
+    path = _data_dir() / ".telegram_master_key"
+    if path.is_file():
+        return path.read_bytes().strip()
+    key = Fernet.generate_key()
+    _data_dir().mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return path.read_bytes().strip()
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(key)
+    return key
+
+
+def _brain_key() -> Fernet:
+    return _fernet_for(_master_key(), _BRAIN_KEY_INFO)
+
+
+def _telegram_key() -> Fernet:
+    return _fernet_for(_telegram_master(), _TELEGRAM_KEY_INFO)
+
+
+def _legacy_key() -> Fernet:
+    """The single-key cipher used before the two domains were split."""
+    return Fernet(_master_key())
+
+
+def _decrypt_any(blob: bytes, key: Fernet, legacy: Fernet, message: str) -> str:
+    for candidate in (key, legacy):
+        try:
+            return candidate.decrypt(blob).decode("utf-8")
+        except InvalidToken:
+            continue
+    raise BrainError(message)
 
 
 def encrypt_secret(secret: str) -> bytes:
-    """Encrypt a tenant secret at rest with the shared Fernet key.
+    """Encrypt a brain secret at rest with the brain domain key.
 
-    One key material serves the model brain and the Telegram token, so a
-    rotation covers both and there is no second key file to lose. The value is
-    never logged and never returned by a caller of this function.
+    Rows written before the split are still readable: :func:`decrypt_secret`
+    falls back to the legacy key.
     """
-    return _cipher().encrypt(secret.encode("utf-8"))
+    return _brain_key().encrypt(secret.encode("utf-8"))
 
 
 def decrypt_secret(blob: bytes) -> str:
-    """Decrypt a tenant secret at rest. Never raises with the value in it."""
-    try:
-        return _cipher().decrypt(blob).decode("utf-8")
-    except InvalidToken:
-        raise BrainError("Stored secret could not be decrypted. Reconnect it.") from None
+    """Decrypt a brain secret at rest. Never raises with the value in it."""
+    return _decrypt_any(
+        blob,
+        _brain_key(),
+        _legacy_key(),
+        "Stored secret could not be decrypted. Reconnect it.",
+    )
+
+
+def encrypt_telegram_secret(secret: str) -> bytes:
+    """Encrypt a Telegram token or pairing poll token with the Telegram domain key."""
+    return _telegram_key().encrypt(secret.encode("utf-8"))
+
+
+def decrypt_telegram_secret(blob: bytes) -> str:
+    """Decrypt a Telegram token at rest. Never raises with the value in it."""
+    return _decrypt_any(
+        blob,
+        _telegram_key(),
+        _legacy_key(),
+        "Stored Telegram secret could not be decrypted. Reconnect it.",
+    )
 
 
 def _encrypt(secret: str) -> bytes:
