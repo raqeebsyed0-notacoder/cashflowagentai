@@ -83,6 +83,8 @@ def signed_headers(private_key: Ed25519PrivateKey, method: str, path: str, body:
     nonce = pysecrets.token_hex(16)
     signed = "\n".join([method, path, timestamp, nonce, body.decode("utf-8", "replace")]).encode()
     return {
+        "X-QF-Method": method,
+        "X-QF-Path": path,
         "X-QF-Timestamp": timestamp,
         "X-QF-Nonce": nonce,
         "X-QF-Signature": base64.b64encode(private_key.sign(signed)).decode(),
