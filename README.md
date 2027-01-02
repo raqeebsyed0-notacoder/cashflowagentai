@@ -13,11 +13,59 @@ This repository is an evolving championship prototype. The sections below distin
 
 ---
 
+> **Status blocks dated 2026-12-24 are superseded by the section below. The blueprint is `/home/euphoria/reports/QAFLOOR-BLUEPRINT.md`; where this page disagrees with it, the blueprint wins.**
+
 ## Status 2026-12-24, championship prototype
 Sample data only, simulated send, no money moves. Hermes runtime chooses MCP tool calls. CashFlow code computes figures. MCP exposes run_forecast, list_actions, prepare_pack, simulate_send, no approval tool. Director approves in portal room over same pack hash. Per judge instance session key and token. Tests 228 passed 2 skipped at commit 13a2e64. Not production for real customer data.
 UAE first then MENA. English only, Arabic roadmap. Pure portal, no WhatsApp card. AED 8 per hire day decided 2026-12-29, not yet tested, owner interviews missing, payment last. Host on Raqeeb server, hosted run target 29 Dec 2026, access to May 2027, freeze 1 Jan, rehearse 2 to 3 Jan, submission 4 Jan 2027 23:59 GST.
 Demo lanes, do not mix figures: expansion scenario below, and late payment timeline opening AED 145,000, AED 96,000 arriving 30 days late, first negative 2027-02-15, low minus AED 82,000 on 2027-03-05, approval pack hash, simulated send once, second refused.
 Limits: shared token per judge instance, unsigned state forgeable by write access, approval hash binds content not identity, PDPL review before real data. Qafloor is chosen product name, CashFlow is internal repo and championship working name until rename scope directed.
+
+---
+
+## What is true now, and what is not, 2027-01-02
+
+This section replaces the 2026-12-24 status above for anything about the built system. It is written from the code in this tree and from a live probe, not from memory. The blueprint is `/home/euphoria/reports/QAFLOOR-BLUEPRINT.md`; where they differ, the blueprint wins.
+
+### The team: five agents in one chain
+
+The sandbox team is five agents, not ten separate instances and not one chatbot:
+
+| Agent | Its job | Its two role skills |
+|---|---|---|
+| CFO Lead | Plans, gives the work, brings one answer | cfo-lead, cfo-financial-strategy |
+| Cash | Money we have, profit and costs | cfo-cash-flow-analyst, cfo-financial-analyst |
+| Invoices | Who owes us, whom we owe | cfo-receivables, cfo-payables |
+| Forecast | What happens next, what can go wrong | cfo-forecasting, cfo-risk-analyst |
+| Controller | Checks every number, then carries out | cfo-verification, cfo-operations |
+
+That is the ten role skills, shared out five ways. Each agent gets its own `SOUL.md`, its own two skills, and one `AGENTS.md` that all five read. The chain is fixed in code, not only in words: Lead, then Cash, Invoices and Forecast side by side, then Controller, then Lead. Only the Lead delegates, and only to those four. An answer without the Controller's pass is blocked. A figure the Controller rejects goes back to the agent that made it once, then the Lead says what is uncertain. A small question may use fewer agents but never skips the Controller.
+
+Built in `qa-sandbox-template/` (`team_spec.py`, `build_team.py`, `chain.py`) and proven by `tests/qa_sandbox/test_chain.py`: 38 passed on the merged tree at `b4ac0e2`, every test mapped, no unmapped test. The proof is `work/ops/qafloor-finish-2027-01-01/evidence/lane-a/CHAIN-PROOF.json`.
+
+**What is not true yet about the team:** no Qafloor tool is attached to it. The build manifest names six `qfloor_*` tools, but no profile carries an `mcp_servers` entry, the specialists get only `read_file`, `write_file` and `skill_view`, and the toolset named `qafloor` resolves to no tool. The repo MCP server exposes four different names (`run_forecast`, `list_actions`, `prepare_pack`, `simulate_send`) and is not attached to any profile. So the chain is proven in code and in tests, but a live agent today cannot read a number from Qafloor.
+
+**And those four tools cannot answer a customer book.** `run_forecast` takes only a scenario name and returns invented sample data (opening AED 145,000.00 for the base scenario). `prepare_pack` takes an action id, `simulate_send` a pack id, `list_actions` nothing. The book-aware recompute exists in `cashflow.verification.recompute(area, dataset)` but no tool exposes it. The 20 recorded cases are customer books with engine-computed expected values, so no tool can produce a code-derived answer for them today.
+
+### The 20 recorded cases
+
+0 of 20 run. Each row in `work/ops/qafloor-finish-2027-01-01/evidence/lane-i2/cases.json` and `cases.md` carries its question, and records the answer as none returned, accuracy not measured, wall time not run and cost 0, with the reason and the live probe. No answer, accuracy, time or cost is invented for a row that did not run.
+
+Live probe: `work/ops/qafloor-finish-2027-01-01/evidence/lane-i2/probe_tool_wiring_merged.py`, raw output `probe-tool-wiring-merged.txt`. It builds the team in a temporary home, prints each profile's tools and toolsets, lists the MCP server's registered tools, calls `run_forecast('base')` and shows the recompute signature. It changes nothing in the repository.
+
+### What the product does today
+
+- **Sign up.** `/signup` creates the tenant, the owner and the hire without an invite, then the plan choice and the test checkout.
+- **Plans and checkout.** Seven days AED 56, fifteen days AED 120, thirty days AED 240, and the three day plan at AED 24. Checkout is clearly labelled test mode, with no card and no charge, and one place to plug a payment company in.
+- **File upload.** Any file up to 20 MB, including CSV, Excel, Word, PDF and a photo. It is read and shown as a table, the Lead says what it understood, and the owner confirms it before it becomes the basis for the thread. The file is not written to this server's disk; it dies with the hire. An unreadable file gets a plain refusal with what to try instead.
+- **Dashboard.** `/demo/chain` draws the chain from a recorded run of the chain contract: who did what, which tool, what was found, what was checked or sent back. No animation without an event behind it.
+- **The hire and the wipe.** Day 6 warns that the hire is ending. Paying continues the same team and the same memory with the end date moved. Not paying deletes the sandbox, disk, memory, files, chat, packs, model key and bot token, and writes a deletion receipt.
+- **Telegram.** Each customer's own bot, created with a QR code or a pasted token, with the allowed user ids. The Lead answers there with the same memory. Voice notes work. Approval is a link to the portal.
+- **Voice.** A Call button in the browser: speech to text, then the team, then text to speech, so no voice model can invent a number. No audio is kept.
+
+### What is not built
+
+Real money movement, a bank feed, a VAT register, a mobile app, Arabic, real tenant data on the dashboard, and a book-aware Qafloor tool that an agent can call. Each is a named gap, not a done item.
 
 ## The problem we are exploring
 

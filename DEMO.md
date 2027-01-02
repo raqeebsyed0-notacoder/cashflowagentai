@@ -1,16 +1,23 @@
-# DEMO: the repeatable expansion decision
+# DEMO: what a judge sees, and the fleet reproducer
 
-One command runs the CFO fleet on the Director's expansion question, records
-everything it did to disk, recomputes every figure in code, stops at the
-Director's decision and prints the review link. Run it twice and the figures are
-the same, because no model produces a number: the specialists carry prose and
-the arithmetic comes from `src/cashflow/verification.py` and
-`fleet/scenarios/expansion/recompute.py`.
+## What a judge sees in the product demo
 
-The demo does not script the answer. A real Hermes session is the CFO lead: it
-defines `fleet/expansion-dag.json` with `omh_dag`, dispatches each specialist
-with `delegate_task`, settles every node from its own output file, and the
-scenario code then answers the question from what the run recorded.
+The product demo is the sandbox team and the portal, not the reproducer below.
+
+- The landing page shows the team working on a cash question and the answer arriving.
+- A buyer picks a plan, signs up, and the sandbox opens with the five agents appearing one by one.
+- Any file up to 20 MB can be uploaded. The team reads it, says what it understood, and the owner confirms it before it is used.
+- The question "Can this business expand without a cash crisis?" runs the chain: the Lead gives work, Cash, Invoices and Forecast work side by side, the Controller checks every number, and the answer goes back up.
+- The answer carries three choices, one advice, and where each number came from.
+- Approve is the only way to carry out work, and it is a simulation, labelled as one.
+
+What is not true yet: no Qafloor tool is attached to the five agents, and the four tools the repo MCP server exposes are sample-data only. A live agent cannot read a number from a customer book today, so the 20 recorded cases are 0 of 20. See README.md and the lane I-2 evidence under `work/ops/qafloor-finish-2027-01-01/evidence/lane-i2/`. The pages that do render are the sample-data `/demo` page and `/demo/chain`; both are labelled sample.
+
+## The fleet expansion reproducer
+
+One command runs the CFO fleet on the Director's expansion question, records everything it did to disk, recomputes every figure in code, stops at the Director's decision and prints the review link. Run it twice and the figures are the same, because no model produces a number: the specialists carry prose and the arithmetic comes from `src/cashflow/verification.py` and `fleet/scenarios/expansion/recompute.py`.
+
+The demo does not script the answer. A real Hermes session is the CFO lead: it defines `fleet/expansion-dag.json` with `omh_dag`, dispatches each specialist with `delegate_task`, settles every node from its own output file, and the scenario code then answers the question from what the run recorded.
 
 ## The command
 

@@ -25,7 +25,7 @@ A closed, invite-only cash room for 10 to 15 sample users, built on the CashFlow
 ## Operating Context
 
 - Workspace: one deployment, one repo. Live at https://web--qafloor-beta-portal--7kbbg2g652k6.code.run/
-- Entry: sign in with an invite, or open /demo read-only.
+- Entry: open /signup to create a tenant without an invite, or sign in with an invite. /demo is a public read-only sample.
 - Language: English only in this build. Arabic is a roadmap item, not built. TBD whether Arabic ships first.
 - Data: a sample ledger, labelled sample everywhere. Real tenant data is not wired to the dashboard yet (see Capabilities).
 - Scale: 10 to 15 invited sample users, not public SaaS.
@@ -34,7 +34,7 @@ A closed, invite-only cash room for 10 to 15 sample users, built on the CashFlow
 
 Confirmed:
 
-- Routes: / landing, /login sign-in, /demo public read-only sample, /room tenant room, /room/agent agent cockpit, /chat Qa chat, /portal approval room, /approval/<id> approval screen, /settings model brain, /history decision history, /export, /hire, /invite, /admin/invites, /preflight/upload, /import, /terms, /privacy, /agent/status JSON.
+- Routes: / landing, /signup public sign-up, /login sign-in, /demo public read-only sample, /room tenant room, /room/agent agent cockpit, /chat Qa chat, /portal approval room, /approval/<id> approval screen, /settings model brain, /history decision history, /export, /hire, /invite, /admin/invites, /preflight/upload, /files/upload, /import, /terms, /privacy, /agent/status JSON.
 - Roles: owner, director and viewer (invited tenant admin). There is no separate admin role.
 - Qa tools: forecast, actions, prepare, simulate. Chat exposes forecast, actions and prepare. No approve, reject or real-send tool. A bridge action outside those four returns 404.
 - Director approval is bound to a pack and a content hash. Any edit voids the pack. A second send is refused. A rejected pack is refused too.
@@ -47,8 +47,8 @@ Confirmed:
 
 Constraints and undecided:
 
-- Real tenant data is not on any dashboard. A real tenant /room shows a workspace hub with only the tenant record, counts and an import preview; the sample forecast is never rendered for them. CSV import is preview-only and writes nothing. TBD: when the real ledger and forecast ship, and who signs off.
-- No bank feed, no receivables or payables ledger, no VAT register, no payment processor. These are not built.
+- Real tenant data is not on any dashboard. A real tenant /room shows a workspace hub with only the tenant record, counts and an import preview; the sample forecast is never rendered for them. A file uploaded through /files/upload is read and kept as that thread's basis in memory until the hire ends, and is not written to this server's disk. CSV import through /import is preview-only and writes nothing. TBD: when the real ledger and forecast ship, and who signs off.
+- No bank feed, no VAT register and no payment processor. These are not built.
 - No native mobile app. Responsive web only.
 - Arabic is not built. TBD.
 - Pricing and commercial terms: TBD. The founder rules price, not this card.
@@ -69,14 +69,20 @@ Constraints and undecided:
 - Design sources: design/dashboard-aurora/SPEC.md and design/dashboard-mockup/SPEC.md. Not deployed.
 - Founder inputs: vault projects/qafloor/inputs/ (17 files) and projects/qf-floor/inputs/ (4 files), filed 2026-12-31.
 - Tests: full suite 551 passed, 2 skipped on 2027-01-01 (t_36b71af0).
-- Absences: no pricing page, no Arabic, no real-data import wiring, no mobile app, no public signup.
+- Absences: no pricing page, no Arabic, no real-data import wiring, no mobile app, and no book-aware Qafloor tool an agent can call.
+
+## Built and not built, 2027-01-02
+
+Built: the sandbox team of five agents in one chain (Lead, Cash, Invoices, Forecast, Controller), each with its own soul and two of the ten role skills, one shared AGENTS.md, Lead-only delegation, a Controller gate and one send-back. It is proven by 38 passed tests in `tests/qa_sandbox/test_chain.py` on the merged tree. Public sign-up with email and password, a plan grid (7 days AED 56, 15 days AED 120, 30 days AED 240, 3 days AED 24), a test-mode checkout with no card and no charge, file upload up to 20 MB with an owner confirmation before use, `/demo/chain` from a recorded chain run, the hire with the day-6 warning, pay-or-die with a deletion receipt, per-customer Telegram bots with allowed user ids, and the browser Call button with speech to text and text to speech.
+
+Not built, and named as gaps: real money movement, a bank feed, a VAT register, a mobile app, Arabic, real tenant data on any dashboard, and a book-aware Qafloor tool. The live five-agent team has no Qafloor tool attached, so the 20 recorded cases are 0 of 20; see the lane I-2 evidence.
 
 ## Product Principles
 
 1. The number must come from code, never from the model. Qa computes; the model writes wording only.
 2. One decision, one owner. Qa prepares, the director approves, and nothing is sent without that decision.
 3. Sample is labelled everywhere. A user must always know whether they see real or invented figures.
-4. The room is closed. Invite-only, tenant-scoped, no public signup.
+4. The room is closed once hired. Sign up is open without an invite; inside the room each tenant sees only its own data.
 5. Say what is not built. A page that shows nothing real must say so plainly.
 
 ## Accessibility & Inclusion
