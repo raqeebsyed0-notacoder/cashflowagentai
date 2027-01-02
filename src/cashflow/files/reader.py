@@ -7,7 +7,7 @@ uploads the file it was given.
 
 Supported, up to 20 MB:
     CSV (.csv)        delimiter sniffed, first row is the header
-    Excel (.xlsx)     every sheet, first sheet shown as the table
+    Excel (.xlsx)    every sheet, first sheet shown as the table
     Word (.docx)     paragraphs and tables, text in reading order
     PDF (.pdf)        text per page, in reading order
     photo             metadata from the file, plus text when an OCR reader
@@ -23,8 +23,6 @@ Public surface:
     MAX_BYTES                  20 MB
 """
 
-from __future__ import annotations
-
 import io
 import os
 from dataclasses import dataclass, field
@@ -32,6 +30,13 @@ from pathlib import Path
 from typing import Any, Iterable
 
 MAX_BYTES = 20 * 1024 * 1024
+# CSV limits, honoured by csv_reader. They bound what one request holds in
+# memory: the byte cap alone still allows a file of millions of short rows.
+MAX_ROWS = 20000
+MAX_CELLS = 200000
+# How many numbers are kept in full. The rest are counted, not stored, so the
+# count a person sees stays the true one without holding every number.
+MAX_NUMBERS = 50
 
 SUPPORTED_LABEL = (
     "CSV (.csv), Excel (.xlsx), Word (.docx), PDF (.pdf) or a photo "
@@ -79,12 +84,20 @@ class Document:
     tables: list[list[list[str]]] = field(default_factory=list)
     lines: list[str] = field(default_factory=list)
     numbers: list[Number] = field(default_factory=list)
+    # The true number count when numbers is capped for memory. Zero means the
+    # list holds every number, and the list itself is the count.
+    number_count: int = 0
     notes: list[str] = field(default_factory=list)
     refusal: str | None = None
 
     @property
     def ok(self) -> bool:
         return self.refusal is None
+
+    @property
+    def number_total(self) -> int:
+        """How many numbers the file holds, whether or not they are all kept."""
+        return self.number_count or len(self.numbers)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -106,6 +119,7 @@ class Document:
             "tables": self.tables,
             "lines": self.lines,
             "numbers": [n.text for n in self.numbers],
+            "number_count": self.number_count,
             "notes": self.notes,
             "refusal": self.refusal,
         }

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from cashflow.files import MAX_BYTES, read_bytes, read_file, sample_offer
+from cashflow.files import MAX_BYTES, MAX_CELLS, MAX_ROWS, read_bytes, read_file, sample_offer
 
 import _fixtures as fixtures
 
@@ -59,6 +59,45 @@ def test_csv_reads_a_tab_file():
     assert document.ok
     assert document.columns == ["Customer", "Amount"]
     assert document.rows == [["Alfa", "1200"]]
+
+
+def test_a_csv_over_the_row_limit_is_refused_with_its_counts():
+    rows = MAX_ROWS + 1
+    text = "Customer,Invoiced\n" + "".join(f"C{i},{i}\n" for i in range(rows))
+    document = read(text.encode(), "big.csv")
+    assert document.ok is False
+    assert f"{rows} data rows" in document.refusal
+    assert f"up to {MAX_ROWS} rows" in document.refusal
+
+
+def test_a_csv_at_the_row_limit_reads_in_full():
+    rows = MAX_ROWS
+    text = "Customer,Invoiced\n" + "".join(f"C{i},{i}\n" for i in range(rows))
+    document = read(text.encode(), "edge.csv")
+    assert document.ok
+    assert len(document.rows) == rows
+    assert document.rows[-1] == [f"C{rows - 1}", str(rows - 1)]
+    assert document.number_total == rows
+
+
+def test_a_csv_over_the_cell_limit_is_refused():
+    rows, columns = 10000, 30
+    header = ",".join(f"c{i}" for i in range(columns))
+    text = header + "\n" + "".join(",".join(["1"] * columns) + "\n" for _ in range(rows))
+    document = read(text.encode(), "wide.csv")
+    assert document.ok is False
+    assert f"{rows * columns} cells" in document.refusal
+    assert f"{MAX_CELLS} cells in one file" in document.refusal
+
+
+def test_numbers_past_the_display_cap_are_counted_not_dropped():
+    rows = 200
+    text = "Customer,Invoiced,Received\n" + "".join(
+        f"C{i},{i},{i}\n" for i in range(rows))
+    document = read(text.encode(), "many.csv")
+    assert document.ok
+    assert document.number_total == rows * 2
+    assert len(document.numbers) == 50
 
 
 def test_csv_handles_a_utf8_bom_and_accents():
@@ -978,6 +1017,37 @@ def test_demo_refuses_a_file_over_20mb_plainly(demo_base):
     assert code == 200
     assert location is None
     assert "over the 20 MB limit" in body
+
+
+def test_demo_refuses_a_large_csv_plainly_and_stays_up(demo_base):
+    client = DemoClient(demo_base)
+    big = ("Customer,Amount\n" + "".join("1,12345\n" for _ in range(300000))).encode()
+    code, body, location = client.upload("300k.csv", big)
+    assert code == 200
+    assert location is None, "a refusal must not start a run"
+    assert "will not read a file this big" in body
+    # The page still answers after the refusal, and no run was started.
+    code, body = client.get("/demo/chain")
+    assert code == 200
+
+
+def test_demo_reads_a_csv_just_under_the_row_limit(demo_base):
+    client = DemoClient(demo_base)
+    rows = MAX_ROWS - 1
+    data = ("Customer,Invoiced\n" + "".join(f"C{i},{i}\n" for i in range(rows))).encode()
+    code, body, location = client.upload("under-limit.csv", data)
+    assert code == 303, body[:200]
+    run = _wait_run(client, _run_id(location))
+    assert run["files"][0]["summary"] == f"{rows} rows in CSV"
+
+
+def test_upload_refuses_a_csv_over_the_row_limit_plainly(client):
+    big = ("Customer,Amount\n" + "".join("1,12345\n" for _ in range(300000))).encode()
+    status, body, _ = client.multipart("/files/upload", "300k.csv", big,
+                                      {"csrf_token": qa_chat.csrf_for_session(SESSION_TOKEN)})
+    assert status == 200
+    assert "will not read a file this big" in body
+    assert "Waiting for your confirmation" not in body
 
 
 @pytest.mark.parametrize("name,data", [

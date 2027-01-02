@@ -25,11 +25,10 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from .reader import Document, read_bytes
+from .reader import MAX_NUMBERS, Document, read_bytes
 
 MAX_FILES_PER_THREAD = 10
 MAX_GRID_ROWS = 200
-MAX_NUMBERS = 50
 MAX_LINES = 40
 
 KIND_LABEL = {
@@ -173,8 +172,8 @@ def understand(document: Document) -> str:
             bits.append("Its columns are " + ", ".join(document.columns[:8]) + ".")
         if document.numbers:
             bits.append(
-                f"It holds {len(document.numbers)} number"
-                f"{'' if len(document.numbers) == 1 else 's'}; the first is "
+                f"It holds {document.number_total} number"
+                f"{'' if document.number_total == 1 else 's'}; the first is "
                 f"{document.numbers[0].text} in {document.numbers[0].where}."
             )
         if document.notes:
@@ -190,8 +189,8 @@ def understand(document: Document) -> str:
             bits.append("Its first lines are: " + " ".join(document.lines[:3]) + ".")
         if document.numbers:
             bits.append(
-                f"It holds {len(document.numbers)} number"
-                f"{'' if len(document.numbers) == 1 else 's'}."
+                f"It holds {document.number_total} number"
+                f"{'' if document.number_total == 1 else 's'}."
             )
         return " ".join(bits)
 
@@ -199,8 +198,8 @@ def understand(document: Document) -> str:
         bits = [f"A PDF with {len(document.lines)} lines of text."]
         if document.numbers:
             bits.append(
-                f"It holds {len(document.numbers)} number"
-                f"{'' if len(document.numbers) == 1 else 's'}; the first is "
+                f"It holds {document.number_total} number"
+                f"{'' if document.number_total == 1 else 's'}; the first is "
                 f"{document.numbers[0].text} in {document.numbers[0].where}."
             )
         if document.notes:
@@ -218,8 +217,8 @@ def understand(document: Document) -> str:
             )
         if document.numbers:
             bits.append(
-                f"It holds {len(document.numbers)} number"
-                f"{'' if len(document.numbers) == 1 else 's'}."
+                f"It holds {document.number_total} number"
+                f"{'' if document.number_total == 1 else 's'}."
             )
         return " ".join(bits).strip()
 
@@ -255,8 +254,8 @@ def grid(document: Document) -> dict[str, Any] | None:
                 {"text": number.text, "where": number.where}
                 for number in document.numbers[:MAX_NUMBERS]
             ],
-            "total_numbers": len(document.numbers),
-            "truncated": len(document.numbers) > MAX_NUMBERS,
+            "total_numbers": document.number_total,
+            "truncated": document.number_total > MAX_NUMBERS,
         }
     if document.tables:
         return {
@@ -324,6 +323,7 @@ def document_from_dict(data: dict, name: str, kind: str, size_bytes: int) -> "Do
         ],
         tables=[list(table) for table in data.get("tables") or []],
         lines=list(data.get("lines") or []),
+        number_count=int(data.get("number_count") or 0),
         notes=list(data.get("notes") or []),
         refusal=data.get("refusal"),
     )

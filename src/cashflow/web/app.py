@@ -29,6 +29,7 @@ import html
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import sys
@@ -36,8 +37,6 @@ import tempfile
 import threading
 import time
 from datetime import date, datetime, timezone
-from email.parser import BytesParser
-from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlparse, unquote, parse_qs
@@ -847,6 +846,96 @@ def _history_rows_html(rows: list[dict[str, str]]) -> str:
 # --------------------------------------------------------------------------- #
 # HTTP handler
 # --------------------------------------------------------------------------- #
+
+def _multipart_boundary(content_type: str) -> bytes | None:
+    """The boundary of a multipart/form-data content type, or None."""
+    match = re.search(r'boundary\s*=\s*(?:"([^"]*)"|([^;]+))', content_type, re.I)
+    if not match:
+        return None
+    value = match.group(1) if match.group(1) is not None else match.group(2)
+    value = (value or "").strip()
+    return value.encode("latin-1") if value else None
+
+
+def _disposition_param(value: str, key: str) -> str | None:
+    """One quoted parameter from a Content-Disposition value, or None."""
+    match = re.search(
+        rf'(?:^|;)\s*{re.escape(key)}\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]*))',
+        value, re.I,
+    )
+    if not match:
+        return None
+    if match.group(1) is not None:
+        return re.sub(r"\\(.)", r"\1", match.group(1))
+    return match.group(2).strip()
+
+
+def _parse_multipart_body(
+    raw: bytes, content_type: str
+) -> tuple[dict[str, str], str, bytes, bool] | None:
+    """Split a multipart body into fields, the file name, the file bytes and a flag.
+
+    The body is split on its boundary instead of being handed to a MIME parser
+    that builds a tree with one entry per line, so a large file costs a couple
+    of copies of its bytes and not one object per row. That is the difference
+    between an upload the live service survives and one that takes it down.
+    """
+    boundary = _multipart_boundary(content_type)
+    if boundary is None:
+        return None
+    # The body may start with the delimiter itself, before any preamble.
+    opening = b"--" + boundary
+    started = raw.startswith(opening)
+    if started:
+        raw = raw[len(opening):]
+        if raw.startswith(b"\r\n"):
+            raw = raw[2:]
+        elif raw.startswith(b"\n"):
+            raw = raw[1:]
+    delimiter = re.compile(rb"(?:\r\n|\n)--" + re.escape(boundary))
+    segments = delimiter.split(raw)
+    if not segments:
+        return None
+    parts = segments if started else segments[1:]
+
+    fields: dict[str, str] = {}
+    filename = ""
+    payload = b""
+    saw_file = False
+    for segment in parts:
+        if segment.startswith(b"--"):
+            break  # the closing delimiter
+        if segment.startswith(b"\r\n"):
+            segment = segment[2:]
+        elif segment.startswith(b"\n"):
+            segment = segment[1:]
+        head, separator, body = segment.partition(b"\r\n\r\n")
+        if not separator:
+            head, separator, body = segment.partition(b"\n\n")
+            if not separator:
+                continue
+        disposition = ""
+        for line in head.decode("utf-8", "replace").split("\r\n"):
+            if line.lower().startswith("content-disposition:"):
+                disposition = line
+                break
+        if not disposition:
+            for line in head.decode("utf-8", "replace").split("\n"):
+                if line.lower().startswith("content-disposition:"):
+                    disposition = line
+                    break
+        name = _disposition_param(disposition, "name")
+        part_filename = _disposition_param(disposition, "filename")
+        if part_filename is not None:
+            saw_file = True
+            filename = part_filename
+            payload = body
+        elif name is not None:
+            fields[name] = body.decode("utf-8-sig", errors="replace")
+    if not saw_file:
+        return fields, filename, payload, False
+    return fields, filename, payload, True
+
 class Handler(BaseHTTPRequestHandler):
     session: AppraisalSession = None  # set by Server.launch
     _tenant_principal = None
@@ -3256,40 +3345,6 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return self.rfile.read(length) if length else b""
 
-    def _parse_multipart(self, raw: bytes, content_type: str) -> dict[str, str] | None:
-        """Parse multipart/form-data into fields plus the text of ``file``.
-
-        Only the CSV text is kept. The file name and part headers are dropped
-        so a filename never reaches a log or a response. Returns None when the
-        body is not multipart/form-data.
-        """
-        header_block = (
-            b"Content-Type: " + content_type.encode("latin-1")
-            + b"\r\nMIME-Version: 1.0\r\n\r\n"
-        )
-        message = BytesParser(policy=email_policy).parsebytes(header_block + raw)
-        if message.get_content_type() != "multipart/form-data":
-            return None
-        fields: dict[str, str] = {}
-        file_text: str | None = None
-        file_name = ""
-        for part in message.iter_parts():
-            name = part.get_param("name", header="content-disposition")
-            if not name:
-                continue
-            if part.get_filename() is not None:
-                payload = part.get_payload(decode=True) or b""
-                file_text = payload.decode("utf-8-sig", errors="replace")
-                file_name = part.get_filename() or ""
-            else:
-                fields[name] = part.get_content()
-        if file_text is not None:
-            fields["file"] = file_text
-            if file_name:
-                # The upload check reports the name the owner used. The import
-                # route ignores this key and keeps using the text only.
-                fields["filename"] = file_name
-        return fields
 
     def _drain_body(self, length: int) -> None:
         """Read and discard a body the server will not accept.
@@ -3310,31 +3365,34 @@ class Handler(BaseHTTPRequestHandler):
         The bytes stay in memory for the length of the request. Nothing is
         written to disk, so the file never lands on this server's disk.
         """
-        header_block = (
-            b"Content-Type: " + content_type.encode("latin-1")
-            + b"\r\nMIME-Version: 1.0\r\n\r\n"
-        )
-        message = BytesParser(policy=email_policy).parsebytes(header_block + raw)
-        if message.get_content_type() != "multipart/form-data":
+        parsed = _parse_multipart_body(raw, content_type)
+        if parsed is None:
             return None
-        fields: dict[str, str] = {}
-        filename = ""
-        payload = b""
-        saw_file = False
-        for part in message.iter_parts():
-            name = part.get_param("name", header="content-disposition")
-            if not name:
-                continue
-            if part.get_filename() is not None:
-                saw_file = True
-                filename = part.get_filename() or ""
-                payload = part.get_payload(decode=True) or b""
-            else:
-                fields[name] = part.get_content()
+        fields, filename, payload, saw_file = parsed
         if not saw_file:
             return None
         fields["filename"] = filename
         return fields, filename, payload
+
+    def _parse_multipart(self, raw: bytes, content_type: str) -> dict[str, str] | None:
+        """Parse multipart/form-data into fields plus the text of ``file``.
+
+        Only the CSV text is kept. The file name and part headers are dropped
+        so a filename never reaches a log or a response. Returns None when the
+        body is not multipart/form-data.
+        """
+        parsed = _parse_multipart_body(raw, content_type)
+        if parsed is None:
+            return None
+        fields, filename, payload, saw_file = parsed
+        if not saw_file:
+            return fields
+        fields["file"] = payload.decode("utf-8-sig", errors="replace")
+        if filename:
+            # The upload check reports the name the owner used. The import
+            # route ignores this key and keeps using the text only.
+            fields["filename"] = filename
+        return fields
 
     def _import_json(self, preview) -> dict:
         """The preview as JSON: exact decimals as strings, never floats."""

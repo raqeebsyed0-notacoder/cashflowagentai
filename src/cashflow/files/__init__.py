@@ -7,6 +7,8 @@ message. A file is data: nothing in here executes or acts on what it says.
 
 from .reader import (
     MAX_BYTES,
+    MAX_CELLS,
+    MAX_ROWS,
     SUPPORTED_LABEL,
     Document,
     Number,
@@ -18,6 +20,8 @@ from .reader import (
 
 __all__ = [
     "MAX_BYTES",
+    "MAX_CELLS",
+    "MAX_ROWS",
     "SUPPORTED_LABEL",
     "Document",
     "Number",
