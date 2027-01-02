@@ -57,7 +57,7 @@ Live probe: `work/ops/qafloor-finish-2027-01-01/evidence/lane-i2/probe_tool_wiri
 
 - **Sign up.** `/signup` creates the tenant, the owner and the hire without an invite, then the plan choice and the test checkout.
 - **Plans and checkout.** Seven days AED 56, fifteen days AED 120, thirty days AED 240, and the three day plan at AED 24. Checkout is clearly labelled test mode, with no card and no charge, and one place to plug a payment company in.
-- **File upload.** Any file up to 20 MB, including CSV, Excel, Word, PDF and a photo. It is read and shown as a table, the Lead says what it understood, and the owner confirms it before it becomes the basis for the thread. The file is not written to this server's disk; it dies with the hire. An unreadable file gets a plain refusal with what to try instead.
+- **File upload.** Any file up to 20 MB, including CSV, Excel, Word, PDF and a photo, and up to 20,000 rows and 200,000 cells in a table. It is read and shown as a table, the Lead says what it understood, and the owner confirms it before it becomes the basis for the thread. The file is not written to this server's disk; it dies with the hire. A file over either cap, or unreadable, gets a plain refusal with what to try instead, before it is read.
 - **Dashboard.** `/demo/chain` draws the chain from a recorded run of the chain contract: who did what, which tool, what was found, what was checked or sent back. No animation without an event behind it.
 - **The hire and the wipe.** Day 6 warns that the hire is ending. Paying continues the same team and the same memory with the end date moved. Not paying deletes the sandbox, disk, memory, files, chat, packs, model key and bot token, and writes a deletion receipt.
 - **Telegram.** Each customer's own bot, created with a QR code or a pasted token, with the allowed user ids. The Lead answers there with the same memory. Voice notes work. Approval is a link to the portal.
@@ -192,7 +192,7 @@ They must be labelled as sample or simulated wherever they appear. The prototype
 
 ### MCP approval boundary
 
-`cashflow.mcp_server` exposes exactly four tools: `run_forecast`, `list_actions`, `prepare_pack`, `simulate_send`. The agent has no approval tool and cannot approve anything. Approval is written outside the agent by the director-only command `python -m cashflow.director_approve <pack_id>`, a labelled stand-in for the portal. It shows the pack figures, draft, assumptions and content hash, and requires the director to type the pack_id or yes. A `--yes` flag exists for tests and scripted demo only and is labelled in its output. `simulate_send` refuses without a matching approval, refuses if the pack changed after approval, and works once. Sending is simulated, sample data only.
+`cashflow.mcp_server` exposes exactly five tools: `run_forecast`, `list_actions`, `qfloor_recompute`, `prepare_pack`, `simulate_send`. `qfloor_recompute` recomputes one figure from a customer book and an area and writes nothing. The agent has no approval tool and cannot approve anything. Approval is written outside the agent by the director-only command `python -m cashflow.director_approve <pack_id>`, a labelled stand-in for the portal. It shows the pack figures, draft, assumptions and content hash, and requires the director to type the pack_id or yes. A `--yes` flag exists for tests and scripted demo only and is labelled in its output. `simulate_send` refuses without a matching approval, refuses if the pack changed after approval, and works once. Sending is simulated, sample data only.
 
 Limit, stated plainly: the MCP state file is director territory and unsigned. Anyone with write access to it can forge an approval. That is accepted for this sample data prototype only. It is not production, and approval here must not be described as tamper proof. A portal with authenticated director identity replaces the stand-in command before any real data. The state file is saved with 0600 permissions where the OS allows, and state writes hold a file lock.
 
@@ -200,7 +200,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 
 ### Portal approval room
 
-`GET /room` in the existing web layer is the director approval room over the same MCP pack, content hash and state file. The director signs in with the existing credential, sees the prepared pack figures, draft, assumptions, hash and status, and approves or rejects by click. Simulated send then works once through the same code as the MCP tool, a second send is refused, rejection executes nothing, and a pack changed after approval is refused. `POST /room/reset` clears sample state, director only. `GET /demo` is the public SAMPLE READ ONLY room for mobile viewing: no login, no forms, nothing can approve or send, default sample session only. `GET /health` returns 200 with `ok` when the tenant DB, audit file and expiry sweep are healthy, and 200 with `degraded: <component> <reason>` when one is not; `GET /ready` returns 200 `ok` or 503 naming the failing component. If no pack exists the room says so plainly. No agent runs in the room and no fixed script pretends to be one. Sample data, simulated sending, no money has moved.
+`GET /room` in the existing web layer is the director approval room over the same MCP pack, content hash and state file. The director signs in with the existing credential, sees the prepared pack figures, draft, assumptions, hash and status, and approves or rejects by click. Simulated send then works once through the same code as the MCP tool, a second send is refused, rejection executes nothing, and a pack changed after approval is refused. `POST /room/reset` clears sample state, director only. `GET /demo` is the public SAMPLE READ ONLY room for mobile viewing: no login, no forms, nothing can approve or send, default sample session only. `GET /health` returns 200 with `ok` when the tenant DB, audit file and expiry sweep are healthy, and 200 with `degraded: <component> <reason>` when one is not; it stays 200 while the process answers, so a degraded sweep never restarts the platform. `GET /ready` returns 200 `ok` when the tenant DB and audit file are usable and 503 `unhealthy: <component> <reason>` naming every failed serving component; it never gates on the sweep, whose state `/health` carries. If no pack exists the room says so plainly. No agent runs in the room and no fixed script pretends to be one. Sample data, simulated sending, no money has moved.
 
 ## Current repository structure
 
@@ -581,6 +581,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── qa-sandbox-template/TEAM-RULES.md
 ├── qa-template/confined_read.py
 ├── src/cashflow/qa_scope.py
+├── src/cashflow/web/static/settings.css
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

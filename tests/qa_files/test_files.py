@@ -823,13 +823,39 @@ def test_reader_refuses_a_file_over_the_limit_without_parsing_it():
     assert "over the 20 MB limit" in document.refusal
 
 
+def test_large_file_refused_in_under_five_seconds(client, tmp_path):
+    """A 900k-row table is refused by the row cap before it is fully parsed.
+
+    The file stays under the 20 MB byte cap, so the row cap is what decides,
+    and the refusal must be quick enough for an uploader to see an answer
+    rather than a hung request. The cap and the check 6 refusal are unchanged.
+    """
+    rows = b"".join(b"C%d,1200,850\n" % index for index in range(900000))
+    assert len(rows) < 20 * 1024 * 1024
+    started = time.monotonic()
+    status, body, _ = client.multipart(
+        "/files/upload", "nine-hundred-thousand.csv", rows,
+        {"csrf_token": qa_chat.csrf_for_session(SESSION_TOKEN)},
+    )
+    elapsed = time.monotonic() - started
+    assert status == 200
+    assert "will not read a file this big" in body
+    assert elapsed < 5
+
+
 def test_upload_is_kept_as_parsed_data_not_as_a_file(client, tmp_path):
     status, body, _ = client.multipart("/files/upload", "secret-sales.csv", WEB_CSV,
                                       {"csrf_token": qa_chat.csrf_for_session(SESSION_TOKEN)})
     assert status == 200
     # The parsed table is in this tenant's thread, and the upload itself is
-    # never written to disk under its own name.
-    state = next((tmp_path / name for name in tmp_path.iterdir() if name.name.startswith("chat.")), None).read_text()
+    # never written to disk under its own name. The handler writes the thread
+    # before it answers; the wait covers a slow CI file system so the read
+    # cannot race the writer.
+    state_path = tmp_path / "chat.tenant-test-1.json"
+    deadline = time.monotonic() + 5
+    while not state_path.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    state = state_path.read_text() if state_path.exists() else ""
     assert "This is what I understood" in state
     assert "secret-sales.csv" in state
     assert not (tmp_path / "secret-sales.csv").exists()

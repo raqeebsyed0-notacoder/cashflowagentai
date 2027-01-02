@@ -36,7 +36,7 @@ Confirmed:
 
 - Routes: / landing, /signup public sign-up, /login sign-in, /demo public read-only sample, /room tenant room, /room/agent agent cockpit, /chat Qa chat, /portal approval room, /approval/<id> approval screen, /settings model brain, /history decision history, /export, /hire, /invite, /admin/invites, /preflight/upload, /files/upload, /import, /terms, /privacy, /agent/status JSON.
 - Roles: owner, director and viewer (invited tenant admin). There is no separate admin role.
-- Qa tools: forecast, actions, prepare, simulate. Chat exposes forecast, actions and prepare. No approve, reject or real-send tool. A bridge action outside those four returns 404.
+- Qa tools: forecast, actions, recompute, prepare, simulate. Chat exposes forecast, actions and prepare. No approve, reject or real-send tool. A bridge action outside those five returns 404.
 - Director approval is bound to a pack and a content hash. Any edit voids the pack. A second send is refused. A rejected pack is refused too.
 - Money: no real money moves. /demo and the demo tenant /room are read-only. A send is simulated and labelled.
 - Sign-in: hashed single-use invite and session tokens, tenant expiry, daily Qa quota, tenant and global kill switch, audit log.
