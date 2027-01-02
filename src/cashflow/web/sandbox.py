@@ -454,6 +454,7 @@ class SandboxRecord:
     template_sha256: str
     last_used_at: float | None = None
     receipt: dict | None = None
+    demo: bool = False
 
 
 def _wait_ready(client: NorthflankClient, project: str, service_id: str,
@@ -546,7 +547,7 @@ class SandboxManager:
             return
         for item in raw.get("sandboxes", []):
             try:
-                self._records[item["service_id"]] = SandboxRecord(**item)
+                self._records[item["service_id"]] = SandboxRecord(**{**item, "demo": item.get("demo", False)})
             except KeyError:
                 continue
 
@@ -652,6 +653,7 @@ class SandboxManager:
             created_at=_utc_now(),
             birth_seconds=round(birth, 3),
             template_sha256=self.template.agents_md_sha256,
+            demo=demo,
         )
         self._records[service_id] = record
         self._save_state()

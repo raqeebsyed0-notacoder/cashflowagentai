@@ -17,6 +17,7 @@ import json
 import os
 import secrets as pysecrets
 import threading
+from datetime import datetime
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -218,15 +219,32 @@ class Manager:
             except Exception as exc:  # noqa: BLE001
                 print(f"sweep error: {type(exc).__name__}", flush=True)
 
+    @staticmethod
+    def _age_seconds(record) -> float:
+        """Seconds since last use, or since creation when never used.
+
+        SandboxRecord.created_at is an ISO string, so it has to be parsed
+        before it can be subtracted from the clock.
+        """
+        now = time.time()
+        stamp = record.last_used_at or record.created_at
+        if isinstance(stamp, str):
+            try:
+                stamp = datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                stamp = now
+        return max(0.0, now - float(stamp))
+
     def _sweep_once(self) -> None:
         now = time.time()
         for record in list(self.sandboxes.records()):
-            if record.demo and now - record.created_at > 86400:
+            age = self._age_seconds(record)
+            if record.demo and age > 86400:
                 try:
                     self.sandboxes.wipe(record.service_id)
                 except SandboxError:
                     pass
-            elif now - record.created_at > IDLE_SECONDS:
+            elif age > IDLE_SECONDS:
                 try:
                     self.sandboxes.pause(record.service_id)
                 except SandboxError:
@@ -428,7 +446,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ok:
                 self._send(401, {"error": reason})
                 return
-            service_id = self.path.split("/")[4]
+            service_id = self.path.split("/")[3]
             payload = json.loads(body or b"{}")
             try:
                 self._send(200, MANAGER.wipe(
@@ -437,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
                     is_demo=payload.get("is_demo"),
                 ))
             except Exception as exc:  # noqa: BLE001
-                self._send(500, {"error": type(exc).__name__})
+                self._send(500, {"error": type(exc).__name__, "detail": str(exc)[:400]})
         elif self.path.startswith("/v1/sandboxes/") and self.path.endswith("/runs"):
             ok, reason = self._auth("POST", body)
             if not ok:
