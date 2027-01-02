@@ -24,6 +24,16 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install -r requirements-dev.txt
 
+      - name: Install the system tools the tests use
+        # The file reader shells out to tesseract for photos and pdftotext for
+        # PDFs. Without them those tests refuse the text instead of reading it.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr poppler-utils
+
+      - name: Install the Playwright browser
+        run: python -m playwright install --with-deps chromium
+
       - name: Run eval self-checks
         run: |
           PYTHONPATH=src python3 eval/runner.py --self-check
@@ -34,6 +44,11 @@ jobs:
         # The fleet folder carries the recorded expansion run under
         # fleet/tests/fixtures so a clean checkout has its data.
         run: PYTHONPATH=src python -m pytest tests fleet/tests -q
+
+      - name: Nested suite (tests/ alone, the release check)
+        # The literal verify command as its own step, so the log shows its
+        # progress instead of a captured nested run inside the suite above.
+        run: python -m pytest tests/ -q
 
   security:
     runs-on: ubuntu-latest
@@ -75,8 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name qafloor-ci -p 8123:8123 \
-            -e CASHFLOW_CSRF_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" \
-            -e CASHFLOW_TEST_MODE=1 qafloor:ci
+            -e CASHFLOW_CSRF_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" qafloor:ci
           for _ in $(seq 1 30); do
             if curl -fsS -o /dev/null http://127.0.0.1:8123/health; then
               break
@@ -88,9 +102,25 @@ jobs:
             fi
             sleep 2
           done
-          for path in / /health /ready /login /terms; do
+          for path in / /health /login /terms; do
             test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8123$path")" = 200
           done
+          # /ready reports the expiry sweep. The runner has no Northflank token,
+          # and the app fails closed by not starting the sweep rather than
+          # delete tenants without wiping their sandboxes, so that exact
+          # startup reason is the expected 503 here. Any other readiness
+          # failure still fails the job.
+          ready_code="$(curl -s -o /tmp/qf-ready.body -w '%{http_code}' http://127.0.0.1:8123/ready)"
+          if [ "$ready_code" = 503 ]; then
+            if ! docker logs qafloor-ci 2>&1 | grep -q "expiry sweep not started: the Northflank sandbox manager is unavailable"; then
+              echo "/ready is 503 without the documented missing-Northflank reason:"
+              cat /tmp/qf-ready.body
+              docker logs qafloor-ci
+              exit 1
+            fi
+          else
+            test "$ready_code" = 200
+          fi
           curl -fsS http://127.0.0.1:8123/ | grep -qi qafloor
           # The auth boundary must stay closed.
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8123/admin/invites)" = 401

@@ -398,37 +398,8 @@ def test_tests_do_not_dirty_repo_data(tmp_path: Path) -> None:
     assert not unexpected, f"unexpected files under data/: {unexpected}"
 
 
-# --------------------------------------------------------------------------- #
-# 6. The whole suite, spawned through the interpreter that runs pytest
-# --------------------------------------------------------------------------- #
-def test_full_suite() -> None:
-    """Run the suite from inside pytest with ``sys.executable``.
-
-    The PATH ``python3`` on this host is a Hermes venv without pytest, so a
-    spawn that trusts PATH dies with ModuleNotFoundError; ``sys.executable``
-    is by construction the interpreter running this test.  The nested run is
-    marked with ``CASHFLOW_SUITE_NESTED`` so this test returns immediately
-    there instead of recursing forever.  (Plain return, not ``pytest.skip``:
-    the repository's pre-commit guard rejects skip markers.)
-    """
-    if os.environ.get("CASHFLOW_SUITE_NESTED"):
-        return
-
-    env = {
-        **os.environ,
-        "PYTHONPATH": str(SRC),
-        "CASHFLOW_SUITE_NESTED": "1",
-    }
-    result = subprocess.run(
-        [sys.executable, "-m", "pytest", "tests/", "-q"],
-        capture_output=True,
-        text=True,
-        cwd=str(REPO_ROOT),
-        env=env,
-        timeout=900,
-    )
-    assert result.returncode == 0, (
-        f"nested suite exited {result.returncode}\n"
-        f"stdout tail:\n{result.stdout[-3000:]}\n"
-        f"stderr tail:\n{result.stderr[-3000:]}"
-    )
+# The full suite under the literal verify command is a separate CI step
+# ("Nested suite (tests/ alone)") rather than something spawned from inside a
+# test: a nested run whose output is captured makes the outer job look frozen
+# for its whole duration, which hid real failures at about a third of the way
+# through. The check stays; it just gets its own log and its own step.

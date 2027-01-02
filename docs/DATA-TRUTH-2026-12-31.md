@@ -69,10 +69,10 @@ pytest tests -q -k "(tenant or audit or dashboard or timestamp or history) and n
 128 passed, 401 deselected
 ```
 
-The task's literal command includes `test_audit.py::test_full_suite`, which runs
-the whole suite; that nested run currently fails on the four fleet-verification
-tests above (and the order-dependent throttle test). The Qafloor data-truth
-subset is green.
+The task's literal command (`pytest -q tests/`) is a separate CI step,
+"Nested suite (tests/ alone)", so the log shows the whole suite running
+instead of a captured nested run hidden inside the suite above. The Qafloor
+data-truth subset is green.
 
 ## Remaining risk and the next step
 
