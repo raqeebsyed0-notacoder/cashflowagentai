@@ -217,24 +217,30 @@ class SandboxSpec:
         """
         if self.ports:
             raise SandboxError("a Qafloor sandbox must not publish a port")
+        deployment = {
+            "instances": 1,
+            "docker": {
+                "configType": "customCommand",
+                "customCommand": self.command,
+            },
+            # Isolation is this empty list: no port is published, so no
+            # sandbox can be reached from another and nothing inside can
+            # be reached from outside. The manager refuses any spec with
+            # a port instead of sending one.
+            "ports": [],
+            "storage": {"ephemeralStorage": {"storageSize": EPHEMERAL_MB}},
+            "external": {"imagePath": self.image},
+        }
+        if self.env:
+            # The secrets and the tenant id must reach the container. The
+            # first payload dropped this key, which is why a sandbox
+            # started without its OpenRouter key and crashed.
+            deployment["env"] = dict(self.env)
         return {
             "name": self.name,
             "description": f"QF sandbox for {self.env.get('QF_CUSTOMER_ID', 'customer')}",
             "billing": {"deploymentPlan": self.plan},
-            "deployment": {
-                "instances": 1,
-                "docker": {
-                    "configType": "customCommand",
-                    "customCommand": self.command,
-                },
-                # Isolation is this empty list: no port is published, so no
-                # sandbox can be reached from another and nothing inside can
-                # be reached from outside. The manager refuses any spec with
-                # a port instead of sending one.
-                "ports": [],
-                "storage": {"ephemeralStorage": {"storageSize": EPHEMERAL_MB}},
-                "external": {"imagePath": self.image},
-            },
+            "deployment": deployment,
             "createOptions": {"expiryTime": 86400},
         }
 
