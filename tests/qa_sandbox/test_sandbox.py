@@ -918,6 +918,9 @@ def _plugin_parent() -> Path:
         plugins = candidate / ".hermes" / "plugins"
         if (plugins / "advanced-delegation").is_dir():
             return plugins
+    vendored = TEMPLATE / "vendor" / "advanced-delegation"
+    if vendored.is_dir():
+        return vendored.parent
     raise RuntimeError("advanced-delegation plugin not found")
 
 

@@ -261,10 +261,16 @@ def test_mcp_server_refuses_a_book_missing_a_cost(tmp_path):
 # =====================================================================
 
 def _plugin_parent() -> Path:
+    override = os.environ.get("QF_PLUGIN_PARENT")
+    if override:
+        return Path(override)
     for candidate in (REPO.parents[i] for i in range(1, 8)):
         plugins = candidate / ".hermes" / "plugins"
         if (plugins / "advanced-delegation").is_dir():
             return plugins
+    vendored = TEMPLATE / "vendor" / "advanced-delegation"
+    if vendored.is_dir():
+        return vendored.parent
     raise RuntimeError("advanced-delegation plugin not found")
 
 
