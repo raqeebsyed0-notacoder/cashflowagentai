@@ -4190,6 +4190,7 @@ class Handler(BaseHTTPRequestHandler):
             username = result.get("bot_username") or "the bot"
             self._redirect("/room/agent?notice=" + quote(
                 f"Connection check passed. Qa is connected as @{username}."), status=303)
+            return
         self._redirect("/room/agent?error=1&notice=" + quote(
             "The connection check failed: " + result["reason"] + "."), status=303)
 
