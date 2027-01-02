@@ -10,9 +10,10 @@ colors:
   muted: "#A0A09A"
   faint: "#7C7C77"
   line: "#24313A"
-  accent: "#05E901"
-  accent-strong: "#66F07A"
-  accent-soft: "rgba(52, 211, 153, 0.16)"
+  accent: "#93C5FD"
+  accent-fill: "#1D4ED8"
+  accent-strong: "#BFDBFE"
+  accent-soft: "rgba(147, 197, 253, 0.16)"
   danger: "#FF9B9B"
 typography:
   display: {fontFamily: "Sora, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif", fontSize: "clamp(30px, 4vw, 52px)", fontWeight: 700, lineHeight: 1.05, letterSpacing: "-0.02em"}
@@ -33,20 +34,22 @@ spacing:
   max: "1200px"
   sidebar: "244px"
 components:
-  button-primary: {backgroundColor: "{colors.accent}", textColor: "#04121B", rounded: "{rounded.pill}", padding: "12px 18px"}
+  button-primary: {backgroundColor: "{colors.accent-fill}", textColor: "#FFFFFF", rounded: "{rounded.pill}", padding: "12px 18px"}
   button-ghost: {backgroundColor: "rgba(255,255,255,0.07)", textColor: "{colors.ink}", rounded: "{rounded.pill}", padding: "12px 18px"}
   card: {backgroundColor: "{colors.surface}", textColor: "{colors.ink}", rounded: "{rounded.md}", padding: "22px"}
 ---
 
 # Design System: Qafloor
 
+**Ruling, Raqeeb, 2 January 2027: one look on every page.** The sign in page is the reference: the storm canvas, glass cards, white text. The only accent is cobalt: #1D4ED8 for buttons, #93C5FD for text, lines and icons. No green, no white page, no second theme. This covers the landing, sign in, sign up, demo, chain, birth, hire, chat and settings. Where a line below disagrees, this ruling wins.
+
 ## Overview
 
-**Creative North Star: "The quiet control room."** A dark, calm page where the owner looks at cash and decisions, not at decoration. The live /demo is one long scroll with four anchor views: Overview, Forecast, Approvals and Ledger. It uses a storm backdrop, a 1440px max width, a 244px sticky sidebar, Sora and Inter, and one green accent. The app shell, the legal pages, the invite pages and the branded 401 share one canvas, one accent, one type pair and one footer. **Key Characteristics:** high contrast dark canvas, quiet surfaces, thin lines, no heavy shadows, one accent per surface, large type at the top, dense but orderly data below.
+**Creative North Star: "The quiet control room."** A dark, calm page where the owner looks at cash and decisions, not at decoration. The live /demo is one long scroll with four anchor views: Overview, Forecast, Approvals and Ledger. It uses a storm backdrop, a 1440px max width, a 244px sticky sidebar, Sora and Inter, and one cobalt accent. The app shell, the legal pages, the invite pages and the branded 401 share one canvas, one accent, one type pair and one footer. **Key Characteristics:** high contrast dark canvas, quiet surfaces, thin lines, no heavy shadows, one accent per surface, large type at the top, dense but orderly data below.
 
 ## Colors
 
-**The palette character.** One canvas (#04121B), one step up for raised panels (#0A1620), near-white ink, and one green accent (#05E901). Green marks the primary action and the positive direction; red marks a negative cash point. There is no second accent and no shell blue.
+**The palette character.** One canvas (#04121B), one step up for raised panels (#0A1620), near-white ink, and one cobalt accent (#93C5FD). Cobalt marks the primary action and the positive direction; red marks a negative cash point. There is no second accent.
 
 ### Primary / Secondary / Neutral
 - **Canvas** (#04121B): live page background and every shell page.
@@ -54,8 +57,8 @@ components:
 - **Ink** (#FFFFFF): all primary text and icons.
 - **Ink soft** (#D8D8D2), **Muted** (#A0A09A), **Faint** (#7C7C77): text tiers.
 - **Line** (#24313A), **Line soft** (#18242B), **Line strong** (#3A4A54): hairlines and borders.
-- **Accent** (#05E901): primary button and positive values, with a 0.16 soft tint and a 0.42 line.
-- **Accent strong** (#66F07A): hover, focus and saved state.
+- **Accent** (#93C5FD): primary button and positive values, with a 0.16 soft tint and a 0.42 line.
+- **Accent strong** (#BFDBFE): hover, focus and saved state.
 - **Danger** (#FF9B9B): negative cash and rejected states.
 - **Warn** (#FFD08A): caution states.
 
@@ -79,7 +82,7 @@ The live page is a single scroll: max-width 1440px, 22px page padding, a 244px s
 
 ## Elevation & Depth
 
-No heavy drop shadows. Depth comes from surface steps and a thin line, not blur. The live panel uses a soft layer (`rgba(4,18,27,0.92)`) and a 1px inner highlight, not a large shadow. **Shadow vocabulary:** the app shell `--shadow: 0 24px 60px rgba(0, 0, 0, 0.55)` on raised cards; the landing CTA uses `0 0 40px hsl(119 99% 46% / 0.45)` at rest and 0.65 on hover. The stage uses a radial and linear vignette, never a box shadow.
+No heavy drop shadows. Depth comes from surface steps and a thin line, not blur. The live panel uses a soft layer (`rgba(4,18,27,0.92)`) and a 1px inner highlight, not a large shadow. **Shadow vocabulary:** the app shell `--shadow: 0 24px 60px rgba(0, 0, 0, 0.55)` on raised cards; the landing CTA uses `0 0 40px hsl(224 76% 48% / 0.45)` at rest and 0.65 on hover. The stage uses a radial and linear vignette, never a box shadow.
 
 ## Shapes
 
@@ -89,7 +92,7 @@ No heavy drop shadows. Depth comes from surface steps and a thin line, not blur.
 
 ## Components
 
-- **Primary button:** green fill, dark label, full pill, 12px 18px. One per view.
+- **Primary button:** cobalt fill, white label, full pill, 12px 18px. One per view.
 - **Ghost button:** white at 0.07, dark label, full pill, 12px 18px. Secondary action.
 - **Sidebar nav:** 244px sticky panel with Overview, Forecast, Approvals and Ledger anchors, an Agent link when signed in, and a Sign in or Sign out control.
 - **Hero:** title, one-line explanation, and two buttons (See the forecast, Review the approval pack).
@@ -98,17 +101,17 @@ No heavy drop shadows. Depth comes from surface steps and a thin line, not blur.
 - **Chart panel:** legend (base, late 30 days, floor AED 0), inline SVG chart, and three notes (opening, base low, late low).
 - **Approval pack:** read-only badge, pack status, figures in two columns, draft, assumptions and content hash.
 - **Ledger table:** date, description, direction, amount; totals for inflows, outflows and closing at day 90.
-- **App shell form, table and card:** #04121B canvas, #0A1620 surface, 14px standard radius, Sora headings, Inter body, green primary action.
+- **App shell form, table and card:** #04121B canvas, #0A1620 surface, 14px standard radius, Sora headings, Inter body, cobalt primary action.
 - **Agent cockpit:** its own aurora page with soul, instructions, skills, brain card and Telegram panel; separate stylesheet, not a dashboard view.
 - **Legacy dashboard.py page:** the earlier 835x230 chart with rail cards and a single scroll. It is imported by app.py for a branch that is unreachable for real tenants and is used by tests. It is not the live /demo and is test-only.
 
 ## Do's and Don'ts
 
 ### Do:
-- Do keep the live page on one ink color plus surfaces, with green as the only accent.
+- Do keep the live page on one ink color plus surfaces, with cobalt as the only accent.
 - Do label every figure as sample, with an as-of date and the read-only state.
 - Do show a gap, not a zero, when a day is missing from the ledger.
-- Do use one accent per surface and reserve green for the primary action.
+- Do use one accent per surface and reserve the cobalt fill for the primary action.
 - Do keep the 1440px and 244px measures so the layout stays proportional.
 
 ### Don't:

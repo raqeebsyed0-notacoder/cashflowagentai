@@ -1,7 +1,7 @@
 /* Qafloor shared theme tokens and the theme switch.
-   One canvas (#04121B), one accent (the Euphoria green), one type pair
+   One storm canvas (#04121B), one accent (cobalt), glass cards, one type pair
    (Sora display, Inter body), one radius and spacing scale.
-   Dark is the only theme. No gradients, no decorative blur, no glass.
+   Dark is the only theme. The sign in page is the reference look.
 
    Loaded before room.css. room.css owns layout and components and reads the
    tokens here; this file owns colour, typography and the base element rules. */
@@ -45,26 +45,28 @@
   --line-soft: #18242B;
   --line-strong: #3A4A54;
 
-  /* One accent: the Euphoria green. */
-  --accent: #05E901;
-  --accent-strong: #66F07A;
-  --accent-ink: #04121B;
-  --accent-soft: rgba(52, 211, 153, 0.16);
-  --accent-line: rgba(52, 211, 153, 0.42);
+  /* One accent: cobalt. --accent is for text and lines, --accent-fill for buttons. */
+  --accent: #93C5FD;
+  --accent-strong: #BFDBFE;
+  --accent-ink: #FFFFFF;
+  --accent-fill: #1D4ED8;
+  --accent-fill-hover: #2563EB;
+  --accent-soft: rgba(147, 197, 253, 0.16);
+  --accent-line: rgba(147, 197, 253, 0.42);
 
   /* State colours, all on the same canvas. */
-  --ok: #05E901;
-  --ok-soft: rgba(52, 211, 153, 0.16);
+  --ok: #93C5FD;
+  --ok-soft: rgba(147, 197, 253, 0.16);
   --warn: #FFD08A;
   --danger: #FF9B9B;
   --danger-soft: rgba(255, 155, 155, 0.14);
 
-  /* Saved/confirmed state uses the accent, not a blue. */
-  --saved-ink: #66F07A;
-  --saved-bg: rgba(52, 211, 153, 0.16);
-  --saved-line: rgba(52, 211, 153, 0.42);
+  /* Saved/confirmed state uses the accent. */
+  --saved-ink: #BFDBFE;
+  --saved-bg: rgba(147, 197, 253, 0.16);
+  --saved-line: rgba(147, 197, 253, 0.42);
 
-  --focus: #66F07A;
+  --focus: #BFDBFE;
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
 
   /* Radii: 8 / 14 / 16 / 22 / 26 / pill. */
@@ -119,7 +121,7 @@ body {
 }
 
 ::selection {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-ink);
 }
 
@@ -223,7 +225,7 @@ hr {
   top: -100px;
   z-index: 100;
   padding: 10px 16px;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--accent-ink);
   font-weight: 700;
   border-radius: var(--radius-sm);
@@ -247,4 +249,17 @@ hr {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+/* The one look: the storm canvas and the glass card of the sign in page. */
+html { background: #04121B; }
+body { background: transparent; }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(180deg, rgba(4, 16, 24, 0.66) 0%, rgba(4, 16, 24, 0.5) 42%, rgba(4, 16, 24, 0.82) 100%),
+    url("/static/qafloor-dashboard/aurora-demo/assets/storm-background.jpg") center 25% / cover no-repeat #04121B;
 }

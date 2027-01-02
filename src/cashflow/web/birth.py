@@ -119,7 +119,7 @@ def _step_list(steps: list[dict]) -> str:
         "<span class='step-body'>"
         f"<strong>{_esc(item['title'])}</strong>"
         f"<span>{_esc(item['detail'])}</span>"
-        "<small>{_esc(_when(item.get('at')))}</small>"
+        f"<small>{_esc(_when(item.get('at')))}</small>"
         "</span></li>"
         for item in steps
     )
@@ -216,9 +216,8 @@ def birth_page(steps: list[dict], hire: dict, notice: str | None, *,
         "<p class='eyebrow'>The birth</p>"
         "<h1>A hire, born</h1>"
         "<p class='helper'>The sandbox opens, then the five agents come up one "
-        "by one in chain order. Every step and every time below is a record "
-        "from this demo hire, not a timer; the animation only delays what the "
-        "record already says.</p>"
+        "by one in chain order. Example on sample data: this page shows the "
+        "order of a birth and opens no live sandbox.</p>"
         "</section>"
         "<section class='card'>"
         "<p class='eyebrow'>The five agents</p>"

@@ -1,5 +1,4 @@
 import { ArrowRight } from "lucide-react";
-import qafloorLogoBlack from "../assets/qafloor-logo-black.svg";
 import qafloorLogoLight from "../assets/qafloor-logo-light.svg";
 import { Button } from "./ui/button";
 
@@ -7,7 +6,8 @@ import HeroA from "./HeroA";
 
 export default function Landing() {
   return (
-    <div className="relative min-h-screen bg-[#0a0a0a] font-sans text-white antialiased">
+    <div className="relative isolate min-h-screen font-sans text-white antialiased">
+      <div className="storm-canvas" aria-hidden="true" />
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:text-black"
@@ -15,11 +15,11 @@ export default function Landing() {
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-50 border-b border-[#DCE4F7] bg-white/95 backdrop-blur">
+      <header className="sticky top-0 z-50 border-b border-white/[0.16] bg-[#04121B]/70 backdrop-blur-xl">
         <div className="mx-auto flex w-[min(1200px,calc(100%-48px))] items-center justify-between gap-6 py-3.5">
           <a href="/" className="flex items-center gap-2">
             <img
-              src={qafloorLogoBlack}
+              src={qafloorLogoLight}
               alt="Qafloor"
               width="140"
               height="44"
@@ -37,27 +37,27 @@ export default function Landing() {
           >
             <a
               href="#chain"
-              className="text-[13px] font-medium text-[#334155] transition-colors hover:text-[#1D4ED8]"
+              className="text-[13px] font-medium text-white/80 transition-colors hover:text-[#93C5FD]"
             >
               How it works
             </a>
             <a
               href="#answer"
-              className="text-[13px] font-medium text-[#334155] transition-colors hover:text-[#1D4ED8]"
+              className="text-[13px] font-medium text-white/80 transition-colors hover:text-[#93C5FD]"
             >
               Sample answer
             </a>
           </nav>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-end gap-2.5">
             <a
               href="/signup"
-              className="text-[13px] font-semibold text-[#0F172A] transition-colors hover:text-[#1D4ED8]"
+              className="whitespace-nowrap rounded-full bg-[#1D4ED8] px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-[#2563EB]"
             >
-              Sign up
+              Hire the team
             </a>
             <a
               href="/login"
-              className="rounded-full border border-[#DCE4F7] px-4 py-2 text-[13px] font-semibold text-[#0F172A] transition-colors hover:border-[#1D4ED8] hover:text-[#1D4ED8]"
+              className="whitespace-nowrap rounded-full border border-white/20 px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:border-[#93C5FD] hover:text-[#93C5FD]"
             >
               Sign in
               <span className="sr-only">Director sign in</span>
@@ -72,10 +72,10 @@ export default function Landing() {
         <section
           id="what-it-does"
           aria-labelledby="what-it-does-heading"
-          className="border-t border-white/10 bg-[#0a0a0a] px-6 py-20 md:px-10 md:py-28"
+          className="border-t border-white/10 px-6 py-20 md:px-10 md:py-28"
         >
           <div className="mx-auto max-w-6xl">
-            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/50">
+            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/70">
               What it does
             </p>
             <h2
@@ -101,12 +101,12 @@ export default function Landing() {
               ].map((item) => (
                 <article
                   key={item.title}
-                  className="rounded-2xl border border-white/10 bg-white/[0.03] p-6"
+                  className="rounded-3xl border border-white/[0.16] bg-gradient-to-b from-white/[0.145] to-white/[0.075] p-6 backdrop-blur-[28px]"
                 >
                   <h3 className="text-[15px] font-semibold text-white">
                     {item.title}
                   </h3>
-                  <p className="mt-3 text-[14px] leading-relaxed text-white/60">
+                  <p className="mt-3 text-[14px] leading-relaxed text-white/75">
                     {item.body}
                   </p>
                 </article>
@@ -118,10 +118,10 @@ export default function Landing() {
         <section
           id="how-it-works"
           aria-labelledby="how-it-works-heading"
-          className="border-t border-white/10 bg-[#070707] px-6 py-20 md:px-10 md:py-28"
+          className="border-t border-white/10 px-6 py-20 md:px-10 md:py-28"
         >
           <div className="mx-auto max-w-6xl">
-            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/50">
+            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/70">
               How it works
             </p>
             <h2
@@ -155,7 +155,7 @@ export default function Landing() {
                   <h3 className="mt-3 text-[15px] font-semibold text-white">
                     {item.title}
                   </h3>
-                  <p className="mt-2 text-[14px] leading-relaxed text-white/60">
+                  <p className="mt-2 text-[14px] leading-relaxed text-white/75">
                     {item.body}
                   </p>
                 </li>
@@ -167,10 +167,10 @@ export default function Landing() {
         <section
           id="evidence"
           aria-labelledby="evidence-heading"
-          className="border-t border-white/10 bg-[#0a0a0a] px-6 py-20 md:px-10 md:py-28"
+          className="border-t border-white/10 px-6 py-20 md:px-10 md:py-28"
         >
           <div className="mx-auto max-w-6xl">
-            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/50">
+            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/70">
               Evidence
             </p>
             <h2
@@ -179,14 +179,14 @@ export default function Landing() {
             >
               What the demo shows, and what it does not.
             </h2>
-            <ul className="mt-8 grid gap-3 text-[14px] leading-relaxed text-white/60 md:grid-cols-2">
+            <ul className="mt-8 grid gap-3 text-[14px] leading-relaxed text-white/75 md:grid-cols-2">
               <li>Sample ledger and simulated sending only.</li>
               <li>Every estimate is labelled with the assumption behind it.</li>
               <li>An approval binds the content the director saw.</li>
               <li>No funds move and no real payment is made.</li>
             </ul>
-            <div className="mt-8 rounded-2xl border border-white/10 bg-white/[0.03] p-6">
-              <p className="text-[13px] leading-relaxed text-white/50">
+            <div className="mt-8 rounded-3xl border border-white/[0.16] bg-gradient-to-b from-white/[0.145] to-white/[0.075] p-6 backdrop-blur-[28px]">
+              <p className="text-[13px] leading-relaxed text-white/70">
                 Estimates from stated assumptions. Not financial advice. No funds
                 move. Sample data.
               </p>
@@ -197,10 +197,10 @@ export default function Landing() {
         <section
           id="security"
           aria-labelledby="security-heading"
-          className="border-t border-white/10 bg-[#070707] px-6 py-20 md:px-10 md:py-28"
+          className="border-t border-white/10 px-6 py-20 md:px-10 md:py-28"
         >
           <div className="mx-auto max-w-6xl">
-            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/50">
+            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/70">
               Security
             </p>
             <h2
@@ -209,7 +209,7 @@ export default function Landing() {
             >
               The approval is the control.
             </h2>
-            <ul className="mt-8 grid gap-3 text-[14px] leading-relaxed text-white/60 md:grid-cols-2">
+            <ul className="mt-8 grid gap-3 text-[14px] leading-relaxed text-white/75 md:grid-cols-2">
               <li>One human director approves every move.</li>
               <li>Nothing sends, pays or changes without that decision.</li>
               <li>Sample data only; no real client data is loaded.</li>
@@ -221,10 +221,10 @@ export default function Landing() {
         <section
           id="contact"
           aria-labelledby="contact-heading"
-          className="border-t border-white/10 bg-[#0a0a0a] px-6 py-20 md:px-10 md:py-28"
+          className="border-t border-white/10 px-6 py-20 md:px-10 md:py-28"
         >
           <div className="mx-auto max-w-4xl text-center">
-            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/50">
+            <p className="text-[12px] font-medium uppercase tracking-[0.18em] text-white/70">
               Contact
             </p>
             <h2
@@ -233,7 +233,7 @@ export default function Landing() {
             >
               See the decision with your own eyes.
             </h2>
-            <p className="mx-auto mt-4 max-w-[560px] text-[15px] font-light leading-relaxed text-white/60">
+            <p className="mx-auto mt-4 max-w-[560px] text-[15px] font-light leading-relaxed text-white/75">
               Open the sample room, or sign in as a director to review one
               prepared move. Both paths are read-only until a real decision is
               made.
@@ -253,8 +253,8 @@ export default function Landing() {
         </section>
       </main>
 
-      <footer className="border-t border-white/10 bg-[#070707] px-6 py-10 md:px-10">
-        <div className="mx-auto flex max-w-6xl flex-col gap-6 text-[12px] text-white/40 md:flex-row md:items-center md:justify-between">
+      <footer className="border-t border-white/10 px-6 py-10 md:px-10">
+        <div className="mx-auto flex max-w-6xl flex-col gap-6 text-[12px] text-white/70 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <img
               src={qafloorLogoLight}

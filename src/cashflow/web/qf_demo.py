@@ -231,10 +231,10 @@ def _chart_svg(
         annotate(base_low_x, base_low_y, f"Base low {_aed(base.lowest_fils)}",
                  anchor="end", dx=-8, dy=20, size=12),
         annotate(late_low_x, late_low_y, f"Late low {_aed(late.lowest_fils)}",
-                 anchor="start", dx=8, dy=20, size=12, color="#9dffc6"),
+                 anchor="start", dx=8, dy=20, size=12, color="#93C5FD"),
         annotate(invoice_x, 30.0,
                  f"AED 96,000.00 due {demo_case.LARGE_INVOICE_DUE_DATE.isoformat()}",
-                 dx=6, dy=16, color="#9dffc6", size=11.5),
+                 dx=6, dy=16, color="#93C5FD", size=11.5),
     ]
     if neg_x is not None:
         annotations.append(

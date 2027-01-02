@@ -567,7 +567,6 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── frontend/src/components/HeroA.tsx
 ├── frontend/src/hero-run.json
 ├── tests/qa_web/test_hero.py
-├── frontend/dist/assets/qafloor-logo-black-J6D5VVBV.svg
 ├── src/cashflow/plans.py
 ├── tests/qa_hire/test_hire_core.py
 ├── src/cashflow/telegram_bot.py

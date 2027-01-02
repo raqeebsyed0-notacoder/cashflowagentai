@@ -10,8 +10,7 @@
 <body>
 <div class="shell">
   <header class="topbar">
-    <img src="/static/euphoria-logo.svg" alt="Euphoria">
-    <strong>Qafloor</strong>
+    <a href="/" aria-label="Qafloor home"><img src="/static/qafloor-dashboard/aurora-demo/qafloor-logo-light.svg" alt="Qafloor"></a>
     <span class="pill">Demo account {{TENANT}}</span>
     <span class="pill plain">Sample data</span>
     <span class="pill plain">No agent can approve</span>
@@ -41,7 +40,7 @@
 
     <section class="card" aria-labelledby="chain-h">
       <h2 id="chain-h">The team, drawn as a chain</h2>
-      <p class="muted tight">Lead, then Cash, Invoices and Forecast side by side, then Controller, then Lead back. Every line is an event from the run.</p>
+      <p class="muted tight">Lead, then Cash, Invoices and Forecast side by side, then Controller, then Lead back. Example calculation on sample data. No live agents in this view.</p>
       <div class="chain" id="chain">
         <div class="node lead" data-agent="lead">
           <div class="nhead"><span class="who">CFO Lead</span><span class="role">plans, gives work, brings one answer</span><span class="status" id="st-lead">waiting</span></div>
@@ -78,6 +77,7 @@
         <ol id="timeline"></ol>
       </div>
     </section>
+  </div>
 
     <div class="stack">
       <section class="card" aria-labelledby="answer-h">
@@ -166,7 +166,6 @@
     </div>
 
     <p class="foot">Qafloor demo screen. Every number comes from Qafloor's code over the sample ledger or the file you attach. No number comes from a model. No agent can approve.</p>
-  </div>
 </div>
 
 <script type="application/json" id="run-data">{{RUN_JSON}}</script>

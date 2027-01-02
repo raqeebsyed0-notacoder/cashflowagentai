@@ -13,7 +13,7 @@
     /* Founder accent, 2027-01-01: the cobalt family. --primary is the CTA fill
        and the step rules; --primary-light is the text accent on the dark
        surfaces, where the deep blue would disappear. */
-    --primary: 221 83% 53%;
+    --primary: 224 76% 48%;
     --primary-light: 213 96% 78%;
     --primary-foreground: 0 0% 100%;
     --hero-bg: 0 0% 8%;
@@ -51,7 +51,7 @@
 
   body {
     font-family: "Sora", system-ui, sans-serif;
-    background-color: #000;
+    background-color: #04121b;
     color: #fff;
     -webkit-font-smoothing: antialiased;
     overflow-x: hidden;
@@ -63,8 +63,18 @@
 }
 
 @layer components {
+  /* The one look: the same storm canvas as sign in and the dashboard. */
+  .storm-canvas {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background:
+      linear-gradient(180deg, rgba(4, 16, 24, 0.66) 0%, rgba(4, 16, 24, 0.5) 42%, rgba(4, 16, 24, 0.82) 100%),
+      url("/static/qafloor-dashboard/aurora-demo/assets/storm-background.jpg") center 25% / cover no-repeat #04121b;
+  }
+
   /* Founder accent glow, 2027-01-01: the cobalt CTA and its hover state,
-     both read the hsl(221 83% 53%) token so the glow can never drift
+     both read the hsl(224 76% 48%) token so the glow can never drift
      from the button fill. */
   .btn-green-glow {
     box-shadow: 0 0 40px hsl(var(--primary) / 0.45);

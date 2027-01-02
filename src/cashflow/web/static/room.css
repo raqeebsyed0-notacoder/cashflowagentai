@@ -26,20 +26,22 @@ html:not([data-theme]) {
   --line: #24313A;
   --line-soft: #18242B;
   --line-strong: #3A4A54;
-  --accent: #05E901;
-  --accent-strong: #66F07A;
-  --accent-ink: #04121B;
-  --accent-soft: rgba(52, 211, 153, 0.16);
-  --accent-line: rgba(52, 211, 153, 0.42);
-  --ok: #05E901;
-  --ok-soft: rgba(52, 211, 153, 0.16);
+  --accent: #93C5FD;
+  --accent-strong: #BFDBFE;
+  --accent-ink: #FFFFFF;
+  --accent-fill: #1D4ED8;
+  --accent-fill-hover: #2563EB;
+  --accent-soft: rgba(147, 197, 253, 0.16);
+  --accent-line: rgba(147, 197, 253, 0.42);
+  --ok: #93C5FD;
+  --ok-soft: rgba(147, 197, 253, 0.16);
   --warn: #FFD08A;
   --danger: #FF9B9B;
   --danger-soft: rgba(255, 155, 155, 0.14);
-  --saved-ink: #66F07A;
-  --saved-bg: rgba(52, 211, 153, 0.16);
-  --saved-line: rgba(52, 211, 153, 0.42);
-  --focus: #66F07A;
+  --saved-ink: #BFDBFE;
+  --saved-bg: rgba(147, 197, 253, 0.16);
+  --saved-line: rgba(147, 197, 253, 0.42);
+  --focus: #BFDBFE;
   --radius-sm: 8px;
   --radius: 14px;
   --radius-md: 16px;
@@ -51,7 +53,7 @@ html:not([data-theme]) {
 *{box-sizing:border-box}
 body{margin:0}
 .mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
-.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:8px 32px;border-bottom:2px solid var(--ink);min-height:88px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:8px 32px;border-bottom:1px solid rgba(255,255,255,.16);min-height:88px}
 .top-right{display:flex;align-items:center;gap:16px;flex:none}
 /* Shared header logo: one file, 150x47, top-left, never cropped. */
 .logo-link{display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:44px;text-decoration:none}
@@ -106,9 +108,10 @@ h3{font-size:20px;line-height:1.25;margin:24px 0 8px}
 .facts dt{font-family:var(--font-mono);font-size:12px;text-transform:uppercase;letter-spacing:.08em;opacity:.7}
 .facts dd{margin:4px 0 0;font-weight:600;overflow-wrap:anywhere}
 .btn{width:100%;min-height:44px;border-radius:var(--radius-sm);padding:12px 16px;font:inherit;font-weight:800;cursor:pointer;background:var(--surface);color:var(--ink);border:2px solid var(--ink)}
-.btn--primary{background:var(--ink);color:var(--bg)}
+.btn--primary{background:var(--accent-fill);color:var(--accent-ink);border-color:transparent}
+.btn--primary:hover{background:var(--accent-fill-hover)}
 .decision .btn{border-color:var(--ink)}
-.decision .btn--primary{background:var(--accent);color:var(--accent-ink)}
+.decision .btn--primary{background:var(--accent-fill);color:var(--accent-ink)}
 .decision .btn--plain{background:transparent;color:var(--ink)}
 .btn:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .login-wrap{max-width:480px;margin:64px auto;padding:32px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface)}
@@ -249,3 +252,61 @@ main{flex:1;width:100%}
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* The one look: glass card, same values as the sign in page. */
+.card{
+  border:1px solid rgba(255,255,255,.16);
+  border-radius:24px;
+  background:linear-gradient(180deg,rgba(255,255,255,.145),rgba(255,255,255,.075));
+  -webkit-backdrop-filter:blur(28px) saturate(118%);
+  backdrop-filter:blur(28px) saturate(118%);
+  box-shadow:0 24px 70px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.16);
+}
+.btn{border-radius:14px;border-width:1px;font-weight:600}
+.eyebrow{font-family:var(--font-body);letter-spacing:.15em;color:var(--accent)}
+
+/* Sign up */
+.card--signup{max-width:880px;margin-inline:auto}
+.card--signup h1{font-size:clamp(28px,4vw,36px);font-weight:600;letter-spacing:-.03em}
+.signup-form{display:grid;gap:18px;margin:24px 0 16px}
+.signup-form .field{display:grid;gap:8px}
+.signup-form .field-row{display:grid;gap:18px}
+.signup-form .field label,.signup-form legend{font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.72);padding:0}
+.signup-form .field input{width:100%;min-height:48px;padding:12px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.16);background:rgba(4,18,27,.5);color:var(--ink);font:inherit}
+.signup-form fieldset{border:0;margin:0;padding:0;min-width:0}
+.signup-form fieldset .plan-options{margin-top:12px}
+.plan-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.plan-option{position:relative;display:grid;gap:4px;padding:16px;border-radius:16px;border:1px solid rgba(255,255,255,.16);background:rgba(4,18,27,.42);cursor:pointer}
+.plan-option input{position:absolute;top:16px;right:16px;width:18px;height:18px;margin:0;accent-color:#2563EB}
+.plan-option .plan-days{font-size:14px;color:rgba(255,255,255,.8)}
+.plan-option .plan-price{font-family:var(--font-display);font-size:24px;font-weight:600;letter-spacing:-.02em}
+.plan-option .plan-note{font-size:13px;color:rgba(255,255,255,.72)}
+.plan-option:hover{border-color:rgba(147,197,253,.55)}
+.plan-option:has(input:checked){border-color:#93C5FD;background:rgba(29,78,216,.34)}
+.plan-option:has(input:focus-visible){outline:2px solid #fff;outline-offset:2px}
+@media (min-width:720px){
+  .signup-form .field-row{grid-template-columns:1fr 1fr}
+  .plan-options{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+
+/* A card inside a card is a dark well, not a second sheet of glass. */
+.card .card{background:rgba(4,18,27,.42);border-radius:16px;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;margin:20px 0}
+.hire-figures{margin:16px 0}
+.hire-figures>div{display:grid;grid-template-columns:minmax(96px,200px) minmax(0,1fr);gap:16px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.12)}
+
+/* The birth */
+.agent-list,.step-list{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
+.agent-row,.step-row{display:flex;gap:14px;align-items:flex-start;margin:0;padding:14px 16px;border-radius:16px;border:1px solid rgba(255,255,255,.16);background:rgba(4,18,27,.42)}
+.agent-num,.step-num{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#1D4ED8;color:#fff;font-size:13px;font-weight:700}
+.agent-row{display:grid;grid-template-columns:28px minmax(0,1fr)}
+.agent-num{grid-row:1 / span 3}
+.agent-row>span:not(.agent-num){grid-column:2;min-width:0;overflow-wrap:anywhere}
+.agent-name{font-weight:600}
+.agent-state{color:#93C5FD;font-size:13px}
+.step-body{display:grid;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere}
+.agent-row small,.step-row small{color:rgba(255,255,255,.7);font-size:12px}
+
+/* Quiet notices, and no field wider than a phone. */
+.notice{border:1px solid rgba(147,197,253,.42);border-radius:14px;background:rgba(29,78,216,.22)}
+fieldset{min-width:0}
+input,select,textarea{max-width:100%}

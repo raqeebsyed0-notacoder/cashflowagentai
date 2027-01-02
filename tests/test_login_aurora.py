@@ -122,7 +122,7 @@ def test_login_page_offers_sign_up_for_no_invite(live):
     status, _headers, body = get(live, "/login")
     assert status == 200
     assert 'href="/signup"' in body, "the sign in page must offer sign up"
-    assert "No invite yet?" in body
+    assert "No invite needed." in body
     # The link sits above the two forms, not beside them.
     assert body.index('href="/signup"') < body.index('name="director_token"')
     # It is a plain text link in the page's own type, not a third form.
