@@ -183,6 +183,45 @@ class ManagerClient:
         except ValueError as exc:
             raise ManagerError("the Manager answered with something that is not JSON") from exc
 
+    def raw(self, method: str, path: str, body: bytes,
+            content_type: str = "application/json") -> bytes:
+        """One signed request that returns the raw body (for audio).
+
+        A non-2xx raises ManagerError carrying the Manager's message. One
+        attempt, no retry: the caller decides whether to ask again.
+        """
+        headers = _signed(self.private_key, method, path, body)
+        headers["Content-Type"] = content_type
+        # http.client, not urllib: urllib re-cases the QF headers, and the
+        # Manager looks them up in the exact case it signed.
+        parts = urllib.parse.urlsplit(self.base_url)
+        connection = http.client.HTTPConnection(
+            parts.hostname, parts.port or (443 if parts.scheme == "https" else 80),
+            timeout=self.timeout,
+        )
+        try:
+            connection.request(method, path, body=body or None, headers=headers)
+            response = connection.getresponse()
+            raw = response.read()
+            status = response.status
+        except OSError as exc:
+            raise ManagerUnavailable(f"the Manager is not reachable: {exc}") from exc
+        finally:
+            connection.close()
+        if status >= 400:
+            try:
+                data = json.loads(raw or b"{}")
+            except ValueError:
+                data = {"error": raw.decode("utf-8", "replace")[:400]}
+            if status == 404:
+                raise ManagerUnsupported(
+                    f"the Manager has no {method} {path}: {data.get('error', 'not found')}"
+                )
+            if status == 401:
+                raise ManagerError(f"the Manager refused the signed request: {data.get('error')}")
+            raise ManagerError(f"the Manager answered {status}: {data.get('error', '')}")
+        return raw
+
     def health(self) -> dict[str, Any]:
         return self._request("GET", "/health")
 

@@ -591,6 +591,7 @@ Tool calls that reach tool code, including refusals and unhandled errors turned 
 ├── tests/qa_hire/test_hire_cancel.py
 ├── src/cashflow/tenant_memory.py
 ├── tests/test_tenant_memory.py
+├── src/cashflow/web/manager_voice.py
 ```
 
 2026-12-29 additions, listed for Convention C3 (tree upkeep) when those files landed:

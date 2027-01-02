@@ -93,6 +93,7 @@ from cashflow.web import settings as settings_ui  # noqa: E402
 from cashflow.web import dashboard as dashboard_ui  # noqa: E402
 from cashflow.web import login as login_ui, qf_demo  # noqa: E402
 from cashflow.web import voice as voice_ui  # noqa: E402
+from cashflow.web import manager_voice  # noqa: E402
 from cashflow.web import voice_usage  # noqa: E402
 
 logger = logging.getLogger("qafloor.web")
@@ -2547,12 +2548,27 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             brain = None
         try:
+            memory = self._tenant_memory(record)
+        except Exception:
+            memory = None
+        backend = manager_voice.backend()
+        if backend is None:
+            self._send_json(200, {
+                "ok": False,
+                "reason": "not_configured",
+                "reply": ("Voice is not set up on this instance yet. "
+                          "The Manager is not answering. No credit was used."),
+                "audio_kept": False,
+            })
+            return
+        try:
             result = voice_ui.answer_voice(
                 wav,
                 session_key=session_key,
                 brain=brain,
                 tenant_id=tenant_id,
-                api_key=voice_ui.key_for_tenant(tenant_id),
+                backend=backend,
+                memory=memory,
             )
         except Exception:
             # A voice bug must not drop the connection, and it must not keep
@@ -2572,6 +2588,61 @@ class Handler(BaseHTTPRequestHandler):
                                   "reply": "Voice hit a problem on our side. "
                                            "The question was not changed and nothing was sent."})
             return
+        if result.reason in ("ok", "tts_unavailable") and result.reply.strip():
+            # The thread records the same two messages the text box leaves:
+            # the customer's words and the answer, with its figures. A refusal
+            # is recorded but not charged, and a quota refusal rolls the
+            # answer back so a refusal is never charged.
+            reply = qa_chat.ChatReply(
+                text=result.reply,
+                figures=dict(result.figures),
+                tools=list(result.tools),
+                refused=result.refused,
+                mode=result.mode,
+            )
+            qa_chat.append_messages(session_key, result.transcript, reply)
+            store = _tenant_store()
+            try:
+                if result.refused:
+                    # A refusal is an answer, not a billable run.
+                    quota = None
+                else:
+                    quota = store.consume_quota(tenant_id, 1)
+                    try:
+                        store.memory_remember(tenant_id, result.transcript)
+                    except Exception:
+                        logger.warning("voice memory remember failed for %s", tenant_id)
+            except QuotaExceeded:
+                fresh = qa_chat.load_conversation(session_key)
+                if fresh is not None:
+                    fresh["messages"] = fresh["messages"][:-2]
+                    qa_chat.save_conversation(session_key, fresh)
+                voice_usage.record(
+                    tenant_id,
+                    stt_model=voice_ui.DEFAULT_STT_MODEL,
+                    tts_model=voice_ui.DEFAULT_TTS_MODEL,
+                    input_chars=len(result.transcript),
+                    output_bytes=len(result.audio or b""),
+                    estimated_cost_usd=voice_usage.estimate_cost_usd(
+                        voice_usage.wav_duration(wav),
+                        len(result.transcript),
+                        len(result.reply),
+                    ),
+                    ok=False,
+                    reason="quota",
+                )
+                self._send_json(200, {
+                    "ok": False,
+                    "reason": "quota",
+                    "reply": ("Daily Qa quota is exhausted for today. "
+                              "No answer was delivered and no extra credit was used."),
+                    "audio_kept": False,
+                })
+                return
+            finally:
+                # Close the per-request connection so a read transaction
+                # cannot linger and block the next writer on the file.
+                store.close()
         voice_usage.record(
             tenant_id,
             stt_model=voice_ui.DEFAULT_STT_MODEL,
@@ -3393,26 +3464,11 @@ class Handler(BaseHTTPRequestHandler):
                            "</body></html>")
             return
         mode = form.get("mode", "")
-        if mode == "voice_key":
-            # A tenant's own OpenRouter key for voice, encrypted at rest.
-            # Blank keeps the saved key; Remove voice key clears it.
-            try:
-                key = form.get("api_key", "").strip()
-                if key:
-                    tenant_brain.set_voice_api_key(tenant_id, key)
-                    notice = "Voice key saved. It is encrypted at rest."
-                else:
-                    notice = "Voice key kept. Use Remove voice key to clear it."
-            except tenant_brain.BrainConfigError as exc:
-                brain = tenant_brain.summary(tenant_id)
-                self._settings_page(principal, brain, error=str(exc), status=400)
-                return
-            self._redirect("/settings?notice=" + quote(notice), status=303)
-            return
-        if mode == "voice_key_clear":
-            tenant_brain.clear_voice_api_key(tenant_id)
+        if mode in ("voice_key", "voice_key_clear"):
+            # The voice key lives at the Manager. The site keeps none, so an
+            # old save or remove is refused rather than stored or cleared.
             self._redirect("/settings?notice=" + quote(
-                "Voice key removed. Voice uses the shared demo key."
+                "Voice keys are no longer used. Voice runs on the key held by the Manager."
             ), status=303)
             return
         try:
@@ -3499,14 +3555,22 @@ class Handler(BaseHTTPRequestHandler):
     IMPORT_MAX_BYTES = 262144  # 256 KiB, roughly a few thousand rows
 
     def _read_limited_body(self, limit: int) -> bytes | None:
-        """Read a request body up to ``limit`` bytes; None when too large."""
+        """Read a request body up to ``limit`` bytes; None when too large or short."""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return None
         if length < 0 or length > limit:
             return None
-        return self.rfile.read(length) if length else b""
+        if not length:
+            return b""
+        raw = self.rfile.read(length)
+        if len(raw) != length:
+            # A short body means the client hung up or the connection broke.
+            # Refuse it: never process a truncated recording, and never do
+            # work or spend credit on bytes that are not the whole body.
+            return None
+        return raw
 
 
     def _drain_body(self, length: int) -> None:

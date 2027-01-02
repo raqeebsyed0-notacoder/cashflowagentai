@@ -17,6 +17,7 @@ import json
 import math
 import sqlite3
 import threading
+import time
 import urllib.parse
 import wave
 from pathlib import Path
@@ -25,6 +26,7 @@ import pytest
 
 import cashflow.web.app as web_app
 from cashflow import preflight, qa_chat
+from cashflow.web import manager_voice
 from cashflow.web import voice as voice_ui
 from invite_flow import accept_invite, tenant_cookies
 
@@ -90,7 +92,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("QAFLOOR_VOICE_USAGE_DB", str(tmp_path / "voice_usage.sqlite"))
     monkeypatch.setenv("VOICE_DAILY_COST_USD", "2.00")
     monkeypatch.delenv("NOUS_PORTAL_API_KEY", raising=False)
-    monkeypatch.setenv(voice_ui.KEY_ENV, "test-key-not-a-real-key")
+    # The site holds no model key. Nothing here sets one.
     web_app.Handler.session = web_app.AppraisalSession(tmp_path / "approvals.json")
     web_app.Handler._tenant_principal = None
     web_app._RATE_HITS.clear()
@@ -153,23 +155,28 @@ def post_voice(client: Client, wav: bytes):
          "X-CSRF-Token": client.csrf})
 
 
+class FakeBackend:
+    """The Manager's two steps, faked. No key, no upstream call."""
+
+    def __init__(self, transcript: str, reply_text: str, audio: bytes | None = None):
+        self.transcript = transcript
+        self.reply_text = reply_text
+        self.audio = audio if audio is not None else make_wav(0.2)
+
+    def transcribe(self, wav: bytes) -> str:
+        assert wav[:4] == b"RIFF", "the server must send a WAV"
+        return self.transcript
+
+    def synthesize(self, text: str) -> bytes:
+        return self.audio
+
+
 def fake_upstream(monkeypatch, transcript: str, reply_text: str,
                   audio: bytes | None = None):
-    """Replace both upstream calls; return the calls made, with their api keys."""
-    calls: list[tuple[str, str]] = []
-
-    def fake_transcribe(wav, api_key, **kwargs):
-        calls.append(("stt", api_key))
-        assert wav[:4] == b"RIFF", "the server must send a WAV"
-        return transcript
-
-    def fake_synthesize(text, api_key, **kwargs):
-        calls.append(("tts", api_key))
-        return audio if audio is not None else make_wav(0.2)
-
-    monkeypatch.setattr(voice_ui, "transcribe_wav", fake_transcribe)
-    monkeypatch.setattr(voice_ui, "synthesize", fake_synthesize)
-    return calls
+    """Put a fake Manager in front of the site. Returns the backend."""
+    backend = FakeBackend(transcript, reply_text, audio=audio)
+    monkeypatch.setattr(manager_voice, "backend", lambda: backend)
+    return backend
 
 
 def fake_answer_factory(text: str, seen: list | None = None):
@@ -177,9 +184,12 @@ def fake_answer_factory(text: str, seen: list | None = None):
         def __init__(self) -> None:
             self.text = text
             self.figures = {}
+            self.tools: list[str] = []
+            self.refused = False
             self.mode = "deterministic"
 
-    def answer(message, *, session_key, brain=None, tenant_id=None, opener=None):
+    def answer(message, *, session_key, brain=None, tenant_id=None, opener=None,
+               memory=None):
         if seen is not None:
             seen.append(message)
         return Reply()
@@ -188,14 +198,22 @@ def fake_answer_factory(text: str, seen: list | None = None):
 
 
 def usage_rows(tmp_path: Path) -> list[sqlite3.Row]:
-    conn = sqlite3.connect(tmp_path / "voice_usage.sqlite")
-    conn.row_factory = sqlite3.Row
-    try:
-        return conn.execute(
-            "SELECT * FROM voice_usage ORDER BY id"
-        ).fetchall()
-    finally:
-        conn.close()
+    """Read the ledger. A short retry covers a writer just closing its socket."""
+    last: Exception | None = None
+    for _ in range(5):
+        conn = sqlite3.connect(tmp_path / "voice_usage.sqlite", timeout=5)
+        conn.row_factory = sqlite3.Row
+        try:
+            return conn.execute(
+                "SELECT * FROM voice_usage ORDER BY id"
+            ).fetchall()
+        except sqlite3.OperationalError as exc:
+            last = exc
+            time.sleep(0.2)
+        finally:
+            conn.close()
+    assert last is not None
+    raise last
 
 
 # -- F-1: the per-tenant cap and the ledger ----------------------------------
@@ -284,39 +302,34 @@ def test_every_call_is_logged_with_tenant_models_chars_bytes_and_cost(env, monke
     assert row["reason"] == "ok"
 
 
-# -- F-6: the TTS output cap ------------------------------------------------
+# -- F-6: the Manager's audio is checked before it reaches the browser ------
 
 
-def test_tts_output_over_five_mb_is_refused(env, monkeypatch):
+def test_a_manager_that_returns_not_audio_is_refused_but_keeps_the_reply(env, monkeypatch):
     _port, client, _tmp, _tenant_id = env
     upload_basis(client)
-
-    huge = b"RIFF" + b"x" * (6 * 1024 * 1024)
-
-    def oversized_post_json(url, payload, api_key, **kwargs):
-        return huge
-
-    monkeypatch.setattr(voice_ui, "_post_json", oversized_post_json)
-    with pytest.raises(voice_ui.VoiceError) as raised:
-        voice_ui.synthesize("A short answer.", "test-key")
-    assert raised.value.reason == "too_long"
-
-    # Through the HTTP edge the answer is still true, only the voice fails.
-    fake_transcript = "what is the lowest balance"
-    monkeypatch.setattr(voice_ui, "transcribe_wav",
-                        lambda wav, api_key, **kwargs: fake_transcript)
     monkeypatch.setattr(qa_chat, "answer",
                         fake_answer_factory("The lowest balance is AED 12,500.00."))
+
+    class NotAudio:
+        def transcribe(self, wav):
+            return "what is the lowest balance"
+
+        def synthesize(self, text):
+            raise voice_ui.VoiceError("manager", "the Manager answered with something that is not a WAV")
+
+    monkeypatch.setattr(manager_voice, "backend", lambda: NotAudio())
+
     status, _headers, body = post_voice(client, valid_wav())
-    payload = json.loads(body)
     assert status == 200
+    payload = json.loads(body)
     assert payload["ok"] is False
     assert payload["reason"] == "tts_unavailable"
     assert payload["reply"] == "The lowest balance is AED 12,500.00."
     assert "audio_base64" not in payload
 
 
-# -- F-10: the per-tenant voice key ----------------------------------------
+# -- F-10: the site holds no voice key ---------------------------------------
 
 
 def _post_settings_form(client: Client, fields: dict[str, str]) -> tuple[int, bytes]:
@@ -328,17 +341,20 @@ def _post_settings_form(client: Client, fields: dict[str, str]) -> tuple[int, by
          "X-CSRF-Token": client.csrf})
 
 
-def test_a_tenant_voice_key_is_used_and_stored_encrypted(env, monkeypatch):
-    _port, client, tmp, tenant_id = env
+def test_the_settings_page_has_no_voice_key_field_and_refuses_to_store_one(env, monkeypatch):
+    _port, client, _tmp, _tenant_id = env
     upload_basis(client)
-    keys: list[str] = []
-    messages: list[str] = []
     monkeypatch.setattr(qa_chat, "answer",
-                        fake_answer_factory("A short answer.", seen=messages))
-    keys = fake_upstream(monkeypatch, "spoken words", "unused")
+                        fake_answer_factory("A short answer."))
+    fake_upstream(monkeypatch, "spoken words", "unused")
 
     status, _headers, body = client.get("/settings")
     assert status == 200
+    assert b"Save voice key" not in body
+    assert b"OpenRouter key for voice" not in body
+    assert b"no field for one" in body
+
+    # The old save mode is refused, not stored.
     csrf = client.csrf_from(body)
     status, headers, body = _post_settings_form(client, {
         "csrf_token": csrf,
@@ -347,46 +363,12 @@ def test_a_tenant_voice_key_is_used_and_stored_encrypted(env, monkeypatch):
     })
     assert status == 303, body[:300]
     location = dict(headers).get("Location", "")
-    assert "Voice%20key%20saved" in location, location
+    assert "no longer used" in urllib.parse.unquote(location), location
 
-    # The stored key is encrypted at rest, not plaintext in the database.
-    conn = sqlite3.connect(tmp / "brain" / "brain_store.sqlite")
-    conn.row_factory = sqlite3.Row
-    try:
-        row = conn.execute(
-            "SELECT key_blob, masked_key FROM voice_keys WHERE tenant_id = ?",
-            (tenant_id,),
-        ).fetchone()
-    finally:
-        conn.close()
-    assert row is not None
-    assert b"tenant-voice-key-123" not in bytes(row["key_blob"])
-    assert row["masked_key"].endswith("123")
-
-    # The next voice call uses the tenant key for both upstream calls.
-    status, _headers, body = post_voice(client, valid_wav())
-    assert status == 200
-    payload = json.loads(body)
-    assert payload["ok"] is True
-    assert [key for _kind, key in keys] == [
-        "tenant-voice-key-123",
-        "tenant-voice-key-123",
-    ]
-    assert keys[0][0] == "stt" and keys[1][0] == "tts"
-
-    # Removing it falls back to the shared demo key.
-    status, _headers, body = _post_settings_form(client, {
-        "csrf_token": csrf,
-        "mode": "voice_key_clear",
-    })
-    assert status == 303
+    # The next call works through the Manager with no site key at all.
     status, _headers, body = post_voice(client, valid_wav())
     assert status == 200
     assert json.loads(body)["ok"] is True
-    assert [key for _kind, key in keys][-2:] == [
-        "test-key-not-a-real-key",
-        "test-key-not-a-real-key",
-    ]
 
 
 # -- F-14: the transcript cap ----------------------------------------------

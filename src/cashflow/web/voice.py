@@ -3,41 +3,31 @@
 The chain is fixed in code and the order is not negotiable:
 
 1. the browser sends one recorded WAV;
-2. OpenRouter transcribes it (POST /api/v1/audio/transcriptions);
+2. the Manager transcribes it (POST /v1/voice/transcribe);
 3. the transcript goes to the team, the same /chat pipeline the screen uses,
    which returns an answer built from tool values and a Controller pass;
-4. the text to speech model is asked to read that exact answer string
-   (POST /api/v1/audio/speech).
+4. the Manager reads that exact answer string aloud (POST /v1/voice/speak).
 
-Nothing else reaches the speech model: not the transcript, not a number typed
-by a voice model, not a number typed by the browser. The spoken numbers are
-the team answer, and the same string is on the screen. The audio is held in
-memory for the length of one request and is never written, logged or stored.
-
-No key is read from disk here. The caller passes it; it is never logged, never
-put in a URL, never returned in a response.
+The Manager holds the model key. The website and the browser hold none: the
+site sends a signed request and receives text or audio, never a key. Nothing
+else reaches the speech model: not the transcript, not a number typed by a
+voice model, not a number typed by the browser. The spoken numbers are the
+team answer, and the same string is on the screen. The audio is held in memory
+for the length of one request and is never written, logged or stored.
 """
 
 from __future__ import annotations
 
 import hashlib
 import html
-import json
-import os
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
-from cashflow import qa_chat, tenant_brain
+from cashflow import qa_chat
 
-OPENROUTER_BASE = "https://openrouter.ai/api/v1"
-TRANSCRIPTIONS_PATH = "/audio/transcriptions"
-SPEECH_PATH = "/audio/speech"
 DEFAULT_STT_MODEL = "openai/whisper-1"
 DEFAULT_TTS_MODEL = "google/gemini-2.5-flash-tts"
 DEFAULT_TTS_VOICE = "Zephyr"
-KEY_ENV = "QAFLOOR_DEMO_OPENROUTER_KEY"
 MAX_WAV_BYTES = 12 * 1024 * 1024
 MAX_TTS_AUDIO_BYTES = 5 * 1024 * 1024
 MAX_ANSWER_CHARS = qa_chat.MAX_MESSAGE_CHARS
@@ -54,6 +44,14 @@ class VoiceError(Exception):
         self.status = status
 
 
+class VoiceBackend(Protocol):
+    """The two things this module asks of whoever holds the model key."""
+
+    def transcribe(self, wav: bytes) -> str: ...
+
+    def synthesize(self, text: str) -> bytes: ...
+
+
 @dataclass(frozen=True)
 class VoiceResult:
     """One voice turn. ``audio`` is bytes for this response and nothing else."""
@@ -63,29 +61,12 @@ class VoiceResult:
     transcript: str = ""
     reply: str = ""
     figures: dict[str, str] = field(default_factory=dict)
+    tools: list[str] = field(default_factory=list)
+    refused: bool = False
     mode: str = ""
     audio: bytes | None = None
     tts_input_sha256: str = ""
     tts_input_chars: int = 0
-
-
-def key_from_env() -> str:
-    """The demo key, read when a call is made. Never printed, never logged."""
-    return (os.environ.get(KEY_ENV) or "").strip()
-
-
-def key_for_tenant(tenant_id: str | None, fallback: str | None = None) -> str:
-    """The tenant's own voice key, or the shared demo key as fallback.
-
-    The tenant key is stored encrypted at rest and decrypted only here, for
-    the call that needs it. It is never logged, never in a URL and never
-    returned in a response.
-    """
-    if tenant_id:
-        own = tenant_brain.get_voice_api_key(tenant_id)
-        if own:
-            return own
-    return fallback if fallback is not None else key_from_env()
 
 
 def _esc(value) -> str:
@@ -97,13 +78,18 @@ def widget_html(csrf_token: str, signed_in: bool = True,
     """The Call button and its panel, with the page's CSRF token inside it.
 
     The token is in the markup, never in a URL, a log or a response body of
-    its own. When the instance has no key the button says so and stays
-    disabled, so a visitor sees the reason rather than a failure.
+    its own. When the instance has no Manager to hold the voice key the button
+    says so and stays disabled, so a visitor sees the reason rather than a
+    failure.
     """
     if configured is None:
-        configured = bool(key_from_env())
+        # Lazy import: manager_voice imports this module for VoiceError.
+        from . import manager_voice
+
+        configured = manager_voice.configured()
     reason = ("Sign in to call Qa." if not signed_in
-              else "Voice is not set up on this instance yet.")
+              else "Voice is not set up on this instance yet. "
+                   "The Manager is not answering.")
     if not signed_in or not configured:
         if readonly:
             # A public read-only page: no form, no token, no script, so the
@@ -160,179 +146,26 @@ def _is_wav(blob: bytes) -> bool:
     )
 
 
-def _post_multipart(
-    url: str,
-    fields: dict[str, str],
-    files: dict[str, tuple[str, bytes, str]],
-    api_key: str,
-    *,
-    timeout: int = UPSTREAM_TIMEOUT_S,
-) -> bytes:
-    boundary = "qafloor-voice-boundary-7f3a91"
-    chunks: list[bytes] = []
-    for name, value in fields.items():
-        chunks.append(
-            f"--{boundary}\r\n".encode()
-            + f"Content-Disposition: form-data; name=\"{name}\"\r\n\r\n".encode()
-            + value.encode()
-            + b"\r\n"
-        )
-    for name, (filename, data, content_type) in files.items():
-        chunks.append(
-            f"--{boundary}\r\n".encode()
-            + f'Content-Disposition: form-data; name="{name}"; '
-            f'filename="{filename}"\r\n'.encode()
-            + f"Content-Type: {content_type}\r\n\r\n".encode()
-            + data
-            + b"\r\n"
-        )
-    chunks.append(f"--{boundary}--\r\n".encode())
-    body = b"".join(chunks)
-    request = urllib.request.Request(
-        url,
-        data=body,
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
-        },
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read()
-    except urllib.error.HTTPError as exc:
-        exc.read()[:400]
-        raise VoiceError(
-            "upstream",
-            f"The speech service answered with HTTP {exc.code}.",
-            status=exc.code,
-        ) from exc
-    except urllib.error.URLError as exc:
-        raise VoiceError("upstream", "The speech service could not be reached.") from exc
-    except TimeoutError as exc:
-        raise VoiceError("upstream", "The speech service took too long.") from exc
-
-
-def _post_json(
-    url: str,
-    payload: dict[str, Any],
-    api_key: str,
-    *,
-    timeout: int = UPSTREAM_TIMEOUT_S,
-) -> bytes:
-    body = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=body,
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "Accept": "audio/wav, audio/*, application/json",
-        },
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read()
-    except urllib.error.HTTPError as exc:
-        exc.read()[:400]
-        raise VoiceError(
-            "upstream",
-            f"The speech service answered with HTTP {exc.code}.",
-            status=exc.code,
-        ) from exc
-    except urllib.error.URLError as exc:
-        raise VoiceError("upstream", "The speech service could not be reached.") from exc
-    except TimeoutError as exc:
-        raise VoiceError("upstream", "The speech service took too long.") from exc
-
-
-def transcribe_wav(
-    wav: bytes,
-    api_key: str,
-    *,
-    model: str = DEFAULT_STT_MODEL,
-    timeout: int = UPSTREAM_TIMEOUT_S,
-) -> str:
-    """Send one WAV to OpenRouter and return the text. No audio is kept."""
-    if not _is_wav(wav):
-        raise VoiceError("not_audio", "The recording is not a WAV file.")
-    if len(wav) > MAX_WAV_BYTES:
-        raise VoiceError("too_long", "The recording is too long.")
-    raw = _post_multipart(
-        OPENROUTER_BASE + TRANSCRIPTIONS_PATH,
-        {"model": model},
-        {"file": ("recording.wav", wav, "audio/wav")},
-        api_key,
-        timeout=timeout,
-    )
-    try:
-        payload = json.loads(raw.decode("utf-8", errors="replace"))
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise VoiceError("upstream", "The speech service answered nothing usable.") from exc
-    text = payload.get("text")
-    if not isinstance(text, str):
-        raise VoiceError("upstream", "The speech service answered nothing usable.")
-    return text.strip()
-
-
-def synthesize(
-    text: str,
-    api_key: str,
-    *,
-    model: str = DEFAULT_TTS_MODEL,
-    voice: str = DEFAULT_TTS_VOICE,
-    timeout: int = UPSTREAM_TIMEOUT_S,
-) -> bytes:
-    """Read one exact string aloud. The text is the caller's, never rebuilt."""
-    if not text or not text.strip():
-        raise VoiceError("no_text", "There is nothing to read aloud.")
-    if len(text) > MAX_ANSWER_CHARS:
-        raise VoiceError("too_long", "The answer is too long to read aloud.")
-    raw = _post_json(
-        OPENROUTER_BASE + SPEECH_PATH,
-        {
-            "model": model,
-            "input": text,
-            "voice": voice,
-            "response_format": "wav",
-            "speed": 1.0,
-        },
-        api_key,
-        timeout=timeout,
-    )
-    if len(raw) > MAX_TTS_AUDIO_BYTES:
-        raise VoiceError(
-            "too_long",
-            "The speech service returned audio that is too large to play.",
-        )
-    if not _is_wav(raw):
-        raise VoiceError("upstream", "The speech service did not return a WAV.")
-    return raw
-
-
 def answer_voice(
     wav: bytes,
     *,
     session_key: str,
     brain=None,
     tenant_id: str | None = None,
-    api_key: str | None = None,
-    stt_model: str = DEFAULT_STT_MODEL,
-    tts_model: str = DEFAULT_TTS_MODEL,
-    voice: str = DEFAULT_TTS_VOICE,
-    timeout: int = UPSTREAM_TIMEOUT_S,
+    backend: VoiceBackend | None,
     answer=None,
+    memory=None,
 ) -> VoiceResult:
     """Run the whole chain in order: STT, team, TTS.
 
-    ``answer`` is the team callable; it defaults to ``qa_chat.answer`` so the
-    voice answer is the same answer the screen gives. A silence or a missing
-    key ends the chain before the speech model is ever called.
+    ``backend`` is the object that holds the model key. It is the Manager in
+    production; a test passes a fake. The team callable defaults to
+    ``qa_chat.answer`` so the voice answer is the same answer the screen gives.
+    A silence or a missing backend ends the chain before the speech model is
+    ever called.
     """
     team = answer or qa_chat.answer
-    key = api_key if api_key is not None else key_from_env()
-    if not key:
+    if backend is None:
         return VoiceResult(ok=False, reason="not_configured",
                           reply="Voice is not set up on this instance yet. "
                                 "Ask the operator to switch it on.")
@@ -340,9 +173,13 @@ def answer_voice(
         return VoiceResult(ok=False, reason="no_audio",
                           reply="I did not receive a recording. Press Call and try again.")
     try:
-        transcript = transcribe_wav(wav, key, model=stt_model, timeout=timeout)
+        transcript = backend.transcribe(wav)
     except VoiceError as exc:
         return VoiceResult(ok=False, reason=exc.reason, reply=exc.message)
+    except Exception:
+        # A speech failure is not a team failure and not a number.
+        return VoiceResult(ok=False, reason="stt_unavailable",
+                          reply="The speech service did not answer. Nothing was invented.")
     if not transcript:
         # Silence, or the service heard nothing. No speech model call.
         return VoiceResult(
@@ -359,6 +196,7 @@ def answer_voice(
             session_key=session_key,
             brain=brain,
             tenant_id=tenant_id,
+            memory=memory,
         )
     except Exception:
         # The team's own failure is not a voice failure and not a number.
@@ -369,8 +207,8 @@ def answer_voice(
     if not tts_input.strip():
         return VoiceResult(ok=False, reason="team", reply=reply.text or "No answer.")
     try:
-        audio = synthesize(tts_input, key, model=tts_model, voice=voice, timeout=timeout)
-    except VoiceError as exc:
+        audio = backend.synthesize(tts_input)
+    except VoiceError:
         # The answer is still true and still on screen; only the voice is missing.
         return VoiceResult(
             ok=False,
@@ -378,6 +216,22 @@ def answer_voice(
             transcript=transcript,
             reply=reply.text,
             figures=dict(reply.figures),
+            tools=list(reply.tools),
+            refused=reply.refused,
+            mode=reply.mode,
+            audio=None,
+            tts_input_sha256=hashlib.sha256(tts_input.encode("utf-8")).hexdigest(),
+            tts_input_chars=len(tts_input),
+        )
+    except Exception:
+        return VoiceResult(
+            ok=False,
+            reason="tts_unavailable",
+            transcript=transcript,
+            reply=reply.text,
+            figures=dict(reply.figures),
+            tools=list(reply.tools),
+            refused=reply.refused,
             mode=reply.mode,
             audio=None,
             tts_input_sha256=hashlib.sha256(tts_input.encode("utf-8")).hexdigest(),
@@ -389,6 +243,8 @@ def answer_voice(
         transcript=transcript,
         reply=reply.text,
         figures=dict(reply.figures),
+        tools=list(reply.tools),
+        refused=reply.refused,
         mode=reply.mode,
         audio=audio,
         tts_input_sha256=hashlib.sha256(tts_input.encode("utf-8")).hexdigest(),

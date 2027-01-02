@@ -1882,7 +1882,10 @@ class TenantStore:
 
     def quota_status(self, tenant_id) -> dict:
         today = datetime.fromtimestamp(self._now(), tz=timezone.utc).date().isoformat()
-        with self._lock:
+        # Commit the read as well as locking it: a request that ends with this
+        # connection open must not leave a read transaction that blocks the
+        # next writer on the same file.
+        with self._lock, self._conn:
             tenant = self._tenant_row(tenant_id)
             row = self._conn.execute(
                 "SELECT used FROM quota_usage WHERE tenant_id = ? AND usage_date = ?",
