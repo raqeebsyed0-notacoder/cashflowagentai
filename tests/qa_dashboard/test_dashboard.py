@@ -423,13 +423,18 @@ def test_rendered_screen_has_no_overflow_and_no_console_error(base, width):
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(base + "/demo/chain", wait_until="networkidle")
-        page.wait_for_timeout(800)
         overflow = page.evaluate(
             "document.documentElement.scrollWidth - document.documentElement.clientWidth"
         )
         assert overflow == 0, f"horizontal overflow {overflow}px at {width}"
+        # The timeline and the answer are rendered after the first paint. Wait
+        # for them instead of a fixed sleep, so a slow CI runner cannot read
+        # the page before the chain is drawn.
+        page.locator("#timeline li").first.wait_for(state="visible", timeout=10000)
         assert page.locator("#timeline li").count() == 14
+        page.locator("#answer-text").wait_for(state="visible", timeout=10000)
         assert len(page.locator("#answer-text").inner_text()) > 200
+        page.locator("#approve-btn").wait_for(state="visible", timeout=10000)
         assert page.locator("#approve-btn").is_enabled()
         assert errors == [], f"console errors at {width}: {errors[:3]}"
         if width == 1280:
