@@ -193,6 +193,11 @@ CREATE TABLE IF NOT EXISTS deletion_receipts (
     sandbox_wipe_at REAL
 );
 CREATE INDEX IF NOT EXISTS idx_hires_expiry ON hires(status, expires_at);
+CREATE TABLE IF NOT EXISTS tenant_memory (
+    tenant_id TEXT PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+    data TEXT NOT NULL,
+    updated_at REAL NOT NULL
+);
 """
 
 
@@ -465,6 +470,54 @@ class TenantStore:
     def get_tenant(self, tenant_id) -> dict:
         with self._lock:
             return self._tenant_dict(self._tenant_row(tenant_id))
+
+    # -- the tenant's company memory --------------------------------------
+    # The memory is a row keyed by the tenant, so a new session in the same
+    # sandbox starts from it and no other tenant can read it. The card reads
+    # this row, not a thread's copy.
+
+    def memory_get(self, tenant_id: str) -> dict | None:
+        """The stored memory block, or None when the tenant has none yet."""
+        from . import tenant_memory
+
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT data FROM tenant_memory WHERE tenant_id = ?",
+                (tenant_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            return tenant_memory.normalize(json.loads(row["data"]))
+        except (TypeError, ValueError):
+            return tenant_memory.empty()
+
+    def memory_save(self, tenant_id: str, memory: dict) -> dict:
+        """Store the tenant's memory block and return the normalized copy."""
+        from . import tenant_memory
+
+        block = tenant_memory.normalize(memory)
+        block["updated_at"] = block.get("updated_at") or tenant_memory._now()
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT INTO tenant_memory (tenant_id, data, updated_at)"
+                " VALUES (?, ?, ?)"
+                " ON CONFLICT(tenant_id) DO UPDATE SET data = excluded.data,"
+                " updated_at = excluded.updated_at",
+                (tenant_id, tenant_memory.to_json(block), self._now()),
+            )
+        return block
+
+    def memory_remember(self, tenant_id: str, text: str) -> dict:
+        """Fold one message into the tenant's memory and store it."""
+        from . import tenant_memory
+
+        block = self.memory_get(tenant_id) or tenant_memory.empty()
+        block = tenant_memory.remember(block, text)
+        self.memory_save(tenant_id, block)
+        self._audit(tenant_id, "memory.remember",
+                   details={"chars": len(str(text))})
+        return block
 
     def disable_tenant(self, tenant_id) -> dict:
         """Disable a tenant and revoke every live session it holds."""

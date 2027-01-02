@@ -835,7 +835,9 @@ def test_encryption_domains_rotate_independently(tmp_path, monkeypatch):
 
 
 def test_memory_is_answered_in_a_new_session_and_on_telegram(env, attach_fake):
-    """A stated fact is remembered for the tenant, not for the session or tenant."""
+    """A stated fact is remembered for the tenant, not for the session: a
+    new session for the same tenant answers from it, and another tenant
+    never sees it."""
     port, cookie, tenant = signed_in(env, 0)
     _, beta_cookie, _beta = signed_in(env, 1)
     onboard(port, cookie)

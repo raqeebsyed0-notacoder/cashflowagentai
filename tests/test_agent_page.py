@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import re
 import threading
 from dataclasses import replace
@@ -374,3 +375,52 @@ def test_real_tenant_workspace_links_to_agent(env):
     status, page, _, _ = call(port, "GET", "/room", headers={"Cookie": cookie})
     assert status == 200, page[:400]
     assert 'href="/room/agent"' in page
+
+
+def test_memory_survives_a_new_session(env):
+    """The memory is held with the tenant, so a new thread starts from it."""
+    port, tenants = env
+    tenant = tenants[0]
+    cookie = accept(port, tenant["email"], tenant["token"])
+    store = TenantStore(os.environ["QAFLOOR_TENANT_DB"])
+    block = store.memory_remember(tenant["tenant_id"], "Our payroll is on the 25th.")
+    store.close()
+    assert block["facts"]["payroll_day"] == "the 25th"
+
+    status, page, _, _ = call(port, "GET", "/chat", headers={"Cookie": cookie})
+    assert status == 200, page[:400]
+    assert "What I remember about your company" in page
+    assert "Payroll day" in page
+    assert "the 25th" in page
+    assert "Since" in page
+
+    match = re.search(
+        r"action='/chat/new-session'.*?value='([A-Za-z0-9_-]{20,})'", page, re.S
+    )
+    assert match, "the new session form must carry a csrf token"
+    status, page2, _, _ = call(
+        port, "POST", "/chat/new-session",
+        body={"csrf_token": match.group(1)}, form=True,
+        headers={"Cookie": cookie},
+    )
+    assert status == 200, page2[:400]
+    assert "New session. The thread is empty." in page2
+    # The thread is empty, the memory is not: the Lead still knows the fact.
+    assert "No messages yet" in page2
+    assert "Payroll day" in page2
+    assert "the 25th" in page2
+
+
+def test_memory_is_not_shared_between_tenants(env):
+    """One tenant never sees another tenant's memory."""
+    port, tenants = env
+    _alpha_cookie = accept(port, tenants[0]["email"], tenants[0]["token"])
+    beta_cookie = accept(port, tenants[1]["email"], tenants[1]["token"])
+    store = TenantStore(os.environ["QAFLOOR_TENANT_DB"])
+    store.memory_remember(tenants[0]["tenant_id"], "Our payroll is on the 25th.")
+    store.close()
+
+    status, page, _, _ = call(port, "GET", "/chat", headers={"Cookie": beta_cookie})
+    assert status == 200, page[:400]
+    assert "the 25th" not in page
+    assert "Nothing yet" in page

@@ -489,6 +489,19 @@ def _set_shared_sandbox_manager(manager) -> None:
     _SHARED_SANDBOX_MANAGER = manager
 
 
+def _tenant_memory_for(tenant_id: str) -> dict | None:
+        """The tenant's memory, read with the tenant (the same row the portal
+        chat and the dashboard card read). A Telegram answer uses this, not a
+        thread copy, so a new bot session starts from the same memory."""
+        store = _tenant_store()
+        if store is None:
+            return None
+        try:
+            return store.memory_get(tenant_id)
+        finally:
+            store.close()
+
+
 def _answer_tenant_text(tenant_id: str, text: str) -> str:
     """Answer one tenant text through the portal thread, brain and quota.
 
@@ -527,7 +540,8 @@ def _answer_tenant_text(tenant_id: str, text: str) -> str:
     brain = tenant_brain.summary(tenant_id)
     try:
         reply = qa_chat.answer(text, session_key=session_key, brain=brain,
-                              tenant_id=tenant_id, memory=record.get("memory"))
+                              tenant_id=tenant_id,
+                              memory=_tenant_memory_for(tenant_id))
     except Exception:
         logger.exception("telegram answer failed for tenant %s", tenant_id)
         return "Qa could not produce an answer. Nothing was approved, rejected or sent."
@@ -542,6 +556,13 @@ def _answer_tenant_text(tenant_id: str, text: str) -> str:
     try:
         try:
             store.consume_quota(tenant_id, 1)
+            # The memory belongs to the tenant, so a bot answer writes it to
+            # the same row the portal chat and the dashboard read.
+            try:
+                store.memory_remember(tenant_id, text)
+            except Exception:
+                logger.exception(
+                    "telegram: tenant memory write failed for tenant %s", tenant_id)
         except QuotaExceeded:
             # Roll back the answer so a refusal is never charged.
             fresh = qa_chat.load_conversation(session_key)
@@ -1245,6 +1266,8 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_voice_answer()
         elif path == "/chat":
             self.handle_chat_post()
+        elif path == "/chat/new-session":
+            self.handle_chat_new_session()
         elif path == "/demo/chain/run":
             chain_demo_mod.handle_chain_run(self)
         elif path.startswith("/demo/chain/run/") and path.endswith("/approve"):
@@ -2044,13 +2067,38 @@ class Handler(BaseHTTPRequestHandler):
         self._tenant_principal = principal
         return principal
 
+    def _tenant_memory(self, record: dict | None) -> dict | None:
+        """The tenant's company memory, read with the tenant, not the thread.
+
+        A thread's old memory is migrated into the tenant row once, so an
+        existing account keeps what it had and a new session starts from it.
+        """
+        principal = self._tenant_principal or self._signed_in_tenant()
+        if principal is None:
+            return None
+        store = _tenant_store()
+        if store is None:
+            return None
+        try:
+            memory = store.memory_get(principal["tenant_id"])
+            if memory is None:
+                legacy = record.get("memory") if record else None
+                if (isinstance(legacy, dict)
+                        and (legacy.get("facts") or legacy.get("notes"))):
+                    memory = store.memory_save(principal["tenant_id"], legacy)
+            return memory
+        finally:
+            store.close()
+
     def _chat_page(self, record: dict | None, status: int = 200,
                    brain=None, report: dict | None = None,
                    kept_previous: bool = False,
                    csrf_token: str | None = None,
                    files: list | None = None,
                    file_report: dict | None = None,
-                   file_basis: dict | None = None) -> None:
+                   file_basis: dict | None = None,
+                   memory: dict | None = None,
+                   notice: str | None = None) -> None:
         csrf = (csrf_token
                 or qa_chat.csrf_for_session(self._cookies().get(TENANT_COOKIE, ""))
                 or (record["csrf"] if record else qa_chat.new_csrf()))
@@ -2070,6 +2118,8 @@ class Handler(BaseHTTPRequestHandler):
         if file_basis is None and preflight_basis is None:
             preflight_basis = record.get("last_check") if record else None
         basis = preflight_basis
+        if memory is None:
+            memory = self._tenant_memory(record)
         body = chat_ui.chat_page(
             messages,
             csrf,
@@ -2080,7 +2130,8 @@ class Handler(BaseHTTPRequestHandler):
             files=files,
             file_report=file_report,
             file_basis=file_basis,
-            memory=record.get("memory") if record else None,
+            memory=memory,
+            notice=notice,
         )
         self._send(status, render_template("chat.html", CHAT_BODY=body))
 
@@ -2105,7 +2156,7 @@ class Handler(BaseHTTPRequestHandler):
         session_token = self._cookies().get(TENANT_COOKIE, "")
         self._chat_page(record, csrf_token=qa_chat.csrf_for_session(
             self._cookies().get(TENANT_COOKIE, "")
-        ))
+        ), memory=self._tenant_memory(record))
 
     def handle_chat_post(self) -> None:
         # Same size cap and rate limit style as the other agent routes.
@@ -2278,19 +2329,30 @@ class Handler(BaseHTTPRequestHandler):
                 session_key=session_key,
                 brain=brain,
                 tenant_id=principal["tenant_id"],
-                memory=record.get("memory"),
+                memory=self._tenant_memory(record),
             )
             # The answer names the file and figures it used, so the owner can
             # see the basis and the numbers are never invented from chat text.
             reply.basis = basis_obj.to_dict()
             record = qa_chat.append_messages(session_key, text, reply)
             store = _tenant_store()
+            memory_saved = True
             try:
                 if reply.refused:
                     # A refusal is an answer, not a billable run.
                     quota = None
                 else:
                     quota = store.consume_quota(principal["tenant_id"], 1)
+                    # The memory belongs to the tenant, so it is stored with
+                    # the tenant, not with this thread. A charged answer folds
+                    # the customer's words in; a rolled-back answer stores
+                    # nothing.
+                    try:
+                        store.memory_remember(principal["tenant_id"], text)
+                    except Exception:
+                        memory_saved = False
+                        import traceback
+                        traceback.print_exc()
             except QuotaExceeded:
                 # Roll back the answer so a refusal is never charged.
                 fresh = qa_chat.load_conversation(session_key)
@@ -2346,6 +2408,7 @@ class Handler(BaseHTTPRequestHandler):
                 "missing": list(reply.missing),
                 "quota_used": 0 if reply.refused else 1,
                 "quota": quota,
+                "memory_saved": memory_saved,
                 "messages": len(record["messages"]),
             }
             if reply.mode == "brain":
@@ -2353,7 +2416,49 @@ class Handler(BaseHTTPRequestHandler):
                 payload["brain_model"] = reply.brain_model
             self._send_json(200, payload)
             return
-        self._chat_page(record, brain=brain, csrf_token=expected)
+        self._chat_page(record, brain=brain, csrf_token=expected,
+                        notice=None if memory_saved else
+                        "Your answer is ready, but the memory could not be "
+                        "saved. Tell me again or contact support.")
+
+    def handle_chat_new_session(self) -> None:
+        """Start a new thread for the signed-in tenant, keeping its memory.
+
+        The thread is the worker session the customer sees. The tenant memory
+        row is untouched, so the Lead still knows the company when the new
+        thread asks. Only the transcript is cleared, and only for the signed-in
+        tenant.
+        """
+        principal = self._signed_in_tenant()
+        if principal is None:
+            self._send_401("Sign in to continue.")
+            return
+        expected = qa_chat.csrf_for_session(self._cookies().get(TENANT_COOKIE, ""))
+        if not expected:
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Reload the chat page.</p></body></html>")
+            return
+        form = self._read_form()
+        if not hmac.compare_digest(form.get("csrf_token", ""), expected):
+            self._send(403, "<html><body><h1>403 forbidden</h1>"
+                           "<p>Missing or invalid CSRF token. Reload the page.</p>"
+                           "</body></html>")
+            return
+        session_key = f"tenant-{principal['tenant_id']}"
+        try:
+            record = qa_chat.load_conversation(session_key)
+        except qa_chat.ChatStateError:
+            self._send(500, "<html><body><h1>500 conversation unavailable</h1>"
+                           "<p>The thread could not be saved. Nothing was changed.</p>"
+                           "</body></html>")
+            return
+        if record is None:
+            record = {"messages": [], "basis": None}
+        record["messages"] = []
+        qa_chat.save_conversation(session_key, record)
+        self._chat_page(record, csrf_token=expected,
+                        notice="New session. The thread is empty. What I "
+                               "remember about your company is kept.")
 
     def handle_voice_answer(self) -> None:
         """POST /voice/answer with one recorded WAV.
@@ -3966,6 +4071,11 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             logger.exception("agent page: brain status read failed for tenant %s", tenant_id)
             brain, brain_error = None, True
+        store = _tenant_store()
+        try:
+            memory = store.memory_get(tenant_id)
+        finally:
+            store.close()
         try:
             page = agent_ui.render_agent_page(
                 brain=brain,
@@ -3978,6 +4088,7 @@ class Handler(BaseHTTPRequestHandler):
                 error=error,
                 tenant_id=tenant_id,
                 demo=self._tenant_demo(tenant_id),
+                memory=memory,
             )
         except Exception:
             logger.exception("agent page: render failed for tenant %s", tenant_id)

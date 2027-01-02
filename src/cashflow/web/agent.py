@@ -483,6 +483,41 @@ def _telegram_tone(status: telegram_mod.TelegramStatus) -> str:
     return ""
 
 
+def _memory_html(memory: dict | None) -> str:
+    """The dashboard memory card: what the Lead knows, and since when."""
+    from .. import tenant_memory
+
+    memory = tenant_memory.normalize(memory)
+    fact_rows = tenant_memory.fact_rows(memory)
+    note_rows = tenant_memory.note_rows(memory)
+    items = "".join(
+        "<li>"
+        f"<strong>{_esc(row['label'])}</strong>: {_esc(row['value'])}"
+        f"<span class='helper'> since {_esc(row['since'])}</span>"
+        "</li>"
+        for row in fact_rows
+    ) + "".join(
+        "<li>"
+        f"{_esc(row['text'])}"
+        f"<span class='helper'> · {_esc(row['at'])}</span>"
+        "</li>"
+        for row in note_rows
+    )
+    if not items:
+        items = ("<li>Nothing yet. When you tell Qa a fact about your company, "
+                "it appears here with the date it was said.</li>")
+    return (
+        "<div class='memory-card'>"
+        "<p class='eyebrow'>What I remember about your company</p>"
+        "<h4>What the Lead knows</h4>"
+        f"<ul class='memory-list'>{items}</ul>"
+        f"<p class='helper'>Last updated "
+        f"{_esc(memory.get('updated_at') or '')}. Kept for this tenant only. "
+        "It is not visible to any other tenant.</p>"
+        "</div>"
+    )
+
+
 def _telegram_badge(status: telegram_mod.TelegramStatus) -> str:
     if status.read_error:
         return "Status unavailable"
@@ -512,6 +547,7 @@ def render_agent_page(
     error: bool = False,
     tenant_id: str = "",
     demo: bool = False,
+    memory: dict | None = None,
 ) -> str:
     """Render the Agent page for one signed-in tenant.
 
@@ -540,6 +576,7 @@ def render_agent_page(
         "SKILLS": _skills_html(),
         "SKILL_COUNT": str(len(SKILLS)),
         "BRAIN": _brain_card(brain, brain_error, csrf),
+        "MEMORY": _memory_html(memory),
         "TELEGRAM": _telegram_html(telegram_status, csrf, demo, tenant_id),
         "TELEGRAM_BADGE": (
             _telegram_badge(telegram_status) if telegram_status is not None else "Status unavailable"

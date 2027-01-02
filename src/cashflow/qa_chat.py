@@ -256,7 +256,8 @@ _MEMORY_QUESTION_WORDS = (
 )
 _FACT_PATTERNS = (
     ("payroll_day", re.compile(
-        r"payroll[^.\n]{0,80}?\bon\b\s+(?:the\s+)?(\d{1,2})(st|nd|rd|th)?\b",
+        r"payroll[^.\n]{0,80}?\b(?:day|date)?\s*(?:is|on|by)\b\s+"
+        r"(?:the\s+)?(\d{1,2})(st|nd|rd|th)?\b(?!\s*(?:day|days)\b)",
         re.IGNORECASE,
     )),
     ("plan_days", re.compile(

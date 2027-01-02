@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import html
 
-from .. import preflight, qa_chat
+from .. import preflight, qa_chat, tenant_memory
 from ..files import files_basis
 from . import voice as voice_ui
 from .checks_ui import checks_panel_html
@@ -257,13 +257,15 @@ def chat_page(messages: list[dict], csrf_token: str,
               report: dict | None = None, kept_previous: bool = False,
               files: list | None = None, file_report: dict | None = None,
               file_basis: dict | None = None,
-              memory: dict | None = None) -> str:
+              memory: dict | None = None,
+              notice: str | None = None) -> str:
     """The chat page body: transcript, pre-flight card and composer.
 
     ``basis`` is the saved file for this thread, or None. ``report`` is the
     result of the most recent check, when the owner just uploaded a file.
-    The composer is disabled until the minimum set is in; the one sentence
-    next to it names what is still missing.
+    ``memory`` is the tenant's company memory, held with the tenant so a new
+    session starts from it. ``notice`` is a one-line banner after a new
+    session or a restore, when one applies.
     """
     if brain_status is None:
         brain_line = ("No model brain is connected, so Qa answers "
@@ -315,22 +317,41 @@ def chat_page(messages: list[dict], csrf_token: str,
                  "check your file, then ask Qa about the cash forecast, the "
                  "actions inside the director cap, or ask Qa to prepare a pack.</p></li>")
 
-    facts = memory.get("facts") if isinstance(memory, dict) else None
-    facts = facts if isinstance(facts, dict) else {}
-    labels = {"payroll_day": "Payroll day", "plan_days": "Plan length"}
-    memory_rows = "".join(
-        f"<li><strong>{_esc(labels.get(key, key))}</strong>: {_esc(value)}</li>"
-        for key, value in sorted(facts.items())
+    memory = tenant_memory.normalize(memory)
+    fact_rows = tenant_memory.fact_rows(memory)
+    note_rows = tenant_memory.note_rows(memory)
+    fact_items = "".join(
+        f"<li><strong>{_esc(row['label'])}</strong>: {_esc(row['value'])}"
+        f"<span class='helper'> Since {_esc(row['since'])}</span></li>"
+        for row in fact_rows
     )
+    note_items = "".join(
+        f"<li>{_esc(row['text'])}"
+        f"<span class='helper'> · {_esc(row['at'])}</span></li>"
+        for row in note_rows
+    )
+    empty_item = (
+        "<li>Nothing yet. When you tell Qa a fact about your company, it "
+        "appears here with the date it was said.</li>"
+    )
+    memory_list = fact_items + note_items or empty_item
     memory_block = (
         "<section class='card card--memory' aria-labelledby='memory-h'>"
         "<p class='eyebrow' id='memory-h'>What I remember about your company</p>"
-        "<h2>Notes I keep for this tenant</h2>"
-        f"<ul class='memory-list'>{memory_rows}</ul>"
-        "<p class='helper'>Kept for this tenant only. It is not visible to any "
-        "other tenant.</p>"
+        "<h2>What the Lead knows</h2>"
+        f"<ul class='memory-list'>{memory_list}</ul>"
+        f"<p class='helper'>Last updated {_esc(memory.get('updated_at') or '')}. "
+        "Kept for this tenant only. It is not visible to any other tenant.</p>"
+        "<form method='post' action='/chat/new-session' class='inline-form'>"
+        f"<input type='hidden' name='csrf_token' value='{_esc(csrf_token)}'>"
+        "<button class='btn btn--plain' type='submit'>Start a new session</button>"
+        "</form>"
+        "<p class='helper'>A new session starts the thread empty. What I "
+        "remember about your company stays, so the Lead still knows it.</p>"
         "</section>"
-        if memory_rows else ""
+    )
+    notice_html = (
+        f"<p class='notice' role='status'>{_esc(notice)}</p>" if notice else ""
     )
 
     if ready:
@@ -353,6 +374,7 @@ def chat_page(messages: list[dict], csrf_token: str,
 
     return (
         "<section class='card card--chat'>"
+        + notice_html +
         "<p class='eyebrow'>Qa chat</p>"
         "<h1>Ask Qa about the numbers</h1>"
         "<p class='lede'>Qa answers from Qafloor tools and recomputes six "
