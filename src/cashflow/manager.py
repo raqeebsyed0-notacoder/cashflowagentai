@@ -49,18 +49,24 @@ JUDGE_READY = int(os.environ.get("QF_JUDGE_READY", "2"))
 
 
 def load_private_key() -> Ed25519PrivateKey:
-    if PRIVATE_KEY_PATH.exists():
-        return Ed25519PrivateKey.from_private_bytes(
-            base64.b64decode(PRIVATE_KEY_PATH.read_text().strip())
-        )
-    key = Ed25519PrivateKey.generate()
-    PRIVATE_KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    PRIVATE_KEY_PATH.write_text(base64.b64encode(key.private_bytes_raw()).decode())
-    PRIVATE_KEY_PATH.chmod(0o600)
-    return key
+        env_key = os.environ.get("QF_PRIVATE_KEY")
+        if env_key:
+            return Ed25519PrivateKey.from_private_bytes(base64.b64decode(env_key.strip()))
+        if PRIVATE_KEY_PATH.exists():
+            return Ed25519PrivateKey.from_private_bytes(
+                base64.b64decode(PRIVATE_KEY_PATH.read_text().strip())
+            )
+        key = Ed25519PrivateKey.generate()
+        PRIVATE_KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        PRIVATE_KEY_PATH.write_text(base64.b64encode(key.private_bytes_raw()).decode())
+        PRIVATE_KEY_PATH.chmod(0o600)
+        return key
 
 
 def load_public_key() -> Ed25519PublicKey:
+    env_key = os.environ.get("QF_PUBLIC_KEY")
+    if env_key:
+        return Ed25519PublicKey.from_public_bytes(base64.b64decode(env_key.strip()))
     if PUBLIC_KEY_PATH.exists():
         return Ed25519PublicKey.from_public_bytes(
             base64.b64decode(PUBLIC_KEY_PATH.read_text().strip())
@@ -131,6 +137,52 @@ def template() -> TemplateManifest:
     )
 
 
+REPO_DEFAULT_COMMIT = "8fb686267e084bf2a393088437571c2a789ebb13"
+
+
+def worker_run_script(book_b64: str, question: str, commit: str = REPO_DEFAULT_COMMIT) -> str:
+    """One bash script that builds the team and runs the worker.
+
+    No environment is passed: Northflank ignores the deployment env field, and
+    the project secret group injects QAFLOOR_DEMO_OPENROUTER_KEY into every
+    service. The book travels base64 inside the script, and every write is
+    under /tmp because the image runs as hermes and /app is not writable.
+    """
+    return f"""set -euo pipefail
+export HERMES_HOME=/tmp/qf-home
+export QAFLOOR_SANDBOX_HOME=/tmp/qf-home
+export QAFLOOR_APP_SRC=/tmp/qf/src
+mkdir -p /tmp/qf-home
+python3 - <<'PY'
+import io, os, pathlib, shutil, tarfile, urllib.request
+commit = {commit!r}
+url = f"https://github.com/raqeebsyed0-notacoder/cashflowagentai/archive/{{commit}}.tar.gz"
+data = urllib.request.urlopen(url, timeout=180).read()
+tarfile.open(fileobj=io.BytesIO(data)).extractall("/tmp/qfrepo")
+src = next(p for p in pathlib.Path("/tmp/qfrepo").iterdir() if p.is_dir())
+shutil.copytree(src, "/tmp/qf", dirs_exist_ok=True)
+print("repo ready", src)
+PY
+python3 /tmp/qf/qa-sandbox-template/build_team.py \\
+  --home /tmp/qf-home \\
+  --base-url https://openrouter.ai/api/v1 \\
+  --model "${QF_MODEL:-deepseek/deepseek-v4.1-flash-1214}" \\
+  --plugin-source /tmp/qf/qa-sandbox-template/vendor \\
+  --app-root /tmp/qf > /tmp/build.log 2>&1
+echo "BUILD_EXIT=$?"
+python3 - <<'PY'
+import base64, pathlib
+pathlib.Path("/tmp/book.json").write_bytes(base64.b64decode({book_b64!r}))
+print("book written")
+PY
+python3 /tmp/qf/qa-sandbox-template/worker_cli.py \\
+  --book /tmp/book.json --question "{question}" \\
+  --home /tmp/qf-home --tag run > /tmp/run.log 2>&1
+echo "RUN_EXIT=$?"
+echo "RUN_RESULT: $(grep -h '^{{"status"' /tmp/run.log | tail -1)"
+"""
+
+
 class Manager:
     def __init__(self) -> None:
         self.client = HttpNorthflankClient(os.environ["QAFLOOR_NORTHFLANK_TOKEN"])
@@ -198,50 +250,28 @@ class Manager:
         return {"wiped": True, "service_id": service_id, "receipt": receipt}
 
     def run_command(self, body: dict[str, Any]) -> str:
-        """One worker run inside a fresh sandbox; the JSONL events are its logs."""
+        """One worker run in a fresh sandbox; the JSONL events are its logs."""
         book_b64 = body["book_b64"]
-        command = (
-            "/bin/bash -c \"echo "
-            + base64.b64encode(
-                (
-                    "set -euo pipefail\nmkdir -p /app\ncd /app\n"
-                    "python3 - <<'PY'\n"
-                    "import io, os, pathlib, shutil, tarfile, urllib.request\n"
-                    "commit = os.environ['QF_REPO_COMMIT']\n"
-                    "url = f'https://github.com/raqeebsyed0-notacoder/Qafloor/archive/{commit}.tar.gz'\n"
-                    "data = urllib.request.urlopen(url, timeout=180).read()\n"
-                    "tarfile.open(fileobj=io.BytesIO(data)).extractall('/tmp/qfrepo')\n"
-                    "src = next(p for p in pathlib.Path('/tmp/qfrepo').iterdir() if p.is_dir())\n"
-                    "shutil.copytree(src, '/app/qf', dirs_exist_ok=True)\n"
-                    "PY\n"
-                    "export HERMES_HOME=/app/team-home QAFLOOR_SANDBOX_HOME=/app/team-home QAFLOOR_APP_SRC=/app/qf/src\n"
-                    "python3 /app/qf/qa-sandbox-template/build_team.py --home /app/team-home "
-                    "--base-url https://openrouter.ai/api/v1 --model \"$QF_MODEL\" "
-                    "--plugin-source /app/qf/qa-sandbox-template/vendor --app-root /app/qf > /tmp/build.log 2>&1\n"
-                    "python3 - <<'PY2'\n"
-                    "import base64, os, pathlib\n"
-                    "pathlib.Path('/tmp/book.json').write_bytes(base64.b64decode(os.environ['QF_BOOK_B64']))\n"
-                    "PY2\n"
-                    "python3 /app/qf/qa-sandbox-template/worker_cli.py --book /tmp/book.json "
-                    "--question \"$QF_QUESTION\" --home /app/team-home --tag run\n"
-                ).decode()
-            ).decode()
-            + " | base64 -d > /tmp/qf-run.sh && bash /tmp/qf-run.sh\""
+        script = worker_run_script(
+            book_b64,
+            body["question"],
+            os.environ.get("QF_REPO_COMMIT", REPO_DEFAULT_COMMIT),
         )
-        env = {
-            "OPENROUTER_API_KEY": os.environ["QAFLOOR_DEMO_OPENROUTER_KEY"],
-            "QF_MODEL": os.environ.get("QF_MODEL", "deepseek/deepseek-v4.1-flash-1214"),
-            "QF_REPO_COMMIT": os.environ.get("QF_REPO_COMMIT", "3ec5452c4c2277ea1ace7962ddae42d69a8d7772"),
-            "QF_BOOK_B64": book_b64,
-            "QF_QUESTION": body["question"],
-        }
+        packed = (
+            "echo "
+            + base64.b64encode(script.encode()).decode()
+            + " | base64 -d > /tmp/qf-run.sh && bash /tmp/qf-run.sh"
+        )
+        command = "/bin/bash -c '" + packed + "'"
+        # No env: Northflank drops the deployment env field, and the project
+        # secret group qf-secrets injects the OpenRouter key into every service.
         record = self.sandboxes.create(
             customer_id=body.get("customer_id", "qf-run"),
             hire_id=body.get("hire_id"),
             demo=True,
             plan=body.get("plan", PLAN_1GB),
             command=command,
-            env=env,
+            env={},
         )
         try:
             service = self.client.get_service(PROJECT, record.service_id)
@@ -302,6 +332,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _auth(self, method: str, body: bytes) -> tuple[bool, str]:
+        ok, reason = verify_headers(
+            MANAGER.public_key,
+            {
+                "X-QF-Method": method,
+                "X-QF-Path": self.path,
+                **{k: v for k, v in self.headers.items() if k.lower().startswith("x-qf-")},
+            },
+            body,
+            seen_nonces=MANAGER.seen_nonces,
+        )
+        if ok:
+            return True, ""
+        if self.headers.get("X-QF-Admin-Token") == os.environ.get("QF_ADMIN_TOKEN"):
+            return True, "admin"
+        return False, reason
+
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/health":
             self._send(200, {"ok": True, "project": PROJECT, "sweep": "running"})
@@ -309,8 +356,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"public_key_b64": base64.b64encode(
                 MANAGER.public_key.public_bytes_raw()).decode()})
         elif self.path == "/v1/sandboxes":
+            ok, reason = self._auth("GET", b"")
+            if not ok:
+                self._send(401, {"error": reason})
+                return
             self._send(200, {"sandboxes": MANAGER.list()})
         elif self.path.startswith("/v1/runs/"):
+            ok, reason = self._auth("GET", b"")
+            if not ok:
+                self._send(401, {"error": reason})
+                return
             run_id = self.path.split("/")[-1]
             self._send(200, {"run_id": run_id, "events": MANAGER.events(run_id)})
         else:
@@ -342,12 +397,20 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:  # noqa: BLE001
                 self._send(500, {"error": type(exc).__name__})
         elif self.path.startswith("/v1/sandboxes/") and self.path.endswith("/wipe"):
+            ok, reason = self._auth("POST", body)
+            if not ok:
+                self._send(401, {"error": reason})
+                return
             service_id = self.path.split("/")[4]
             try:
                 self._send(200, MANAGER.wipe(service_id))
             except Exception as exc:  # noqa: BLE001
                 self._send(500, {"error": type(exc).__name__})
         elif self.path.startswith("/v1/sandboxes/") and self.path.endswith("/runs"):
+            ok, reason = self._auth("POST", body)
+            if not ok:
+                self._send(401, {"error": reason})
+                return
             try:
                 self._send(200, MANAGER.run_command(json.loads(body or b"{}")))
             except Exception as exc:  # noqa: BLE001
