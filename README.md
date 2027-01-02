@@ -5,7 +5,9 @@
 
 CashFlowEngine AI is a standalone prototype for an autonomous AI Chief Financial Officer. It is being developed for the Global AI Championship to demonstrate how a human director can guide a coordinated fleet of AI agents to understand a business's finances, investigate problems, evaluate decisions and carry out approved workflows.
 
-**The product is the agent fleet—not a conventional finance dashboard or a single chatbot.**
+**The product is the agent fleet—not a conventional finance dashboard or a single chatbot.
+
+`cashflow.mcp_server` exposes exactly five tools.**
 
 A human director sets the objective and remains responsible for direction and approvals. The Hermes agent framework provides the required agent environment and coordination foundation. Specialist agents contribute focused financial analysis, share findings, check one another's work and bring a joined-up recommendation back to the director.
 
